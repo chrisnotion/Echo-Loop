@@ -16,9 +16,7 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
     configurations.configureEach {
         resolutionStrategy.eachDependency {
-            if (requested.group == "com.posthog" &&
-                (requested.name == "posthog-android" || requested.name == "posthog")
-            ) {
+            if (requested.group == "com.posthog" && requested.name == "posthog-android") {
                 useVersion("3.38.0")
                 because("posthog_flutter 5.23.1 误写闭区间导致拉取不兼容的 4.0.0")
             }
