@@ -22,13 +22,13 @@ import '../utils/difficulty_from_ratio.dart';
 import '../database/providers.dart';
 import '../features/chatbot/widgets/sentence_chat_button.dart';
 import '../features/chatbot/sentence_passage.dart';
+import '../features/rating_prompt/rating_prompt_providers.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/learning_plan_provider.dart';
 import '../providers/learning_progress_provider.dart';
 import '../providers/learning_session/intensive_listen_player_provider.dart';
 import '../providers/media_engine/media_engine_provider.dart';
 import '../providers/learning_session/learning_session_provider.dart';
-import '../providers/intensive_annotation/intensive_annotation_phase.dart';
 import '../providers/sentence_ai_provider.dart';
 import '../providers/favorite_sentence_lifecycle_provider.dart';
 import '../theme/app_theme.dart';
@@ -44,7 +44,8 @@ import '../widgets/dialogs/step_complete_dialog.dart';
 import '../widgets/review/review_briefing_sheet.dart';
 import '../widgets/practice/selectable_sentence_text.dart';
 import '../widgets/common/bookmark_toggle_row.dart';
-import '../widgets/common/countdown_chip.dart';
+import '../widgets/common/countdown_ring.dart';
+import '../widgets/common/playback_controls.dart';
 import '../widgets/common/practice_playback_footer.dart';
 import '../widgets/player_hotkey_scope.dart';
 import '../widgets/dictionary/dictionary_panel_host.dart';
@@ -52,8 +53,9 @@ import '../widgets/practice/sentence_explanation_view.dart';
 import '../widgets/practice/practice_play_count_label.dart';
 import '../widgets/practice/practice_normal_mode_view.dart';
 import '../widgets/practice/practice_progress_section.dart';
-import '../widgets/common/managed_media_visual_surface.dart';
+import '../widgets/common/practice_media_startup_host.dart';
 import '../widgets/common/practice_media_presentation_host.dart';
+import '../widgets/common/practice_media_split_layout.dart';
 import '../widgets/practice/practice_sentence_pager.dart';
 import '../widgets/study/study_activity_detector.dart';
 
@@ -113,7 +115,6 @@ class _IntensiveListenPlayerScreenState
   ProviderSubscription<IntensiveListenState>? _playerSubscription;
   bool _mediaStartupReady = false;
   bool _autoPlayScheduled = false;
-  bool _isAutoAdvancingAnnotationPage = false;
 
   @override
   void initState() {
@@ -122,16 +123,6 @@ class _IntensiveListenPlayerScreenState
       intensiveListenPlayerProvider,
       (prev, next) {
         if (_isExiting || prev == null) return;
-        final nextPhase = next.annotationState?.phase;
-        final previousPhase = prev.annotationState?.phase;
-        if (nextPhase is WaitingAnnotationPageTransition &&
-            (previousPhase is! WaitingAnnotationPageTransition ||
-                previousPhase.targetSentenceIndex !=
-                    nextPhase.targetSentenceIndex)) {
-          unawaited(
-            _animatePendingAnnotationAdvance(nextPhase.targetSentenceIndex),
-          );
-        }
         // 切句即结束查词会话。横滑、自动推进、进度条跳句、底部切句最终都汇入
         // provider 的 goToSentence，所以这里是覆盖全部路径的单一入口。面板与
         // 选区绑在同一个句子上，而 PageView 每页是独立实例，跨句存活会让已经
@@ -171,27 +162,6 @@ class _IntensiveListenPlayerScreenState
     }
   }
 
-  /// 先完成讲解页到下一句的分页动画，再提交 provider 的切句状态。
-  Future<void> _animatePendingAnnotationAdvance(int targetSentenceIndex) async {
-    if (_isAutoAdvancingAnnotationPage || !mounted) return;
-    _isAutoAdvancingAnnotationPage = true;
-    try {
-      await _sentencePager.animateAndCommit(
-        targetSentenceIndex,
-        commit: () {
-          final commit = ref
-              .read(intensiveListenPlayerProvider.notifier)
-              .commitPendingAnnotationAdvance(targetSentenceIndex);
-          // Provider 已同步切换句索引；新句播放在后台继续时即可开始下一次导航。
-          _isAutoAdvancingAnnotationPage = false;
-          return commit;
-        },
-      );
-    } finally {
-      _isAutoAdvancingAnnotationPage = false;
-    }
-  }
-
   /// 当前页面生命周期内只安排一次自动播放。
   void _scheduleAutoPlay() {
     if (_autoPlayScheduled) return;
@@ -213,19 +183,6 @@ class _IntensiveListenPlayerScreenState
   Future<void> _handleMediaStartupExit() async {
     await widget.mediaStartup?.cancel();
     if (mounted) context.pop();
-  }
-
-  Widget _wrapMediaStartup(Widget child) {
-    final startup = widget.mediaStartup;
-    if (startup == null) return child;
-    return ManagedMediaVisualSurface(
-      loadKey: startup.loadKey,
-      load: startup.load,
-      cancel: startup.cancel,
-      showVideoLoading: startup.showVideoLoading,
-      onReady: _handleMediaStartupReady,
-      child: child,
-    );
   }
 
   @override
@@ -309,8 +266,8 @@ class _IntensiveListenPlayerScreenState
   /// 该值代表“全部已标记难句”，而非“本次会话临时集合”。
   Future<int> _loadTotalDifficultCount() async {
     final bookmarkDao = ref.read(bookmarkDaoProvider);
-    final bookmarks = await bookmarkDao.getByAudioId(widget.audioItemId);
-    return bookmarks.length;
+    final indices = await bookmarkDao.getBookmarkedIndices(widget.audioItemId);
+    return indices.length;
   }
 
   /// 切换难句标记并即时持久化到数据库
@@ -338,10 +295,9 @@ class _IntensiveListenPlayerScreenState
             .save(widget.audioItemId, sentence);
       }
     } else {
-      await ref.read(favoriteSentenceLifecycleProvider).remove(
-        widget.audioItemId,
-        {player.sentences[idx].index},
-      );
+      await ref
+          .read(favoriteSentenceLifecycleProvider)
+          .remove(widget.audioItemId, player.sentences[idx]);
     }
   }
 
@@ -370,18 +326,16 @@ class _IntensiveListenPlayerScreenState
       }
     }
 
-    // 取消标记的书签 — 位置索引转换为句子索引后传给 DB
+    // 取消标记的书签：按位置取出句子逐句取消
     final removedPositions = initialBookmarks.difference(
       playerState.difficultSentences,
     );
-    if (removedPositions.isNotEmpty) {
-      final removedSentenceIndices = <int>{
-        for (final pos in removedPositions)
-          if (pos < player.sentences.length) player.sentences[pos].index,
-      };
-      await ref
-          .read(favoriteSentenceLifecycleProvider)
-          .remove(widget.audioItemId, removedSentenceIndices);
+    for (final pos in removedPositions) {
+      if (pos < player.sentences.length) {
+        await ref
+            .read(favoriteSentenceLifecycleProvider)
+            .remove(widget.audioItemId, player.sentences[pos]);
+      }
     }
   }
 
@@ -529,6 +483,9 @@ class _IntensiveListenPlayerScreenState
                 isFreePlay: true,
               );
           await ref.read(learningSessionProvider.notifier).exitLearningMode();
+          await recordRatingTaskCompletion(
+            () => ref.read(ratingPromptTaskCompletionStoreProvider),
+          );
           if (mounted) context.pop();
         },
       );
@@ -597,6 +554,10 @@ class _IntensiveListenPlayerScreenState
           .completeIntensiveListenAndAutoCompleteShadowingIfNoDifficult(
             widget.audioItemId,
           );
+      // 仅用户确认完成对话框后的正常结束才记为任务完成，供评分提醒判断。
+      await recordRatingTaskCompletion(
+        () => ref.read(ratingPromptTaskCompletionStoreProvider),
+      );
     } catch (e) {
       debugPrint('精听完成处理出错: $e');
     }
@@ -624,7 +585,7 @@ class _IntensiveListenPlayerScreenState
     final theme = Theme.of(context);
     final mediaReady = widget.mediaStartup == null || _mediaStartupReady;
 
-    // 只监听非倒计时字段，排除 pauseRemaining / annotationReplayRemaining，
+    // 只监听非倒计时字段，排除 pauseRemaining，
     // 避免倒计时每 100ms tick 导致整个页面（含 ListView、句子卡片）重建
     ref.watch(
       intensiveListenPlayerProvider.select(
@@ -637,9 +598,7 @@ class _IntensiveListenPlayerScreenState
           s.isPauseBetweenPlays,
           s.isPauseBetweenSentences,
           s.pauseDuration,
-          s.annotationReplayDuration,
           s.isAnnotationMode,
-          s.isAnnotationReplay,
           s.isTextRevealed,
           s.difficultSentences,
           s.isCurrentSentenceAutoMarked,
@@ -651,6 +610,9 @@ class _IntensiveListenPlayerScreenState
           s.hasVideo,
         ),
       ),
+    );
+    final showPlaybackSpeedButton = ref.watch(
+      learningSettingsProvider.select((s) => s.showPlaybackSpeedButton),
     );
     final playerState = ref.read(intensiveListenPlayerProvider);
     final player = ref.read(intensiveListenPlayerProvider.notifier);
@@ -691,6 +653,7 @@ class _IntensiveListenPlayerScreenState
               audioItemId: widget.audioItemId,
               isPlaying: playerState.isPlaying,
               onPlayPause: _handleCenter,
+              fillVisualSurface: true,
               builder: (context, presentation, mediaSurface) => Scaffold(
                 appBar: presentation.expanded
                     ? null
@@ -740,14 +703,22 @@ class _IntensiveListenPlayerScreenState
                         ],
                       ),
                 // 词典面板宿主：面板内嵌 body、非 modal（显示期间正文可继续点词）
-                body: _wrapMediaStartup(
-                  presentation.expanded
+                body: PracticeMediaStartupHost(
+                  startup: widget.mediaStartup,
+                  onReady: _handleMediaStartupReady,
+                  buildBody: (status) => presentation.expanded
                       ? mediaSurface
-                      : DictionaryPanelHost(
-                          key: _dictPanelHostKey,
-                          child: Column(
+                      : PracticeMediaSplitLayout(
+                          media: playerState.hasVideo ? mediaSurface : null,
+                          isMediaResizable: presentation.visualTrackVisible,
+                          videoAspectRatio: presentation.videoAspectRatio,
+                          startupStatus: status,
+                          panelHostBuilder: (child) => DictionaryPanelHost(
+                            key: _dictPanelHostKey,
+                            child: child,
+                          ),
+                          content: Column(
                             children: [
-                              if (playerState.hasVideo) mediaSurface,
                               PracticeProgressBar(
                                 current: playerState.currentSentenceIndex + 1,
                                 total: playerState.totalSentences,
@@ -794,9 +765,6 @@ class _IntensiveListenPlayerScreenState
                                   horizontalPadding: const EdgeInsets.symmetric(
                                     horizontal: AppSpacing.m,
                                   ),
-                                  isTransitionLocked:
-                                      playerState.annotationState?.phase
-                                          is WaitingAnnotationPageTransition,
                                   onSentenceSettled: player.goToSentence,
                                   itemBuilder: (context, sentenceIndex) {
                                     final sentence =
@@ -822,8 +790,7 @@ class _IntensiveListenPlayerScreenState
                                     // 当前的源句，目标页在横滑期间始终显示盲听内容。
                                     final showAnnotationContent =
                                         isActivePage &&
-                                        (playerState.isAnnotationMode ||
-                                            playerState.isAnnotationReplay);
+                                        playerState.isAnnotationMode;
                                     final content = showAnnotationContent
                                         ? _AnnotationContent(
                                             child: SentenceExplanationView(
@@ -870,45 +837,6 @@ class _IntensiveListenPlayerScreenState
                                             alwaysShowToggleButton:
                                                 sentence.isBookmarked,
                                             showBookmarkRow: false,
-                                            countdown: Consumer(
-                                              builder: (context, ref, _) {
-                                                final s = ref.watch(
-                                                  intensiveListenPlayerProvider.select(
-                                                    (s) => (
-                                                      show:
-                                                          s.isPauseBetweenPlays &&
-                                                          !s
-                                                              .settings
-                                                              .isManualMode,
-                                                      total: s.pauseDuration,
-                                                      paused:
-                                                          s.isCountdownPaused,
-                                                      fastForward: s
-                                                          .isCountdownFastForward,
-                                                    ),
-                                                  ),
-                                                );
-                                                if (!isActivePage || !s.show) {
-                                                  return const SizedBox.shrink();
-                                                }
-                                                return CountdownChip(
-                                                  key: ValueKey(
-                                                    'blind-countdown-'
-                                                    '${playerState.currentSentenceIndex}-'
-                                                    '${s.total.inMilliseconds}',
-                                                  ),
-                                                  total: s.total,
-                                                  isPaused: s.paused,
-                                                  isFastForward: s.fastForward,
-                                                  onTap: player
-                                                      .enterWaitingForUserInBlindMode,
-                                                  onPause: () =>
-                                                      player.pauseCountdown(),
-                                                  onResume: () =>
-                                                      player.resumeCountdown(),
-                                                );
-                                              },
-                                            ),
                                             isDifficult: playerState
                                                 .difficultSentences
                                                 .contains(sentenceIndex),
@@ -961,69 +889,6 @@ class _IntensiveListenPlayerScreenState
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (playerState.isAnnotationReplay)
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: AppSpacing.m,
-                                        ),
-                                        child: Text(
-                                          l10n.intensiveListenReplayingWithSubtitle,
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                                color: theme
-                                                    .colorScheme
-                                                    .onSurfaceVariant
-                                                    .withValues(alpha: 0.5),
-                                              ),
-                                        ),
-                                      ),
-                                    if (_showAnnotationCountdown(playerState))
-                                      Consumer(
-                                        builder: (context, ref, _) {
-                                          final countdown = ref.watch(
-                                            intensiveListenPlayerProvider.select(
-                                              (s) => (
-                                                show: _showAnnotationCountdown(
-                                                  s,
-                                                ),
-                                                sentenceIndex:
-                                                    s.currentSentenceIndex,
-                                                total: s.pauseDuration,
-                                                paused: s.isCountdownPaused,
-                                                fastForward:
-                                                    s.isCountdownFastForward,
-                                              ),
-                                            ),
-                                          );
-                                          if (!countdown.show) {
-                                            return const SizedBox.shrink();
-                                          }
-                                          return Padding(
-                                            padding: const EdgeInsets.only(
-                                              left: AppSpacing.l,
-                                              right: AppSpacing.l,
-                                              bottom: AppSpacing.m,
-                                            ),
-                                            child: CountdownChip(
-                                              key: ValueKey(
-                                                'annotation-countdown-'
-                                                '${countdown.sentenceIndex}-'
-                                                '${countdown.total.inMilliseconds}',
-                                              ),
-                                              total: countdown.total,
-                                              isPaused: countdown.paused,
-                                              isFastForward:
-                                                  countdown.fastForward,
-                                              onTap: player
-                                                  .onAnnotationUserInteraction,
-                                              onPause: () =>
-                                                  player.pauseCountdown(),
-                                              onResume: () =>
-                                                  player.resumeCountdown(),
-                                            ),
-                                          );
-                                        },
-                                      ),
                                     PracticePlaybackFooter(
                                       canGoPrev:
                                           playerState.currentSentenceIndex > 0,
@@ -1033,41 +898,12 @@ class _IntensiveListenPlayerScreenState
                                       centerIcon: _buildFooterCenterIcon(
                                         playerState,
                                       ),
+                                      centerRing: _buildCenterCountdownRing(
+                                        playerState,
+                                      ),
                                       onPrevious: _handlePrevious,
                                       onNext: _handleNext,
                                       onCenter: _handleCenter,
-                                      nextControl:
-                                          _showContinueButton(playerState)
-                                          ? FilledButton(
-                                              key: const ValueKey(
-                                                'intensive-annotation-continue-button',
-                                              ),
-                                              onPressed: () =>
-                                                  player.exitAnnotationMode(),
-                                              style: FilledButton.styleFrom(
-                                                shape: const StadiumBorder(),
-                                                // 只固定高度，宽度由文字加左右对称内边距决定
-                                                minimumSize: const Size(0, 48),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 16,
-                                                    ),
-                                                textStyle: theme
-                                                    .textTheme
-                                                    .titleMedium
-                                                    ?.copyWith(
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                              ),
-                                              // 宽度随文字自适应，文字居中；过长时换行而不是截断
-                                              child: Text(
-                                                l10n.intensiveListenContinue,
-                                                textAlign: TextAlign.center,
-                                              ),
-                                            )
-                                          : null,
-                                      nextControlWidth: 128,
                                       isManualMode:
                                           playerState.settings.isManualMode,
                                       playCountText: formatPracticePlayCount(
@@ -1080,6 +916,13 @@ class _IntensiveListenPlayerScreenState
                                       statusSuffixText: _formatSpeed(
                                         playerState.settings.playbackSpeed,
                                       ),
+                                      playbackSpeed: showPlaybackSpeedButton
+                                          ? playerState.settings.playbackSpeed
+                                          : null,
+                                      onPlaybackSpeedChanged:
+                                          showPlaybackSpeedButton
+                                          ? _handlePlaybackSpeedSelected
+                                          : null,
                                       l10n: l10n,
                                       theme: theme,
                                     ),
@@ -1099,10 +942,6 @@ class _IntensiveListenPlayerScreenState
   }
 }
 
-/// 普通模式视图（难句标记行 + 字幕区 + 偷看 + 倒计时 + 按钮行）
-///
-/// 倒计时使用固定 56px 高度占位，避免字幕区跳动。
-/// 布局参考难句补练 PracticeNormalModeView。
 /// 标注模式内容容器，与进度区共享左右边界。
 class _AnnotationContent extends StatelessWidget {
   final Widget child;
@@ -1115,26 +954,30 @@ class _AnnotationContent extends StatelessWidget {
   }
 }
 
-/// 自动模式在讲解页显示“继续”；手动模式沿用页脚的下一句导航。
-bool _showContinueButton(IntensiveListenState playerState) {
-  return playerState.isAnnotationMode &&
-      !playerState.settings.isManualMode &&
-      !playerState.isAnnotationReplay &&
-      !playerState.isPauseBetweenSentences &&
-      playerState.annotationState?.phase is! WaitingAnnotationPageTransition;
-}
-
-bool _showAnnotationCountdown(IntensiveListenState playerState) {
-  return playerState.isAnnotationMode && playerState.isPauseBetweenSentences;
-}
-
-IconData _buildFooterCenterIcon(IntensiveListenState playerState) {
+PlaybackToggleIcon _buildFooterCenterIcon(IntensiveListenState playerState) {
   return _isIntensiveMainPlaybackActive(playerState)
-      ? Icons.pause_rounded
-      : Icons.play_arrow_rounded;
+      ? PlaybackToggleIcon.pause
+      : PlaybackToggleIcon.play;
+}
+
+/// 自动循环间隙（讲解循环遍间 / 盲听句间）。手动模式不自动推进，不属于此类。
+bool _isAutoLoopInterval(IntensiveListenState state) =>
+    state.isPauseBetweenPlays && !state.settings.isManualMode;
+
+/// 自动循环间隙：主播放按钮外围的环形倒计时。
+Widget? _buildCenterCountdownRing(IntensiveListenState playerState) {
+  if (!_isAutoLoopInterval(playerState)) return null;
+  return PlaybackCountdownRing(
+    total: playerState.pauseDuration,
+    isPaused: playerState.isCountdownPaused,
+    isFastForward: playerState.isCountdownFastForward,
+  );
 }
 
 bool _isIntensiveMainPlaybackActive(IntensiveListenState state) {
+  // 讲解循环的遍间间隙由 provider 维护 isPlaying；盲听的自动间隙同样显示暂停图标。
+  if (state.isAnnotationMode) return state.isPlaying;
+  if (_isAutoLoopInterval(state)) return true;
   return state.isPlaying &&
       !state.isPauseBetweenPlays &&
       !state.isPauseBetweenSentences;
@@ -1143,9 +986,6 @@ bool _isIntensiveMainPlaybackActive(IntensiveListenState state) {
 extension on _IntensiveListenPlayerScreenState {
   void _handlePrevious() {
     final playerState = ref.read(intensiveListenPlayerProvider);
-    if (playerState.annotationState?.phase is WaitingAnnotationPageTransition) {
-      return;
-    }
     if (playerState.currentSentenceIndex <= 0) {
       return;
     }
@@ -1161,9 +1001,6 @@ extension on _IntensiveListenPlayerScreenState {
 
   void _handleNext() {
     final playerState = ref.read(intensiveListenPlayerProvider);
-    if (playerState.annotationState?.phase is WaitingAnnotationPageTransition) {
-      return;
-    }
     final player = ref.read(intensiveListenPlayerProvider.notifier);
     final isLast =
         playerState.currentSentenceIndex >= playerState.totalSentences - 1;
@@ -1181,16 +1018,23 @@ extension on _IntensiveListenPlayerScreenState {
     );
   }
 
+  /// 速度按钮选定新速度后应用。
+  ///
+  /// 走与设置面板滑块相同的 `updateSettings` 链路，速度变化由 `ref.listen` 应用到引擎；
+  /// 不改变播放 / 暂停状态。
+  void _handlePlaybackSpeedSelected(double speed) {
+    final currentSettings = ref.read(intensiveListenPlayerProvider).settings;
+    ref
+        .read(intensiveListenPlayerProvider.notifier)
+        .updateSettings(currentSettings.copyWith(playbackSpeed: speed));
+  }
+
   void _handleCenter() {
     final playerState = ref.read(intensiveListenPlayerProvider);
-    if (playerState.annotationState?.phase is WaitingAnnotationPageTransition) {
-      return;
-    }
     final player = ref.read(intensiveListenPlayerProvider.notifier);
     AppLogger.log(
       'IntensivePlayPause',
       'isPlaying=${playerState.isPlaying} '
-          'isAnnotationReplay=${playerState.isAnnotationReplay} '
           'isPauseBetweenPlays=${playerState.isPauseBetweenPlays} '
           'isAnnotationMode=${playerState.isAnnotationMode}',
     );
@@ -1198,8 +1042,9 @@ extension on _IntensiveListenPlayerScreenState {
       unawaited(player.pause());
       return;
     }
-    if (playerState.isAnnotationReplay) {
-      unawaited(player.resume());
+    // 盲听自动间隙：点击即停止自动推进，进入等待用户。
+    if (_isAutoLoopInterval(playerState) && !playerState.isAnnotationMode) {
+      player.enterWaitingForUserInBlindMode();
       return;
     }
     if (playerState.isPauseBetweenPlays) {

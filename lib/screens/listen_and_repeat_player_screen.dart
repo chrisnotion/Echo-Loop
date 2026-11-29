@@ -20,6 +20,7 @@ import '../database/enums.dart';
 import '../models/practice_completion_result.dart';
 import '../features/chatbot/widgets/sentence_chat_button.dart';
 import '../features/chatbot/sentence_passage.dart';
+import '../features/rating_prompt/rating_prompt_providers.dart';
 import '../models/intensive_listen_settings.dart';
 import '../models/media_learning_startup.dart';
 import '../models/word_highlight_binding.dart';
@@ -38,10 +39,11 @@ import '../providers/listen_and_repeat/listen_and_repeat_session_state.dart';
 import '../providers/media_engine/media_engine_provider.dart';
 import '../providers/repeat_flow/repeat_flow_state.dart';
 import '../providers/sentence_ai_provider.dart';
+import '../providers/sentence_ai_prewarm.dart';
 import '../services/app_logger.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common/bookmark_toggle_row.dart';
-import '../widgets/common/countdown_chip.dart';
+import '../widgets/common/countdown_ring.dart';
 import '../widgets/listen_and_repeat/listen_and_repeat_settings_sheet.dart';
 import '../widgets/dialogs/free_play_complete_dialog.dart';
 import '../widgets/dialogs/step_complete_dialog.dart';
@@ -49,12 +51,14 @@ import '../widgets/review/review_briefing_sheet.dart';
 import '../widgets/player_hotkey_scope.dart';
 import '../widgets/dictionary/dictionary_panel_host.dart';
 import '../widgets/practice/sentence_explanation_view.dart';
+import '../widgets/common/playback_controls.dart';
 import '../widgets/common/practice_playback_footer.dart';
 import '../widgets/common/recording_button.dart' show RecordingButtonMode;
 import '../widgets/common/repeat_practice_panel.dart';
 import '../widgets/practice/practice_progress_section.dart';
 import '../widgets/practice/practice_play_count_label.dart';
-import '../widgets/common/managed_media_visual_surface.dart';
+import '../widgets/common/practice_media_split_layout.dart';
+import '../widgets/common/practice_media_startup_host.dart';
 import '../widgets/common/practice_media_presentation_host.dart';
 import '../widgets/practice/practice_sentence_pager.dart';
 import '../widgets/study/study_activity_detector.dart';
@@ -174,20 +178,6 @@ class _ListenAndRepeatPlayerScreenState
   Future<void> _handleMediaStartupExit() async {
     await widget.mediaStartup?.cancel();
     if (mounted) context.pop();
-  }
-
-  /// 使用共享托管组件统一渲染媒体加载、失败重试和取消状态。
-  Widget _wrapMediaStartup(Widget child) {
-    final startup = widget.mediaStartup;
-    if (startup == null) return child;
-    return ManagedMediaVisualSurface(
-      loadKey: startup.loadKey,
-      load: startup.load,
-      cancel: startup.cancel,
-      showVideoLoading: startup.showVideoLoading,
-      onReady: _handleMediaStartupReady,
-      child: child,
-    );
   }
 
   @override
@@ -375,6 +365,9 @@ class _ListenAndRepeatPlayerScreenState
               .recordCatchUpCompletionIfAny(widget.audioItemId);
           await ctrl.clearBreakpoint(isFreePlay: true);
           await ctrl.exitLearningMode();
+          await recordRatingTaskCompletion(
+            () => ref.read(ratingPromptTaskCompletionStoreProvider),
+          );
           if (mounted) context.pop(PracticeCompletionResult.completed);
         },
       );
@@ -413,6 +406,9 @@ class _ListenAndRepeatPlayerScreenState
     _isExiting = true;
     await ctrl.clearBreakpoint(isFreePlay: false);
     await ctrl.completeSubStage();
+    await recordRatingTaskCompletion(
+      () => ref.read(ratingPromptTaskCompletionStoreProvider),
+    );
     await ctrl.exitLearningMode();
     if (!mounted) return;
 
@@ -450,6 +446,14 @@ class _ListenAndRepeatPlayerScreenState
           );
     GoRouter.of(context).go(AppRoutes.study);
     GoRouter.of(context).push(route);
+  }
+
+  /// 播放栏速度按钮与设置面板走同一更新路径，保证两处行为一致。
+  void _handlePlaybackSpeedSelected(double speed) {
+    final settings = ref.read(listenAndRepeatSettingsProvider);
+    ref
+        .read(listenAndRepeatSettingsProvider.notifier)
+        .update(settings.copyWith(playbackSpeed: speed));
   }
 
   /// 先完成向上一句的分页动画，再提交业务切句。
@@ -490,7 +494,10 @@ class _ListenAndRepeatPlayerScreenState
   void _handleCenter() {
     final state = ref.read(listenAndRepeatControllerProvider);
     final ctrl = ref.read(listenAndRepeatControllerProvider.notifier);
-    if (state.phase is PlayingPrompt) {
+    // 遍间倒计时：点击即停止自动推进，进入等待用户。
+    if (state.isCountingDown) {
+      ctrl.enterWaitingForUser();
+    } else if (state.phase is PlayingPrompt) {
       ctrl.pausePlayback();
     } else {
       unawaited(ctrl.resumeOrReplayCurrentSentence());
@@ -522,6 +529,12 @@ class _ListenAndRepeatPlayerScreenState
     );
     final isManualMode = ref.watch(
       listenAndRepeatSettingsProvider.select((s) => s.isManualMode),
+    );
+    // 整体监听跟读设置：保持与改动前一致的重建时机，速度取自同一份设置。
+    final listenAndRepeatSettings = ref.watch(listenAndRepeatSettingsProvider);
+    final playbackSpeed = listenAndRepeatSettings.playbackSpeed;
+    final showPlaybackSpeedButton = ref.watch(
+      learningSettingsProvider.select((s) => s.showPlaybackSpeedButton),
     );
     final ctrlState = ref.read(listenAndRepeatControllerProvider);
     final ctrl = ref.read(listenAndRepeatControllerProvider.notifier);
@@ -570,7 +583,9 @@ class _ListenAndRepeatPlayerScreenState
                   final controller = ref.read(
                     listenAndRepeatControllerProvider.notifier,
                   );
-                  if (state.isInPause) {
+                  if (state.isCountingDown) {
+                    controller.enterWaitingForUser();
+                  } else if (state.isInPause) {
                     unawaited(controller.replayCurrentSentence());
                   } else if (state.phase is PlayingPrompt) {
                     controller.enterWaitingForUserAfterCurrentPrompt();
@@ -596,6 +611,7 @@ class _ListenAndRepeatPlayerScreenState
               audioItemId: widget.audioItemId,
               isPlaying: isPlaying,
               onPlayPause: _handleCenter,
+              fillVisualSurface: true,
               builder: (context, presentation, mediaSurface) => Scaffold(
                 appBar: presentation.expanded
                     ? null
@@ -647,14 +663,22 @@ class _ListenAndRepeatPlayerScreenState
                         ],
                       ),
                 // 词典面板宿主：面板内嵌 body、非 modal（显示期间正文可继续点词）
-                body: _wrapMediaStartup(
-                  presentation.expanded
+                body: PracticeMediaStartupHost(
+                  startup: widget.mediaStartup,
+                  onReady: _handleMediaStartupReady,
+                  buildBody: (status) => presentation.expanded
                       ? mediaSurface
-                      : DictionaryPanelHost(
-                          key: _dictPanelHostKey,
-                          child: Column(
+                      : PracticeMediaSplitLayout(
+                          media: ctrlState.hasVideo ? mediaSurface : null,
+                          isMediaResizable: presentation.visualTrackVisible,
+                          videoAspectRatio: presentation.videoAspectRatio,
+                          startupStatus: status,
+                          panelHostBuilder: (child) => DictionaryPanelHost(
+                            key: _dictPanelHostKey,
+                            child: child,
+                          ),
+                          content: Column(
                             children: [
-                              if (ctrlState.hasVideo) mediaSurface,
                               PracticeProgressBar(
                                 current: ctrlState.sentenceIndex + 1,
                                 total: ctrlState.totalSentences,
@@ -736,6 +760,18 @@ class _ListenAndRepeatPlayerScreenState
                                                 : null,
                                             enableGuide: false,
                                             isActiveSentence: isActive,
+                                            explanationContext:
+                                                const SentenceExplanationContext(
+                                                  source: 'listenAndRepeat',
+                                                ),
+                                            prewarmTargets: isActive
+                                                ? upcomingSentencePrewarmTargets(
+                                                    sentences: ctrl.sentences,
+                                                    position: sentenceIndex,
+                                                    audioItemId:
+                                                        widget.audioItemId,
+                                                  )
+                                                : const [],
                                             onStopMainPlayer:
                                                 ctrl.enterWaitingForUser,
                                             onToolbarButtonTapped: () {
@@ -763,31 +799,7 @@ class _ListenAndRepeatPlayerScreenState
                                 hintText: isPlaying
                                     ? l10n.listenAndRepeatListenHint
                                     : null,
-                                showCountdown: showCountdown,
                                 isInPause: isInPause,
-                                countdownWidget: showCountdown
-                                    ? Center(
-                                        child: Consumer(
-                                          builder: (context, ref, _) {
-                                            final phase = ref.watch(
-                                              listenAndRepeatControllerProvider
-                                                  .select((s) => s.phase),
-                                            );
-                                            if (phase is! WaitingInterval) {
-                                              return const SizedBox.shrink();
-                                            }
-                                            return CountdownChip(
-                                              total: phase.total,
-                                              isPaused: phase.isPaused,
-                                              isFastForward: phase.speed > 1.0,
-                                              onTap: ctrl.enterWaitingForUser,
-                                              onPause: ctrl.pauseInterval,
-                                              onResume: ctrl.resumeInterval,
-                                            );
-                                          },
-                                        ),
-                                      )
-                                    : null,
                                 onRecordTap: () => ctrl.onRecordButtonTapped(),
                                 // 关闭评级时由面板降级为录音回放 badge。
                                 showRatingBadge: ref.watch(
@@ -805,9 +817,27 @@ class _ListenAndRepeatPlayerScreenState
                               PracticePlaybackFooter(
                                 canGoPrev: !ctrlState.isFirstSentence,
                                 isLast: ctrlState.isLastSentence,
-                                centerIcon: isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
+                                // 遍间倒计时仍是播放循环的一部分，主按钮显示暂停。
+                                centerIcon: isPlaying || showCountdown
+                                    ? PlaybackToggleIcon.pause
+                                    : PlaybackToggleIcon.play,
+                                centerRing: Consumer(
+                                  builder: (context, ref, _) {
+                                    final phase = ref.watch(
+                                      listenAndRepeatControllerProvider.select(
+                                        (s) => s.phase,
+                                      ),
+                                    );
+                                    if (phase is! WaitingInterval) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return PlaybackCountdownRing(
+                                      total: phase.total,
+                                      isPaused: phase.isPaused,
+                                      isFastForward: phase.speed > 1.0,
+                                    );
+                                  },
+                                ),
                                 onPrevious: _handlePrevious,
                                 onNext: _handleNext,
                                 onCenter: _handleCenter,
@@ -817,11 +847,13 @@ class _ListenAndRepeatPlayerScreenState
                                   currentCount: ctrlState.repeatIndex + 1,
                                   totalCount: ctrlState.totalRepeats,
                                 ),
-                                statusSuffixText: _formatSpeed(
-                                  ref
-                                      .watch(listenAndRepeatSettingsProvider)
-                                      .playbackSpeed,
-                                ),
+                                statusSuffixText: _formatSpeed(playbackSpeed),
+                                playbackSpeed: showPlaybackSpeedButton
+                                    ? playbackSpeed
+                                    : null,
+                                onPlaybackSpeedChanged: showPlaybackSpeedButton
+                                    ? _handlePlaybackSpeedSelected
+                                    : null,
                                 l10n: l10n,
                                 theme: theme,
                               ),

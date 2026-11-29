@@ -1,6 +1,12 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:echo_loop/features/rating_prompt/data/rating_prompt_task_completion_store.dart';
+import 'package:echo_loop/features/onboarding_survey/providers/onboarding_survey_provider.dart';
+import 'package:echo_loop/features/rating_prompt/rating_prompt_providers.dart';
+
 // 精听播放器页面测试
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,13 +19,12 @@ import 'package:echo_loop/models/media_intensive_listen_startup.dart';
 import 'package:echo_loop/models/media_load_result.dart';
 import 'package:echo_loop/models/sentence.dart';
 import 'package:echo_loop/screens/intensive_listen_player_screen.dart';
+import 'package:echo_loop/providers/practice_media_split_provider.dart';
 import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
 import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
 import 'package:echo_loop/providers/learning_session/intensive_listen_player_provider.dart';
-import 'package:echo_loop/providers/intensive_annotation/intensive_annotation_phase.dart';
-import 'package:echo_loop/providers/intensive_annotation/intensive_annotation_state.dart';
 import 'package:echo_loop/providers/sentence_ai_provider.dart';
 import 'package:echo_loop/providers/learning_settings_provider.dart';
 import 'package:echo_loop/widgets/dialogs/unclear_auto_save_dialog.dart';
@@ -31,6 +36,9 @@ import 'package:echo_loop/database/providers.dart';
 import 'package:echo_loop/services/sentence_ai_api_client.dart';
 import 'package:echo_loop/theme/app_theme.dart';
 import 'package:echo_loop/widgets/common/bookmark_toggle_row.dart';
+import 'package:echo_loop/widgets/common/countdown_ring.dart';
+import 'package:echo_loop/widgets/common/playback_controls.dart';
+import 'package:echo_loop/widgets/common/capsule_selector.dart';
 import 'package:echo_loop/widgets/practice/sentence_annotation_card.dart';
 import 'package:echo_loop/widgets/practice/sentence_explanation_view.dart';
 import 'package:echo_loop/widgets/practice/practice_normal_mode_view.dart';
@@ -39,6 +47,17 @@ import 'package:flutter_riverpod/misc.dart';
 import '../helpers/mock_providers.dart';
 
 class _MockApiClient extends Mock implements SentenceAiApiClient {}
+
+/// 返回 [finder] 唯一命中节点的祖先中处于 ignoring 状态的 IgnorePointer。
+List<IgnorePointer> _ignoringAncestors(WidgetTester tester, Finder finder) {
+  final result = <IgnorePointer>[];
+  tester.element(finder).visitAncestorElements((ancestor) {
+    final widget = ancestor.widget;
+    if (widget is IgnorePointer && widget.ignoring) result.add(widget);
+    return true;
+  });
+  return result;
+}
 
 /// 测试用 BookmarkDao
 class _TestBookmarkDao implements BookmarkDao {
@@ -50,9 +69,15 @@ class _TestBookmarkDao implements BookmarkDao {
   @override
   Future<List<Bookmark>> getByAudioId(String audioItemId) async => _bookmarks;
 
+  /// 测试不解析字幕：第 n 条收藏视为第 n 句。
+  Set<int> get _indices => {for (var i = 0; i < _bookmarks.length; i++) i};
+
   @override
-  Stream<List<Bookmark>> watchByAudioId(String audioItemId) =>
-      Stream<List<Bookmark>>.value(_bookmarks);
+  Future<Set<int>> getBookmarkedIndices(String audioItemId) async => _indices;
+
+  @override
+  Stream<Set<int>> watchBookmarkedIndices(String audioItemId) =>
+      Stream<Set<int>>.value(_indices);
 
   @override
   dynamic noSuchMethod(Invocation invocation) {
@@ -81,11 +106,11 @@ class _RecordingIntensiveListenPlayer extends TestIntensiveListenPlayer {
   int resumeCalls = 0;
   int replayInDetailsCalls = 0;
   int replayDuringCountdownCalls = 0;
+  int blindWaitCalls = 0;
   int goToNextCalls = 0;
   int goToPreviousCalls = 0;
   int goToSentenceCalls = 0;
   int startPlayingCalls = 0;
-  Completer<void>? pendingAnnotationAdvanceGate;
 
   @override
   Future<void> startPlaying() async {
@@ -117,6 +142,12 @@ class _RecordingIntensiveListenPlayer extends TestIntensiveListenPlayer {
   }
 
   @override
+  void enterWaitingForUserInBlindMode() {
+    blindWaitCalls += 1;
+    super.enterWaitingForUserInBlindMode();
+  }
+
+  @override
   Future<void> goToNext() async {
     goToNextCalls += 1;
     await super.goToNext();
@@ -136,18 +167,10 @@ class _RecordingIntensiveListenPlayer extends TestIntensiveListenPlayer {
       currentSentenceIndex: index,
       currentPlayCount: 1,
       isAnnotationMode: false,
-      isAnnotationReplay: false,
       annotationState: null,
       isTextRevealed: false,
       isCurrentSentenceAutoMarked: false,
     );
-  }
-
-  @override
-  Future<void> commitPendingAnnotationAdvance(int targetSentenceIndex) async {
-    await super.commitPendingAnnotationAdvance(targetSentenceIndex);
-    final gate = pendingAnnotationAdvanceGate;
-    if (gate != null) await gate.future;
   }
 
   void emit(IntensiveListenState nextState) {
@@ -155,11 +178,15 @@ class _RecordingIntensiveListenPlayer extends TestIntensiveListenPlayer {
   }
 }
 
-class _MutableIntensiveListenPlayer extends TestIntensiveListenPlayer {
-  _MutableIntensiveListenPlayer(super.initialState, super.testSentences);
+class _RecordingCompletionStore extends RatingPromptTaskCompletionStore {
+  _RecordingCompletionStore(super.preferences);
 
-  void emit(IntensiveListenState nextState) {
-    state = nextState;
+  final List<DateTime> records = [];
+
+  @override
+  Future<bool> recordCompletion(DateTime time) {
+    records.add(time);
+    return super.recordCompletion(time);
   }
 }
 
@@ -172,14 +199,11 @@ void main() {
     IntensiveListenSettings settings = const IntensiveListenSettings(),
     bool isPlaying = true,
     bool isAnnotationMode = false,
-    bool isAnnotationReplay = false,
     bool isTextRevealed = false,
     bool isPauseBetweenPlays = false,
     bool isPauseBetweenSentences = false,
     Duration pauseRemaining = Duration.zero,
     Duration pauseDuration = Duration.zero,
-    Duration annotationReplayRemaining = Duration.zero,
-    Duration annotationReplayDuration = Duration.zero,
     Set<int> difficultSentences = const {},
     bool isCurrentSentenceAutoMarked = false,
     bool isCountdownPaused = false,
@@ -193,14 +217,11 @@ void main() {
       settings: settings,
       isPlaying: isPlaying,
       isAnnotationMode: isAnnotationMode,
-      isAnnotationReplay: isAnnotationReplay,
       isTextRevealed: isTextRevealed,
       isPauseBetweenPlays: isPauseBetweenPlays,
       isPauseBetweenSentences: isPauseBetweenSentences,
       pauseRemaining: pauseRemaining,
       pauseDuration: pauseDuration,
-      annotationReplayRemaining: annotationReplayRemaining,
-      annotationReplayDuration: annotationReplayDuration,
       difficultSentences: difficultSentences,
       isCurrentSentenceAutoMarked: isCurrentSentenceAutoMarked,
       isCountdownPaused: isCountdownPaused,
@@ -217,6 +238,7 @@ void main() {
     List<Override> extraOverrides = const [],
     bool startAtHome = false,
     bool unclearReminderShown = true,
+    bool showPlaybackSpeedButton = false,
     MediaIntensiveListenStartup? mediaStartup,
     TestIntensiveListenPlayer Function(
       IntensiveListenState initialState,
@@ -265,6 +287,7 @@ void main() {
         ...studyTimeOverrides(),
         ...learningSettingsOverrides(
           unclearAutoSaveReminderShown: unclearReminderShown,
+          showPlaybackSpeedButton: showPlaybackSpeedButton,
         ),
         listeningPracticeProvider.overrideWith(
           () => TestListeningPractice(
@@ -293,6 +316,10 @@ void main() {
             cacheDao: createStubbedMockCacheDao(),
             apiClient: _MockApiClient(),
           ),
+        ),
+        // 视频分栏只需默认尺寸；不全局注入 SharedPreferences，以免改变其他设置的读取来源。
+        practiceMediaSplitProvider.overrideWithBuild(
+          (ref, notifier) => PracticeMediaSplit.empty,
         ),
         ...extraOverrides,
       ]),
@@ -325,6 +352,77 @@ void main() {
 
       expect(find.text('Open player'), findsOneWidget);
       expect(find.byType(IntensiveListenPlayerScreen), findsNothing);
+    });
+
+    // 回归：加载期间会话尚未 initialize（hasVideo 仍为 false），加载占位也必须按
+    // 分栏布局排版，而不是顶部通栏遮罩。
+    testWidgets('宽屏视频加载中保持左右分栏，占位在左侧且内容区不可交互', (tester) async {
+      tester.view.physicalSize = const Size(1200, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final load = Completer<MediaLoadResult>();
+      await tester.pumpWidget(
+        createTestWidget(
+          playerState: createPlayerState(),
+          mediaStartup: MediaIntensiveListenStartup(
+            loadKey: 'video-1',
+            load: () => load.future,
+            cancel: () async {},
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final canvas = find.byKey(const ValueKey('media-startup-canvas'));
+      final pageView = find.byKey(
+        const ValueKey('intensive-sentence-page-view'),
+      );
+      expect(
+        find.byKey(const ValueKey('practice-media-split-side-by-side')),
+        findsOneWidget,
+      );
+      expect(canvas, findsOneWidget);
+      expect(
+        tester.getTopLeft(canvas).dx,
+        lessThan(tester.getTopLeft(pageView).dx),
+      );
+      expect(_ignoringAncestors(tester, pageView), isNotEmpty);
+
+      load.complete(MediaLoadResult.ready);
+      await tester.pumpAndSettle();
+
+      expect(_ignoringAncestors(tester, pageView), isEmpty);
+    });
+
+    testWidgets('窄屏视频加载中保持上下分栏，占位在上方', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final load = Completer<MediaLoadResult>();
+      await tester.pumpWidget(
+        createTestWidget(
+          playerState: createPlayerState(),
+          mediaStartup: MediaIntensiveListenStartup(
+            loadKey: 'video-1',
+            load: () => load.future,
+            cancel: () async {},
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final canvas = find.byKey(const ValueKey('media-startup-canvas'));
+      final pageView = find.byKey(
+        const ValueKey('intensive-sentence-page-view'),
+      );
+      expect(
+        find.byKey(const ValueKey('practice-media-split-stacked')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(canvas).dy,
+        lessThan(tester.getTopLeft(pageView).dy),
+      );
     });
 
     testWidgets('视频启动任务未完成时立即显示精听页加载动画', (tester) async {
@@ -412,6 +510,39 @@ void main() {
       expect(find.text('Open player'), findsOneWidget);
       expect(cancelCalls, greaterThanOrEqualTo(1));
     });
+
+    // 回归：视频被拉到最大时，学习区剩余高度仍需完整容纳盲听与讲解内容。
+    for (final isAnnotationMode in [false, true]) {
+      testWidgets('视频拉到最大时学习区不溢出（${isAnnotationMode ? '讲解' : '盲听'}）', (
+        tester,
+      ) async {
+        // 宽高比不足以切到左右布局，且学习区下限而非视频比例决定视频高度。
+        tester.view.physicalSize = const Size(700, 700);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          createTestWidget(
+            playerState: createPlayerState(
+              hasVideo: true,
+              isAnnotationMode: isAnnotationMode,
+            ),
+            extraOverrides: [
+              practiceMediaSplitProvider.overrideWithBuild(
+                (ref, notifier) =>
+                    const PracticeMediaSplit(stackedVideoFraction: 0.95),
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        final contentHeight = tester
+            .getSize(find.byKey(const ValueKey('intensive-sentence-page-view')))
+            .height;
+        expect(contentHeight, greaterThan(0));
+      });
+    }
 
     testWidgets('视频会话显示共享画面', (tester) async {
       await tester.pumpWidget(
@@ -537,7 +668,7 @@ void main() {
       expect(find.text('Manual · Round 2/3 · 1.0x'), findsOneWidget);
     });
 
-    testWidgets('详情模式显示带文字的继续按钮', (tester) async {
+    testWidgets('详情模式右侧显示下一句按钮，不再显示继续按钮', (tester) async {
       await tester.pumpWidget(
         createTestWidget(
           playerState: createPlayerState(
@@ -548,30 +679,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final continueButtonFinder = find.byKey(
-        const ValueKey('intensive-annotation-continue-button'),
-      );
-      expect(continueButtonFinder, findsOneWidget);
-      expect(find.text('Next'), findsOneWidget);
-      // 文字居中，宽度随文字自适应（高度固定 48），不再固定宽度导致裁切
-      final continueLabel = tester.widget<Text>(find.text('Next'));
-      expect(continueLabel.textAlign, TextAlign.center);
+      expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+      expect(find.text('Next'), findsNothing);
       expect(
-        tester.getCenter(find.text('Next')).dx,
-        closeTo(tester.getCenter(continueButtonFinder).dx, 0.5),
+        find.byKey(const ValueKey('intensive-annotation-continue-button')),
+        findsNothing,
       );
-
-      final continueButton = tester.widget<FilledButton>(continueButtonFinder);
-      expect(continueButton.style?.shape?.resolve({}), isA<StadiumBorder>());
-      expect(
-        continueButton.style?.minimumSize?.resolve({}),
-        const Size(0, 48),
-      );
-      expect(
-        continueButton.style?.padding?.resolve({}),
-        const EdgeInsets.symmetric(horizontal: 16),
-      );
-      expect(continueButton.style?.fixedSize?.resolve({}), isNull);
     });
 
     testWidgets('手动模式讲解页使用下一句导航，不显示继续按钮', (tester) async {
@@ -610,7 +723,7 @@ void main() {
       expect(player.state.isAnnotationMode, isFalse);
     });
 
-    testWidgets('从普通倒计时点击听不懂进入详情页时只显示继续按钮', (tester) async {
+    testWidgets('从普通倒计时点击听不懂进入详情页时只显示下一句按钮', (tester) async {
       await tester.pumpWidget(
         createTestWidget(
           playerState: createPlayerState(
@@ -628,12 +741,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(SentenceAnnotationCard), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('intensive-annotation-continue-button')),
-        findsOneWidget,
-      );
+      expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
       expect(find.text('3s'), findsNothing);
-      expect(find.text('Listen again to help it stick'), findsNothing);
     });
 
     testWidgets('首次点击听不懂先弹出自动收藏说明，确认后才进入讲解', (tester) async {
@@ -691,88 +800,6 @@ void main() {
       expect(find.byType(SentenceAnnotationCard), findsOneWidget);
     });
 
-    testWidgets('详情重播时保留详情页并显示重播提示', (tester) async {
-      await tester.pumpWidget(
-        createTestWidget(
-          playerState: createPlayerState(
-            isAnnotationMode: true,
-            isAnnotationReplay: true,
-            isPlaying: true,
-            annotationReplayRemaining: const Duration(seconds: 3),
-            annotationReplayDuration: const Duration(seconds: 5),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(SentenceAnnotationCard), findsOneWidget);
-      expect(find.text('Next'), findsNothing);
-      expect(find.text('Listen again to help it stick'), findsOneWidget);
-    });
-
-    testWidgets('详情页重播后显示正常样式倒计时', (tester) async {
-      await tester.pumpWidget(
-        createTestWidget(
-          playerState: createPlayerState(
-            isAnnotationMode: true,
-            isPauseBetweenPlays: true,
-            isPauseBetweenSentences: true,
-            isPlaying: false,
-            pauseRemaining: const Duration(seconds: 3),
-            pauseDuration: const Duration(seconds: 3),
-            isCountdownPaused: true,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(SentenceAnnotationCard), findsOneWidget);
-      expect(find.text('3'), findsOneWidget);
-      expect(find.text('Next'), findsNothing);
-    });
-
-    testWidgets('详情页倒计时使用 pauseDuration 作为总时长', (tester) async {
-      late _MutableIntensiveListenPlayer player;
-      await tester.pumpWidget(
-        createTestWidget(
-          playerState: createPlayerState(
-            isAnnotationMode: true,
-            isPauseBetweenPlays: true,
-            isPauseBetweenSentences: true,
-            isPlaying: false,
-            pauseRemaining: const Duration(seconds: 3),
-            pauseDuration: const Duration(seconds: 5),
-            isCountdownPaused: true,
-          ),
-          playerFactory: (state, sentences) {
-            player = _MutableIntensiveListenPlayer(state, sentences);
-            return player;
-          },
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // CountdownChip 使用 pauseDuration 作为总时长，初始显示 5s
-      expect(find.text('5'), findsOneWidget);
-
-      // 改变 pauseDuration 会触发 countdown 重建
-      player.emit(
-        createPlayerState(
-          isAnnotationMode: true,
-          isPauseBetweenPlays: true,
-          isPauseBetweenSentences: true,
-          isPlaying: false,
-          pauseRemaining: const Duration(seconds: 2),
-          pauseDuration: const Duration(seconds: 3),
-          isCountdownPaused: true,
-        ),
-      );
-      await tester.pump();
-
-      // 新的 pauseDuration 为 3s，显示 '3'
-      expect(find.text('3'), findsOneWidget);
-    });
-
     testWidgets('显示播放/暂停和上下句按钮', (tester) async {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
@@ -780,7 +807,126 @@ void main() {
       expect(find.byIcon(Icons.skip_previous_rounded), findsOneWidget);
       expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
       // 播放中显示暂停图标
-      expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('讲解页开启速度按钮后同样显示速度按钮', (tester) async {
+      await tester.pumpWidget(
+        createTestWidget(
+          showPlaybackSpeedButton: true,
+          playerState: createPlayerState(
+            isAnnotationMode: true,
+            isPlaying: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CapsuleSelector<double>), findsOneWidget);
+    });
+
+    testWidgets('默认不显示速度按钮', (tester) async {
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CapsuleSelector<double>), findsNothing);
+    });
+
+    testWidgets('轻点速度按钮选择 1.2x 后应用，播放状态不变且不弹出提示', (tester) async {
+      await tester.pumpWidget(createTestWidget(showPlaybackSpeedButton: true));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('1.0x'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1.2x'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Auto · Round 1/1 · 1.2x'), findsOneWidget);
+      expect(find.text('Playback speed 1.2x'), findsNothing);
+      // 只改速度，仍处于播放中（显示暂停图标）
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('长按速度按钮后滑动到 1.5x 松手即应用', (tester) async {
+      await tester.pumpWidget(createTestWidget(showPlaybackSpeedButton: true));
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('1.0x')),
+      );
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      expect(find.text('1.5x'), findsOneWidget);
+      await gesture.moveTo(tester.getCenter(find.text('1.5x')));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('Auto · Round 1/1 · 1.5x'), findsOneWidget);
+    });
+
+    testWidgets('速度按钮与上一句、播放、下一句四个按钮中心等距，360 宽度下不溢出', (tester) async {
+      tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(createTestWidget(showPlaybackSpeedButton: true));
+      await tester.pumpAndSettle();
+
+      double centerX(Finder finder) => tester.getCenter(finder).dx;
+      final centers = [
+        centerX(find.byType(CapsuleSelector<double>)),
+        centerX(find.byIcon(Icons.skip_previous_rounded)),
+        centerX(find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause))),
+        centerX(find.byIcon(Icons.skip_next_rounded)),
+      ];
+      for (var i = 1; i < centers.length; i++) {
+        expect(centers[i] - centers[i - 1], closeTo(64, 0.5));
+      }
+      // 速度按钮与导航按钮尺寸一致
+      final navSize = tester.getSize(
+        find.ancestor(
+          of: find.byIcon(Icons.skip_next_rounded),
+          matching: find.byType(PlaybackNavButton),
+        ),
+      );
+      expect(tester.getSize(find.byType(CapsuleSelector<double>)), navSize);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('宽屏下速度按钮与各按钮间距拉开到标准中心距 104，播放按钮仍居中', (tester) async {
+      await tester.pumpWidget(createTestWidget(showPlaybackSpeedButton: true));
+      await tester.pumpAndSettle();
+
+      double centerX(Finder finder) => tester.getCenter(finder).dx;
+      final centers = [
+        centerX(find.byType(CapsuleSelector<double>)),
+        centerX(find.byIcon(Icons.skip_previous_rounded)),
+        centerX(find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause))),
+        centerX(find.byIcon(Icons.skip_next_rounded)),
+      ];
+      for (var i = 1; i < centers.length; i++) {
+        expect(centers[i] - centers[i - 1], closeTo(104, 0.5));
+      }
+    });
+
+    testWidgets('窄屏（320pt）放不下速度按钮时隐藏它，且不溢出', (tester) async {
+      tester.view.physicalSize = const Size(320 * 3, 800 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(createTestWidget(showPlaybackSpeedButton: true));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CapsuleSelector<double>), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('第一句时上一句按钮透明度降低（禁用态）', (tester) async {
@@ -800,6 +946,86 @@ void main() {
             .first,
       );
       expect(opacity.opacity, 0.15);
+    });
+
+    testWidgets('正常完成精听后记录任务完成，供评分提醒判断', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = _RecordingCompletionStore(prefs);
+      await tester.pumpWidget(
+        createTestWidget(
+          playerState: createPlayerState(
+            currentSentenceIndex: 4,
+            totalSentences: 5,
+          ),
+          startAtHome: true,
+          extraOverrides: [
+            ratingPromptTaskCompletionStoreProvider.overrideWithValue(store),
+            sharedPreferencesProvider.overrideWithValue(prefs),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open player'));
+      await tester.pumpAndSettle();
+      expect(store.records, isEmpty);
+
+      // 最后一句点击完成图标，触发完成对话框。
+      await tester.tap(find.byIcon(Icons.check_circle_rounded));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(store.records, isEmpty, reason: '未确认完成对话框前不记录');
+
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(FilledButton),
+            )
+            .last,
+      );
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        // 测试环境收尾阶段的 pop 会抛出 GoError，与本断言无关。
+        tester.takeException();
+      }
+      expect(store.records, hasLength(1));
+    });
+
+    testWidgets('自由练习完成后记录任务完成，供评分提醒判断', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = _RecordingCompletionStore(prefs);
+      await tester.pumpWidget(
+        createTestWidget(
+          playerState: createPlayerState(
+            currentSentenceIndex: 4,
+            totalSentences: 5,
+          ),
+          sessionState: const LearningSessionState(isFreePlay: true),
+          startAtHome: true,
+          extraOverrides: [
+            ratingPromptTaskCompletionStoreProvider.overrideWithValue(store),
+            sharedPreferencesProvider.overrideWithValue(prefs),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open player'));
+      await tester.pumpAndSettle();
+      expect(store.records, isEmpty);
+
+      // 最后一句点击完成图标，触发完成对话框。
+      await tester.tap(find.byIcon(Icons.check_circle_rounded));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(store.records, isEmpty, reason: '未确认完成对话框前不记录');
+
+      await tester.tap(find.text('Done'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        // 测试环境收尾阶段的 pop 会抛出 GoError，与本断言无关。
+        tester.takeException();
+      }
+      expect(store.records, hasLength(1));
     });
 
     testWidgets('最后一句时下一句按钮变为完成图标且可点击', (tester) async {
@@ -838,7 +1064,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      // CountdownChip 显示秒数文本和进度环
+      // 环形倒计时显示秒数文本和进度环
       expect(find.text('3'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
     });
@@ -858,7 +1084,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      // CountdownChip 显示秒数文本和进度环
+      // 环形倒计时显示秒数文本和进度环
       expect(find.text('3'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
     });
@@ -1285,98 +1511,6 @@ void main() {
       expect(player.state.isAnnotationMode, isFalse);
     });
 
-    testWidgets('讲解自动翻页动画期间保持讲解页，不闪回当前句盲听页', (tester) async {
-      late _RecordingIntensiveListenPlayer player;
-      await tester.pumpWidget(
-        createTestWidget(
-          playerState: createPlayerState(
-            isAnnotationMode: true,
-            isPlaying: false,
-          ),
-          playerFactory: (state, sentences) {
-            player = _RecordingIntensiveListenPlayer(state, sentences);
-            return player;
-          },
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      player.emit(
-        player.state.copyWith(
-          isAnnotationMode: true,
-          isAnnotationReplay: false,
-          isPlaying: false,
-          annotationState: const IntensiveAnnotationState(
-            phase: WaitingAnnotationPageTransition(targetSentenceIndex: 1),
-          ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 160));
-
-      expect(find.byType(SentenceAnnotationCard), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('intensive-sentence-mode-0-blind')),
-        findsNothing,
-      );
-      expect(player.currentIndex, 0);
-
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.pumpAndSettle();
-
-      expect(player.currentIndex, 1);
-      expect(player.state.isAnnotationMode, isFalse);
-      expect(
-        find.byKey(const ValueKey('intensive-sentence-mode-1-blind')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('自动翻到新句后播放未结束也允许继续切句', (tester) async {
-      late _RecordingIntensiveListenPlayer player;
-      final playbackGate = Completer<void>();
-      await tester.pumpWidget(
-        createTestWidget(
-          playerState: createPlayerState(
-            isAnnotationMode: true,
-            isPlaying: false,
-          ),
-          playerFactory: (state, sentences) {
-            player = _RecordingIntensiveListenPlayer(state, sentences)
-              ..pendingAnnotationAdvanceGate = playbackGate;
-            return player;
-          },
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      player.emit(
-        player.state.copyWith(
-          isAnnotationMode: true,
-          isAnnotationReplay: false,
-          isPlaying: false,
-          annotationState: const IntensiveAnnotationState(
-            phase: WaitingAnnotationPageTransition(targetSentenceIndex: 1),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(player.currentIndex, 1);
-      expect(player.state.annotationState, isNull);
-
-      await tester.tap(find.byIcon(Icons.skip_next_rounded));
-      await tester.pumpAndSettle();
-
-      expect(player.goToSentenceCalls, 1);
-      expect(player.goToNextCalls, 0);
-      expect(player.currentIndex, 2);
-
-      playbackGate.complete();
-      await tester.pump();
-      await tester.pumpAndSettle();
-    });
-
     testWidgets('讲解状态取消横滑时保留源句讲解态', (tester) async {
       late _RecordingIntensiveListenPlayer player;
       await tester.pumpWidget(
@@ -1405,34 +1539,6 @@ void main() {
       expect(player.state.isAnnotationMode, isTrue);
     });
 
-    testWidgets('讲解状态底部右侧继续按钮退出当前句讲解', (tester) async {
-      late _RecordingIntensiveListenPlayer player;
-      await tester.pumpWidget(
-        createTestWidget(
-          playerState: createPlayerState(
-            currentSentenceIndex: 2,
-            isAnnotationMode: true,
-            isPlaying: false,
-          ),
-          playerFactory: (state, sentences) {
-            player = _RecordingIntensiveListenPlayer(state, sentences);
-            return player;
-          },
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(
-        find.byKey(const ValueKey('intensive-annotation-continue-button')),
-      );
-      await tester.pumpAndSettle();
-
-      expect(player.goToNextCalls, 0);
-      expect(player.currentIndex, 2);
-      expect(player.state.isAnnotationMode, isTrue);
-      expect(player.state.isAnnotationReplay, isTrue);
-    });
-
     testWidgets('标注模式下导航按钮可用（非重播状态）', (tester) async {
       await tester.pumpWidget(
         createTestWidget(
@@ -1446,13 +1552,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 标注模式下（非 annotationReplay）右侧位置由继续按钮接管。
+      // 标注模式下（非 annotationReplay）右侧仍是下一句按钮，与手动模式一致。
       final prevIcon = find.byIcon(Icons.skip_previous_rounded);
       expect(prevIcon, findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('intensive-annotation-continue-button')),
-        findsOneWidget,
-      );
+      expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
 
       final prevOpacity = tester.widget<Opacity>(
         find.ancestor(of: prevIcon, matching: find.byType(Opacity)).first,
@@ -1460,14 +1563,13 @@ void main() {
       expect(prevOpacity.opacity, 0.6);
     });
 
-    testWidgets('详情页重播中导航按钮仍可用', (tester) async {
+    testWidgets('详情页播放中导航按钮仍可用', (tester) async {
       await tester.pumpWidget(
         createTestWidget(
           playerState: createPlayerState(
             currentSentenceIndex: 2,
             totalSentences: 5,
             isAnnotationMode: true,
-            isAnnotationReplay: true,
             isPlaying: true,
           ),
         ),
@@ -1517,13 +1619,12 @@ void main() {
       expect(nextOpacity.opacity, 0.6);
     });
 
-    testWidgets('详情页重播中点击播放按钮先暂停，不触发详情页内重播', (tester) async {
+    testWidgets('详情页播放中点击播放按钮先暂停，不触发详情页内重播', (tester) async {
       late _RecordingIntensiveListenPlayer player;
       await tester.pumpWidget(
         createTestWidget(
           playerState: createPlayerState(
             isAnnotationMode: true,
-            isAnnotationReplay: true,
             isPlaying: true,
           ),
           playerFactory: (state, sentences) {
@@ -1534,7 +1635,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.pause_rounded));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+      );
       await tester.pumpAndSettle();
 
       expect(player.pauseCalls, 1);
@@ -1542,31 +1645,7 @@ void main() {
       expect(player.replayInDetailsCalls, 0);
     });
 
-    testWidgets('详情页重播暂停后点击播放会从当前句重新开始', (tester) async {
-      late _RecordingIntensiveListenPlayer player;
-      await tester.pumpWidget(
-        createTestWidget(
-          playerState: createPlayerState(
-            isAnnotationMode: true,
-            isAnnotationReplay: true,
-            isPlaying: false,
-          ),
-          playerFactory: (state, sentences) {
-            player = _RecordingIntensiveListenPlayer(state, sentences);
-            return player;
-          },
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
-      await tester.pumpAndSettle();
-
-      expect(player.resumeCalls, 1);
-      expect(player.replayInDetailsCalls, 0);
-    });
-
-    testWidgets('详情页查看讲解时点击播放不显示重播提示且保留继续按钮', (tester) async {
+    testWidgets('详情页查看讲解时点击播放不显示重播提示且保留下一句按钮', (tester) async {
       late _RecordingIntensiveListenPlayer player;
       await tester.pumpWidget(
         createTestWidget(
@@ -1582,26 +1661,46 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)),
+      );
       await tester.pumpAndSettle();
 
       expect(player.replayInDetailsCalls, 1);
-      expect(find.text('Listen again to help it stick'), findsNothing);
+      expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+    });
+
+    testWidgets('讲解循环间隙在主播放按钮上显示环形倒计时秒数', (tester) async {
+      await tester.pumpWidget(
+        createTestWidget(
+          playerState: createPlayerState(
+            isAnnotationMode: true,
+            isPlaying: true,
+            isPauseBetweenPlays: true,
+            isPauseBetweenSentences: true,
+            pauseDuration: const Duration(seconds: 5),
+            pauseRemaining: const Duration(seconds: 5),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CountdownSecondsBadge), findsOneWidget);
+      expect(find.byType(CountdownRing), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('intensive-annotation-continue-button')),
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
         findsOneWidget,
       );
     });
 
-    testWidgets('详情页倒计时中点击播放按钮会回到带字幕重播态', (tester) async {
+    testWidgets('盲听遍间停顿主播放按钮显示暂停，点击进入等待用户而非重播', (tester) async {
       late _RecordingIntensiveListenPlayer player;
       await tester.pumpWidget(
         createTestWidget(
           playerState: createPlayerState(
-            isAnnotationMode: true,
-            isPlaying: false,
             isPauseBetweenPlays: true,
-            isPauseBetweenSentences: true,
+            isPauseBetweenSentences: false,
+            isPlaying: false,
             pauseRemaining: const Duration(seconds: 3),
             pauseDuration: const Duration(seconds: 3),
           ),
@@ -1613,14 +1712,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+      );
       await tester.pumpAndSettle();
 
-      expect(player.replayDuringCountdownCalls, 1);
-      expect(player.replayInDetailsCalls, 0);
-      expect(player.resumeCalls, 0);
-      expect(find.text('Listen again to help it stick'), findsOneWidget);
-      expect(find.text('Next'), findsNothing);
+      expect(player.blindWaitCalls, 1);
+      expect(player.replayDuringCountdownCalls, 0);
     });
 
     testWidgets('偷看按钮点击切换 isTextRevealed（非按住）', (tester) async {

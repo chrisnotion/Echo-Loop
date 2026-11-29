@@ -3,7 +3,7 @@
 /// 布局：
 /// - 上方：难句/收藏标记行
 /// - 中间（Expanded）：字幕内容与显隐入口整体居中，整个区域可点击切换
-/// - 底部固定区：听不懂按钮（居中，与跟读录音按钮同位置） + 倒计时
+/// - 底部固定区：听不懂按钮（居中，与跟读录音按钮同位置）
 ///
 /// 用于精听、难句补练和收藏复习。
 library;
@@ -11,7 +11,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../models/reading_text_prefs.dart';
+import '../../models/subtitle_text_prefs.dart';
 import '../../theme/app_theme.dart';
 import '../../models/word_highlight_binding.dart';
 import '../../utils/text_normalize.dart';
@@ -36,7 +36,7 @@ class PracticeNormalModeView extends StatelessWidget {
     'practice-subtitle-label-region',
   );
 
-  /// 标签区下方、操作按钮上方的倒计时预留点击区。
+  /// 标签区下方、操作按钮上方的预留点击区。
   static const subtitleTrailingTapRegionKey = ValueKey(
     'practice-subtitle-trailing-tap-region',
   );
@@ -65,11 +65,6 @@ class PracticeNormalModeView extends StatelessWidget {
 
   /// 当前句子文本是否已显示
   final bool isTextRevealed;
-
-  /// 独立倒计时组件（由调用方通过 Consumer 隔离 tick rebuild）
-  ///
-  /// 放在固定 56 高度的 SizedBox 内，null 时不显示。
-  final Widget? countdown;
 
   /// 底部标记按钮是否始终显示（false 时仅 isDifficult 为 true 才显示）
   final bool alwaysShowToggleButton;
@@ -119,7 +114,6 @@ class PracticeNormalModeView extends StatelessWidget {
     required this.l10n,
     required this.theme,
     required this.isTextRevealed,
-    this.countdown,
     this.alwaysShowToggleButton = true,
     required this.onPeekToggle,
     required this.onUnclear,
@@ -148,7 +142,7 @@ class PracticeNormalModeView extends StatelessWidget {
             ? SelectableSentenceText(
                 text: text,
                 style: theme.textTheme.bodyLarge?.copyWith(
-                  height: readingBodyLineHeight,
+                  height: subtitleBodyLineHeight,
                   letterSpacing: 0,
                 ),
                 origin: origin,
@@ -187,122 +181,198 @@ class PracticeNormalModeView extends StatelessWidget {
 
     return Padding(
       padding: horizontalPadding,
-      child: Column(
-        children: [
-          const SizedBox(height: AppSpacing.s),
+      child: LayoutBuilder(
+        builder: (context, constraints) =>
+            constraints.maxHeight < compactLayoutMaxHeight
+            ? _buildCompactLayout(subtitleContent, peekLabel)
+            : _buildRegularLayout(subtitleContent, peekLabel),
+      ),
+    );
+  }
 
-          // 难句/收藏标记行
-          if (showBookmarkRow)
-            TappableWrapper(
-              onTap: onToggleMark,
-              feedbackType: TapFeedback.opacity,
-              pressedOpacity: 0.4,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Flexible(
-                    child: Text(
-                      isDifficult
-                          ? l10n.intensiveListenMarkedDifficult
-                          : l10n.intensiveListenNotDifficult,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      overflow: TextOverflow.ellipsis,
+  /// 可用高度低于该值时切换为紧凑排布（如视频被拉高后学习区变矮）。
+  static const compactLayoutMaxHeight = 300.0;
+
+  /// 紧凑排布中偷看入口所在行。
+  static const compactPeekRowKey = ValueKey('practice-compact-peek-row');
+
+  /// 紧凑排布：正文区可滚动，压缩上下留白，
+  /// 保证「听不懂」等按钮在矮空间内仍完整可用。
+  Widget _buildCompactLayout(Widget subtitleContent, Widget peekLabel) {
+    return Column(
+      children: [
+        if (showBookmarkRow) _buildBookmarkRow(),
+        Expanded(
+          child: GestureDetector(
+            key: subtitleRegionKey,
+            behavior: HitTestBehavior.opaque,
+            onTap: onPeekToggle,
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Center(
+                    child: KeyedSubtree(
+                      key: subtitleContentGroupKey,
+                      child: subtitleContent,
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Icon(
-                    isDifficult ? Icons.bookmark : Icons.bookmark_border,
-                    color: isDifficult ? AppTheme.bookmarkColor : Colors.grey,
-                    size: 18,
-                  ),
-                ],
+                ),
               ),
             ),
+          ),
+        ),
+        GestureDetector(
+          key: compactPeekRowKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: onPeekToggle,
+          child: SizedBox(
+            width: double.infinity,
+            height: 56,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // 左右等宽占位，使偷看入口保持水平居中。
+                const SizedBox(width: 56),
+                const SizedBox(width: AppSpacing.s),
+                peekLabel,
+                const SizedBox(width: AppSpacing.s),
+                const SizedBox(width: 56, height: 56),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _buildActionButtons(),
+        const SizedBox(height: AppSpacing.s),
+      ],
+    );
+  }
 
-          // 字幕交互区分为互不影响的两个语义区域：主要内容占上方 2/3，
-          // 显隐入口占下方 1/3。正文高度和标签位置不再互相牵动。
-          Expanded(
-            child: SizedBox(
-              key: subtitleRegionKey,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onPeekToggle,
-                child: Column(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: SizedBox(
-                        key: subtitleMainRegionKey,
-                        child: LayoutBuilder(
-                          builder: (context, constraints) =>
-                              SingleChildScrollView(
-                                child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    minHeight: constraints.maxHeight,
-                                  ),
-                                  child: Center(
-                                    child: KeyedSubtree(
-                                      key: subtitleContentGroupKey,
-                                      child: subtitleContent,
-                                    ),
+  Widget _buildRegularLayout(Widget subtitleContent, Widget peekLabel) {
+    return Column(
+      children: [
+        const SizedBox(height: AppSpacing.s),
+
+        // 难句/收藏标记行
+        if (showBookmarkRow) _buildBookmarkRow(),
+
+        // 字幕交互区分为互不影响的两个语义区域：主要内容占上方 2/3，
+        // 显隐入口占下方 1/3。正文高度和标签位置不再互相牵动。
+        Expanded(
+          child: SizedBox(
+            key: subtitleRegionKey,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onPeekToggle,
+              child: Column(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      key: subtitleMainRegionKey,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) =>
+                            SingleChildScrollView(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: constraints.maxHeight,
+                                ),
+                                child: Center(
+                                  child: KeyedSubtree(
+                                    key: subtitleContentGroupKey,
+                                    child: subtitleContent,
                                   ),
                                 ),
                               ),
-                        ),
+                            ),
                       ),
                     ),
-                    Expanded(
-                      child: SizedBox(
-                        key: subtitleLabelRegionKey,
-                        child: Center(child: peekLabel),
-                      ),
+                  ),
+                  Expanded(
+                    child: SizedBox(
+                      key: subtitleLabelRegionKey,
+                      child: Center(child: peekLabel),
                     ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // 底部固定区：占位 + 按钮行
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 预留区与其下方间距属于字幕显隐入口，避免视觉上连续的大块空白无法点击。
+            GestureDetector(
+              key: subtitleTrailingTapRegionKey,
+              behavior: HitTestBehavior.opaque,
+              onTap: onPeekToggle,
+              child: SizedBox(
+                width: double.infinity,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 固定 56 高度占位，保持字幕区高度稳定。
+                    const SizedBox(height: 56),
+                    const SizedBox(height: AppSpacing.m),
                   ],
                 ),
               ),
             ),
-          ),
+            _buildActionButtons(),
+          ],
+        ),
 
-          // 底部固定区：倒计时 + 按钮行
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 倒计时预留区与其下方间距在空白状态下也属于字幕显隐入口，
-              // 避免视觉上连续的大块空白无法点击。
-              GestureDetector(
-                key: subtitleTrailingTapRegionKey,
-                behavior: HitTestBehavior.opaque,
-                onTap: onPeekToggle,
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // 固定 56 高度占位，避免字幕区随倒计时显隐跳动。
-                      SizedBox(height: 56, child: countdown),
-                      const SizedBox(height: AppSpacing.m),
-                    ],
-                  ),
-                ),
-              ),
-              // 取消标记 + 听不懂按钮（并排，主次随 isDifficult 翻转）
-              // 不固定高度：按钮最小 48dp，大字号下随文字增高，避免文字被裁切
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (alwaysShowToggleButton || isDifficult) ...[
-                    _buildToggleMarkButton(),
-                    const SizedBox(width: AppSpacing.m),
-                  ],
-                  _buildUnclearButton(),
-                ],
-              ),
-            ],
-          ),
+        const SizedBox(height: AppSpacing.l),
+      ],
+    );
+  }
 
-          const SizedBox(height: AppSpacing.l),
+  /// 取消标记 + 听不懂按钮（并排，主次随 isDifficult 翻转）。
+  ///
+  /// 不固定高度：按钮最小 48dp，大字号下随文字增高，避免文字被裁切。
+  Widget _buildActionButtons() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (alwaysShowToggleButton || isDifficult) ...[
+          _buildToggleMarkButton(),
+          const SizedBox(width: AppSpacing.m),
+        ],
+        _buildUnclearButton(),
+      ],
+    );
+  }
+
+  /// 难句/收藏标记行
+  Widget _buildBookmarkRow() {
+    return TappableWrapper(
+      onTap: onToggleMark,
+      feedbackType: TapFeedback.opacity,
+      pressedOpacity: 0.4,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Flexible(
+            child: Text(
+              isDifficult
+                  ? l10n.intensiveListenMarkedDifficult
+                  : l10n.intensiveListenNotDifficult,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Icon(
+            isDifficult ? Icons.bookmark : Icons.bookmark_border,
+            color: isDifficult ? AppTheme.bookmarkColor : Colors.grey,
+            size: 18,
+          ),
         ],
       ),
     );

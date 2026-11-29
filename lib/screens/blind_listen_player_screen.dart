@@ -9,21 +9,25 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import '../features/auth/providers/auth_providers.dart';
+import '../features/rating_prompt/rating_prompt_providers.dart';
 import '../router/app_router.dart';
 import '../database/enums.dart';
 import '../utils/playback_speed.dart';
 import '../utils/wakelock_mixin.dart';
 import '../l10n/app_localizations.dart';
 import '../models/media_learning_startup.dart';
-import '../models/media_playback_state.dart';
 import '../models/retell_settings.dart';
 import '../models/sentence.dart';
 import '../models/word_highlight_binding.dart';
 import '../providers/learning_plan_provider.dart';
 import '../providers/learning_progress_provider.dart';
+import '../providers/learning_settings_provider.dart';
 import '../providers/learning_session/blind_listen_player_provider.dart';
 import '../providers/learning_session/learning_session_provider.dart';
 import '../providers/media_engine/media_engine_provider.dart';
@@ -37,15 +41,15 @@ import '../widgets/speech_permission_dialog.dart';
 import '../widgets/dialogs/step_complete_dialog.dart';
 import '../widgets/review/review_briefing_sheet.dart';
 import '../widgets/blind_listen_settings_sheet.dart';
-import '../widgets/common/countdown_chip.dart';
+import '../widgets/common/countdown_ring.dart';
 import '../widgets/common/paragraph_practice_scaffold.dart';
 import '../widgets/common/playback_controls.dart';
 import '../widgets/common/paragraph_sentence_list_card.dart';
+import '../widgets/common/sentence_translation_text.dart';
 import '../widgets/dialogs/free_play_complete_dialog.dart';
 import '../widgets/guide_flow.dart';
 import '../widgets/player_hotkey_scope.dart';
 import '../widgets/practice/practice_play_count_label.dart';
-import '../widgets/common/managed_media_visual_surface.dart';
 import '../widgets/common/practice_media_presentation_host.dart';
 import '../widgets/study/study_activity_detector.dart';
 
@@ -147,19 +151,6 @@ class _BlindListenPlayerScreenState
     if (mounted) context.pop();
   }
 
-  Widget _wrapMediaStartup(Widget child) {
-    final startup = widget.mediaStartup;
-    if (startup == null) return child;
-    return ManagedMediaVisualSurface(
-      loadKey: startup.loadKey,
-      load: startup.load,
-      cancel: startup.cancel,
-      onReady: _handleMediaStartupReady,
-      showVideoLoading: startup.showVideoLoading,
-      child: child,
-    );
-  }
-
   @override
   void dispose() {
     _playerSubscription?.close();
@@ -227,15 +218,11 @@ class _BlindListenPlayerScreenState
         audioItemId: widget.audioItemId,
         audioName: audioName,
         sentenceText: sentence.text,
-        sentenceIndex: sentence.index,
-        totalSentenceCount: ref
-            .read(blindListenPlayerProvider.notifier)
-            .totalSentenceCount,
         startTimeMs: sentence.startTime.inMilliseconds,
         endTimeMs: sentence.endTime.inMilliseconds,
-        rangePlayback: mediaReady ? _blindMediaRangePlayback : null,
+        rangePlaybackBuilder: mediaReady ? _buildMediaRangePlayback : null,
         wordHighlightSource: _wordHighlightSource(),
-        mediaSession: usesVideo ? _buildMediaSession() : null,
+        mediaSession: usesVideo ? _mediaPresentationSession : null,
       ),
     );
 
@@ -247,12 +234,13 @@ class _BlindListenPlayerScreenState
         .initializeBookmarks(widget.audioItemId);
   }
 
-  late final MediaSenseGroupRangePlayback _blindMediaRangePlayback =
-      MediaSenseGroupRangePlayback(
-        engine: ref.read(mediaEngineProvider.notifier),
-        playbackSpeed: () =>
-            ref.read(blindListenPlayerProvider).settings.playbackSpeed,
-      );
+  /// 讲解页按自身速度创建媒体区间播放器，不沿用盲听的播放速度。
+  MediaSenseGroupRangePlayback _buildMediaRangePlayback(
+    double Function() playbackSpeed,
+  ) => MediaSenseGroupRangePlayback(
+    engine: ref.read(mediaEngineProvider.notifier),
+    playbackSpeed: playbackSpeed,
+  );
 
   WordHighlightSource _wordHighlightSource() {
     final engine = ref.read(mediaEngineProvider.notifier);
@@ -265,26 +253,15 @@ class _BlindListenPlayerScreenState
     );
   }
 
-  SentenceDetailMediaSession? _buildMediaSession() {
-    final session = _mediaPresentationSession;
-    if (session == null) return null;
-    return SentenceDetailMediaSession(
-      readState: () {
-        final state = session.readState();
-        return MediaPlaybackState(
-          visualTrackVisible: state.visualTrackVisible,
-          visualTrackExpanded: state.expanded,
-          videoSubtitleVisible: state.subtitleVisible,
-        );
-      },
-      setVisible: session.setVisible,
-      setSubtitleVisible: session.setSubtitleVisible,
-      setFullscreen: session.setFullscreen,
-      buildVideoView: session.buildVideoView,
-    );
-  }
-
   // ========== 完成处理 ==========
+
+  /// 播放栏速度按钮与设置面板走同一更新路径，保证两处行为一致。
+  void _handlePlaybackSpeedSelected(double speed) {
+    final settings = ref.read(blindListenPlayerProvider).settings;
+    ref
+        .read(blindListenPlayerProvider.notifier)
+        .updateSettings(settings.copyWith(playbackSpeed: speed));
+  }
 
   /// 播放完成处理
   void _handleCompleted() {
@@ -368,6 +345,10 @@ class _BlindListenPlayerScreenState
       await ref
           .read(learningProgressProvider.notifier)
           .completeCurrentSubStage(widget.audioItemId);
+      // 仅用户确认完成对话框后的正常结束才记为任务完成，供评分提醒判断。
+      await recordRatingTaskCompletion(
+        () => ref.read(ratingPromptTaskCompletionStoreProvider),
+      );
     } catch (e) {
       debugPrint('盲听完成处理出错: $e');
     }
@@ -561,6 +542,9 @@ class _BlindListenPlayerScreenState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final showPlaybackSpeedButton = ref.watch(
+      learningSettingsProvider.select((s) => s.showPlaybackSpeedButton),
+    );
     // 只监听非倒计时字段，排除 pauseRemaining，
     // 避免倒计时每 100ms tick 导致整个页面重建
     ref.watch(
@@ -598,20 +582,21 @@ class _BlindListenPlayerScreenState
           suppressVisualView: _isNavigatingToDetail,
           audioItemId: widget.audioItemId,
           isPlaying: playerState.isPlaying,
-          onPlayPause: () {
-            final player = ref.read(blindListenPlayerProvider.notifier);
-            playerState.isPlaying
-                ? unawaited(player.pause())
-                : unawaited(player.resume());
-          },
+          onPlayPause: () => _handleBlindMainTap(
+            playerState,
+            ref.read(blindListenPlayerProvider.notifier),
+          ),
           onSessionChanged: (session) => _mediaPresentationSession = session,
+          fillVisualSurface: true,
           builder: (context, presentation, mediaSurface) => _buildParagraphMode(
             context,
             l10n,
             theme,
             playerState,
-            topContent: presentation.enabled ? mediaSurface : null,
-            bodyWrapper: _wrapMediaStartup,
+            showPlaybackSpeedButton: showPlaybackSpeedButton,
+            media: presentation.enabled ? mediaSurface : null,
+            isMediaResizable: presentation.visualTrackVisible,
+            videoAspectRatio: presentation.videoAspectRatio,
             fullscreenBody: presentation.expanded ? mediaSurface : null,
           ),
         ),
@@ -659,8 +644,10 @@ class _BlindListenPlayerScreenState
     AppLocalizations l10n,
     ThemeData theme,
     BlindListenPlayerState playerState, {
-    Widget? topContent,
-    Widget Function(Widget child)? bodyWrapper,
+    required bool showPlaybackSpeedButton,
+    Widget? media,
+    bool isMediaResizable = false,
+    double? videoAspectRatio,
     Widget? fullscreenBody,
   }) {
     final player = ref.read(blindListenPlayerProvider.notifier);
@@ -707,15 +694,7 @@ class _BlindListenPlayerScreenState
     ];
 
     return LearningHotkeyScope(
-      onPlayPause: () {
-        if (playerState.isPauseCountdown) {
-          playerState.isCountdownPaused
-              ? player.resumeCountdown()
-              : player.pauseCountdown();
-        } else {
-          playerState.isPlaying ? player.pause() : player.resume();
-        }
-      },
+      onPlayPause: () => _handleBlindMainTap(playerState, player),
       onPrevious: () => player.goToPreviousParagraph(),
       onNext: () {
         final ps = ref.read(blindListenPlayerProvider);
@@ -777,12 +756,26 @@ class _BlindListenPlayerScreenState
               onSentenceBookmarkToggle: (sentence) => ref
                   .read(blindListenPlayerProvider.notifier)
                   .toggleBookmark(widget.audioItemId, sentence),
+              // 显示字幕时，收藏句原文下方附弱化译文；未登录不显示。
+              sentenceSecondaryTextBuilder:
+                  playerState.displayMode == BlindListenDisplayMode.showAll &&
+                      ref.watch(isAuthenticatedProvider)
+                  ? bookmarkedSentenceTranslationBuilder(
+                      theme: theme,
+                      audioItemId: widget.audioItemId,
+                      bookmarkedSentenceIndices:
+                          playerState.bookmarkedSentenceIndices,
+                    )
+                  : null,
               guideTargetLocalIdx: guideTargetLocalIdx,
               explanationAreaGuideStep: explanationStep,
               bodyAreaGuideStep: bodyStep,
             ),
-            topContent: topContent,
-            bodyWrapper: bodyWrapper,
+            media: media,
+            isMediaResizable: isMediaResizable,
+            videoAspectRatio: videoAspectRatio,
+            mediaStartup: widget.mediaStartup,
+            onMediaStartupReady: _handleMediaStartupReady,
             fullscreenBody: fullscreenBody,
             contentControls: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 36),
@@ -826,67 +819,38 @@ class _BlindListenPlayerScreenState
                 ),
               ),
             ),
-            // 常态（非倒计时）只占必要高度，倒计时时才撑开为倒计时行。
-            practiceControls: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: playerState.isPauseCountdown ? 48 : 32,
-                  child: playerState.isPauseCountdown
-                      ? Consumer(
-                          builder: (context, ref, _) {
-                            final s = ref.watch(
-                              blindListenPlayerProvider.select(
-                                (s) => (
-                                  total: s.pauseDuration,
-                                  paused: s.isCountdownPaused,
-                                  fastForward: s.isCountdownFastForward,
-                                ),
-                              ),
-                            );
-                            return Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                // 左槽位：占位（与 prev 按钮对齐）
-                                const SizedBox(
-                                  width: PlaybackControls.controlButtonSize,
-                                ),
-                                const SizedBox(width: 48),
-                                // 中间槽位：倒计时（与中心按钮对齐）
-                                SizedBox(
-                                  width: PlaybackControls.controlButtonSize,
-                                  child: Center(
-                                    child: CountdownChip(
-                                      total: s.total,
-                                      isPaused: s.paused,
-                                      isFastForward: s.fastForward,
-                                      onTap: player.enterWaitingForUser,
-                                      onPause: () => player.pauseCountdown(),
-                                      onResume: () => player.resumeCountdown(),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 48),
-                                const SizedBox(
-                                  width: PlaybackControls.controlButtonSize,
-                                ),
-                              ],
-                            );
-                          },
-                        )
-                      : Center(
-                          child: _buildManualHint(playerState, l10n, theme),
-                        ),
-                ),
-              ],
+            // 固定高度：倒计时已移到主播放按钮上，此处不再撑开。
+            practiceControls: SizedBox(
+              height: 32,
+              child: Center(child: _buildManualHint(playerState, l10n, theme)),
             ),
+            centerRing: playerState.isPauseCountdown
+                ? Consumer(
+                    builder: (context, ref, _) {
+                      final s = ref.watch(
+                        blindListenPlayerProvider.select(
+                          (s) => (
+                            total: s.pauseDuration,
+                            paused: s.isCountdownPaused,
+                            fastForward: s.isCountdownFastForward,
+                          ),
+                        ),
+                      );
+                      return PlaybackCountdownRing(
+                        total: s.total,
+                        isPaused: s.paused,
+                        isFastForward: s.fastForward,
+                      );
+                    },
+                  )
+                : null,
             canGoPrev: playerState.currentParagraphIndex > 0,
             isLast:
                 playerState.currentParagraphIndex >=
                 playerState.totalParagraphs - 1,
             centerIcon: _isBlindMainPlaybackActive(playerState)
-                ? Icons.pause_rounded
-                : Icons.play_arrow_rounded,
+                ? PlaybackToggleIcon.pause
+                : PlaybackToggleIcon.play,
             onPrevious: () => player.goToPreviousParagraph(),
             onNext: () {
               final isLast =
@@ -899,9 +863,7 @@ class _BlindListenPlayerScreenState
                 player.goToNextParagraph();
               }
             },
-            onCenter: _isBlindMainPlaybackActive(playerState)
-                ? player.pause
-                : player.resume,
+            onCenter: () => _handleBlindMainTap(playerState, player),
             isManualMode: playerState.settings.isManualMode,
             playCountText: formatPracticePlayCount(
               l10n,
@@ -909,6 +871,12 @@ class _BlindListenPlayerScreenState
               totalCount: playerState.settings.repeatCount,
             ),
             statusSuffixText: _formatSpeed(playerState.settings.playbackSpeed),
+            playbackSpeed: showPlaybackSpeedButton
+                ? playerState.settings.playbackSpeed
+                : null,
+            onPlaybackSpeedChanged: showPlaybackSpeedButton
+                ? _handlePlaybackSpeedSelected
+                : null,
             l10n: l10n,
             theme: theme,
           ),
@@ -946,10 +914,25 @@ String _formatDurationText(
 String _formatSpeed(double speed) => formatPlaybackSpeedLabel(speed);
 
 bool _isBlindMainPlaybackActive(BlindListenPlayerState state) {
-  return state.isPlaying &&
-      !state.isPauseCountdown &&
-      !state.isCountdownPaused &&
-      !state.isWaitingForUser;
+  // 段间倒计时仍是播放循环的一部分，主按钮显示暂停。
+  if (state.isPauseCountdown) return true;
+  return state.isPlaying && !state.isWaitingForUser;
+}
+
+/// 主播放按钮与视频点击共用的播放控制。
+///
+/// 段间倒计时期间点击即停止自动推进，进入等待用户。
+void _handleBlindMainTap(
+  BlindListenPlayerState state,
+  BlindListenPlayer player,
+) {
+  if (state.isPauseCountdown) {
+    player.enterWaitingForUser();
+  } else if (_isBlindMainPlaybackActive(state)) {
+    unawaited(player.pause());
+  } else {
+    unawaited(player.resume());
+  }
 }
 
 /// 判断子步骤是否有专用播放器页面

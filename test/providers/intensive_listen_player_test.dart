@@ -21,6 +21,7 @@ import 'package:echo_loop/providers/learning_session/intensive_listen_playback_d
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
 import 'package:echo_loop/providers/learning_settings_provider.dart';
 import 'package:echo_loop/providers/settings_provider.dart';
+
 import '../helpers/mock_providers.dart';
 
 class _ReplayTestAudioEngine extends TestAudioEngine {
@@ -61,6 +62,7 @@ class _PositionedReplayTestAudioEngine extends _ReplayTestAudioEngine {
 class _OverlappingReplayAudioEngine extends TestAudioEngine {
   int _playbackSessionId = 0;
   final Map<int, Completer<void>> _playbackCompletions = {};
+  final List<int> playedSentenceIndices = [];
 
   @override
   int newSession() => ++_playbackSessionId;
@@ -75,6 +77,7 @@ class _OverlappingReplayAudioEngine extends TestAudioEngine {
     int playbackSessionId, {
     Duration? startAt,
   }) {
+    playedSentenceIndices.add(sentence.index);
     final completion = Completer<void>();
     _playbackCompletions[playbackSessionId] = completion;
     return completion.future;
@@ -361,7 +364,6 @@ void main() {
       expect(state.pauseRemaining, Duration.zero);
       expect(state.pauseDuration, Duration.zero);
       expect(state.isAnnotationMode, false);
-      expect(state.isAnnotationReplay, false);
       expect(state.isTextRevealed, false);
       expect(state.difficultSentences, isEmpty);
       expect(state.isCurrentSentenceAutoMarked, false);
@@ -427,19 +429,6 @@ void main() {
       expect(annotated.isAnnotationMode, true);
       expect(annotated.isPlaying, false);
       expect(annotated.difficultSentences, {0, 3, 5});
-    });
-
-    test('copyWith 标注重播模式', () {
-      const state = IntensiveListenState();
-      final replaying = state.copyWith(
-        isAnnotationMode: false,
-        isAnnotationReplay: true,
-        isPlaying: true,
-      );
-
-      expect(replaying.isAnnotationMode, false);
-      expect(replaying.isAnnotationReplay, true);
-      expect(replaying.isPlaying, true);
     });
 
     test('copyWith 偷看字幕', () {
@@ -542,7 +531,6 @@ void main() {
         currentSentenceIndex: 4,
         currentPlayCount: 1,
         isAnnotationMode: false,
-        isAnnotationReplay: false,
         isTextRevealed: false,
         isPauseBetweenPlays: false,
         isCurrentSentenceAutoMarked: false,
@@ -1184,65 +1172,6 @@ void main() {
 
     tearDown(() => container.dispose());
 
-    test('点击继续后先重播，再进入句间倒计时，最后推进到下一句', () async {
-      notifier.enterAnnotationMode();
-
-      final future = notifier.exitAnnotationMode();
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-
-      final replaying = container.read(intensiveListenPlayerProvider);
-      expect(replaying.isAnnotationReplay, true);
-      expect(replaying.isPlaying, true);
-      expect(
-        replaying.annotationReplayDuration,
-        const Duration(milliseconds: 120),
-      );
-
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-
-      final pausing = container.read(intensiveListenPlayerProvider);
-      expect(pausing.isAnnotationReplay, false);
-      expect(pausing.isAnnotationMode, true);
-      expect(pausing.isPauseBetweenSentences, true);
-
-      await future;
-      final pending = container.read(intensiveListenPlayerProvider);
-      expect(pending.currentSentenceIndex, 0);
-      expect(pending.isAnnotationReplay, false);
-      expect(pending.isAnnotationMode, true);
-      expect(pending.isPauseBetweenSentences, false);
-      final phase = pending.annotationState?.phase;
-      expect(phase, isA<WaitingAnnotationPageTransition>());
-      expect(
-        (phase! as WaitingAnnotationPageTransition).targetSentenceIndex,
-        1,
-      );
-
-      await notifier.commitPendingAnnotationAdvance(1);
-
-      final advanced = container.read(intensiveListenPlayerProvider);
-      expect(advanced.currentSentenceIndex, 1);
-      expect(advanced.isAnnotationReplay, false);
-      expect(advanced.isAnnotationMode, false);
-      expect(advanced.annotationState, isNull);
-    });
-
-    test('待翻页提交目标过期时不会推进句子', () async {
-      notifier.enterAnnotationMode();
-
-      final future = notifier.exitAnnotationMode();
-      await future;
-
-      await notifier.commitPendingAnnotationAdvance(2);
-
-      final state = container.read(intensiveListenPlayerProvider);
-      expect(state.currentSentenceIndex, 0);
-      expect(
-        state.annotationState?.phase,
-        isA<WaitingAnnotationPageTransition>(),
-      );
-    });
-
     test('开启讲解页循环后，播放按钮按设置次数播放且不自动切句', () async {
       final audioEngine = _ReplayTestAudioEngine();
       final replayContainer = ProviderContainer(
@@ -1289,170 +1218,6 @@ void main() {
             ?.phase,
         isA<InspectingAnnotation>(),
       );
-    });
-
-    test('开启讲解页循环后，点击继续仍只重播一次', () async {
-      final audioEngine = _ReplayTestAudioEngine();
-      final replayContainer = ProviderContainer(
-        overrides: dedupeOverrides([
-          initialLearningSettingsProvider.overrideWithValue(
-            const LearningSettings(),
-          ),
-          audioEngineProvider.overrideWith(() => audioEngine),
-          learningSessionProvider.overrideWith(() => TestLearningSession()),
-          analyticsOverride(),
-          ...studyTimeOverrides(),
-        ]),
-      );
-      addTearDown(replayContainer.dispose);
-      final replayNotifier = replayContainer.read(
-        intensiveListenPlayerProvider.notifier,
-      );
-      await _initializeWithTestAudio(
-        replayContainer,
-        replayNotifier,
-        sentences,
-        settings: const IntensiveListenSettings(
-          repeatCount: 3,
-          annotationReplayUsesRepeatCount: true,
-          pauseMode: PauseMode.multiplier,
-          pauseMultiplier: 1.0,
-        ),
-      );
-      replayNotifier.enterAnnotationMode();
-
-      await replayNotifier.exitAnnotationMode();
-
-      expect(audioEngine.playedSentenceIndices, [0]);
-      expect(
-        replayContainer
-            .read(intensiveListenPlayerProvider)
-            .annotationState
-            ?.phase,
-        isA<WaitingAnnotationPageTransition>(),
-      );
-      await replayNotifier.commitPendingAnnotationAdvance(1);
-      expect(
-        replayContainer
-            .read(intensiveListenPlayerProvider)
-            .currentSentenceIndex,
-        1,
-      );
-    });
-
-    test('点击详情倒计时后取消自动推进并等待用户', () async {
-      notifier.enterAnnotationMode();
-
-      final future = notifier.exitAnnotationMode();
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-
-      final pausing = container.read(intensiveListenPlayerProvider);
-      expect(pausing.isPauseBetweenSentences, true);
-
-      notifier.onAnnotationUserInteraction();
-      await future;
-
-      final waiting = container.read(intensiveListenPlayerProvider);
-      expect(waiting.currentSentenceIndex, 0);
-      expect(waiting.isAnnotationMode, true);
-      expect(waiting.isPauseBetweenSentences, false);
-      expect(waiting.annotationState?.phase, isA<WaitingAnnotationUser>());
-    });
-
-    test('最后一句点击继续后，重播和倒计时结束后标记完成', () async {
-      await notifier.goToNext();
-      notifier.enterAnnotationMode();
-
-      await notifier.exitAnnotationMode();
-
-      final completed = container.read(intensiveListenPlayerProvider);
-      expect(completed.isAnnotationReplay, false);
-      expect(completed.isPauseBetweenSentences, false);
-    });
-
-    test('旧详情重播结束不会覆盖新重播的播放态', () async {
-      final audioEngine = _OverlappingReplayAudioEngine();
-      final overlappingContainer = ProviderContainer(
-        overrides: dedupeOverrides([
-          initialLearningSettingsProvider.overrideWithValue(
-            const LearningSettings(),
-          ),
-          audioEngineProvider.overrideWith(() => audioEngine),
-          learningSessionProvider.overrideWith(() => TestLearningSession()),
-          analyticsOverride(),
-          ...studyTimeOverrides(),
-        ]),
-      );
-      addTearDown(overlappingContainer.dispose);
-      final overlappingNotifier = overlappingContainer.read(
-        intensiveListenPlayerProvider.notifier,
-      );
-      await _initializeWithTestAudio(
-        overlappingContainer,
-        overlappingNotifier,
-        sentences,
-      );
-      overlappingNotifier.enterAnnotationMode();
-
-      final firstReplay = overlappingNotifier.exitAnnotationMode();
-      await Future<void>.delayed(Duration.zero);
-      overlappingNotifier.pause();
-      final secondReplay = overlappingNotifier.exitAnnotationMode();
-      await Future<void>.delayed(Duration.zero);
-
-      expect(
-        overlappingContainer.read(intensiveListenPlayerProvider).isPlaying,
-        true,
-      );
-
-      audioEngine.completePlayback(1);
-      await Future<void>.delayed(Duration.zero);
-
-      final replaying = overlappingContainer.read(
-        intensiveListenPlayerProvider,
-      );
-      expect(replaying.isAnnotationReplay, true);
-      expect(replaying.isPlaying, true);
-
-      audioEngine.completePlayback(2);
-      await Future.wait([firstReplay, secondReplay]);
-    });
-
-    test('暂停详情重播后，旧回调不会启动倒计时', () async {
-      final audioEngine = _OverlappingReplayAudioEngine();
-      final pausedContainer = ProviderContainer(
-        overrides: dedupeOverrides([
-          initialLearningSettingsProvider.overrideWithValue(
-            const LearningSettings(),
-          ),
-          audioEngineProvider.overrideWith(() => audioEngine),
-          learningSessionProvider.overrideWith(() => TestLearningSession()),
-          analyticsOverride(),
-          ...studyTimeOverrides(),
-        ]),
-      );
-      addTearDown(pausedContainer.dispose);
-      final pausedNotifier = pausedContainer.read(
-        intensiveListenPlayerProvider.notifier,
-      );
-      await _initializeWithTestAudio(
-        pausedContainer,
-        pausedNotifier,
-        sentences,
-      );
-      pausedNotifier.enterAnnotationMode();
-
-      final replay = pausedNotifier.exitAnnotationMode();
-      await Future<void>.delayed(Duration.zero);
-      await pausedNotifier.pause();
-      audioEngine.completePlayback(1);
-      await Future<void>.delayed(Duration.zero);
-
-      final paused = pausedContainer.read(intensiveListenPlayerProvider);
-      expect(paused.annotationState?.phase, isA<WaitingAnnotationUser>());
-      expect(paused.isAnnotationReplay, isFalse);
-      expect(paused.isPauseBetweenSentences, isFalse);
-      await replay;
     });
 
     test('主播放重听时点击工具栏，句子播完后才停止播放态', () async {
@@ -1534,6 +1299,155 @@ void main() {
       expect(waiting.isPlaying, isFalse);
       expect(waiting.isPauseBetweenSentences, isFalse);
       expect(waiting.annotationState?.phase, isA<WaitingAnnotationUser>());
+    });
+
+    test('讲解循环遍间停顿保持播放态，暂停后不再起播下一遍', () async {
+      final audioEngine = _OverlappingReplayAudioEngine();
+      final loopContainer = ProviderContainer(
+        overrides: dedupeOverrides([
+          initialLearningSettingsProvider.overrideWithValue(
+            const LearningSettings(),
+          ),
+          audioEngineProvider.overrideWith(() => audioEngine),
+          learningSessionProvider.overrideWith(() => TestLearningSession()),
+          analyticsOverride(),
+          ...studyTimeOverrides(),
+        ]),
+      );
+      addTearDown(loopContainer.dispose);
+      final loopNotifier = loopContainer.read(
+        intensiveListenPlayerProvider.notifier,
+      );
+      await _initializeWithTestAudio(
+        loopContainer,
+        loopNotifier,
+        sentences,
+        settings: const IntensiveListenSettings(
+          repeatCount: 3,
+          annotationReplayUsesRepeatCount: true,
+          pauseMode: PauseMode.multiplier,
+          pauseMultiplier: 5.0,
+        ),
+      );
+      loopNotifier.enterAnnotationMode();
+
+      final replay = loopNotifier.replayInAnnotationMode();
+      await Future<void>.delayed(Duration.zero);
+      audioEngine.completePlayback(1);
+      await Future<void>.delayed(Duration.zero);
+
+      // 遍间停顿期间没有声音，但循环未结束，图标与点击仍对应播放中。
+      final interval = loopContainer.read(intensiveListenPlayerProvider);
+      expect(interval.annotationState?.phase, isA<WaitingAnnotationInterval>());
+      expect(interval.isPlaying, isTrue);
+      expect(interval.isPauseBetweenPlays, isTrue);
+
+      await loopNotifier.pause();
+
+      final paused = loopContainer.read(intensiveListenPlayerProvider);
+      expect(paused.isPlaying, isFalse);
+      expect(paused.annotationState?.phase, isA<WaitingAnnotationUser>());
+
+      await replay;
+
+      expect(audioEngine.playedSentenceIndices, [0]);
+      expect(
+        loopContainer.read(intensiveListenPlayerProvider).isPlaying,
+        isFalse,
+      );
+    });
+
+    test('讲解循环在最后一遍播完后才结束播放态', () async {
+      final audioEngine = _OverlappingReplayAudioEngine();
+      final loopContainer = ProviderContainer(
+        overrides: dedupeOverrides([
+          initialLearningSettingsProvider.overrideWithValue(
+            const LearningSettings(),
+          ),
+          audioEngineProvider.overrideWith(() => audioEngine),
+          learningSessionProvider.overrideWith(() => TestLearningSession()),
+          analyticsOverride(),
+          ...studyTimeOverrides(),
+        ]),
+      );
+      addTearDown(loopContainer.dispose);
+      final loopNotifier = loopContainer.read(
+        intensiveListenPlayerProvider.notifier,
+      );
+      await _initializeWithTestAudio(
+        loopContainer,
+        loopNotifier,
+        sentences,
+        settings: const IntensiveListenSettings(
+          repeatCount: 2,
+          annotationReplayUsesRepeatCount: true,
+          pauseMode: PauseMode.multiplier,
+          pauseMultiplier: 1.0,
+        ),
+      );
+      loopNotifier.enterAnnotationMode();
+
+      final replay = loopNotifier.replayInAnnotationMode();
+      await Future<void>.delayed(Duration.zero);
+      audioEngine.completePlayback(1);
+      // 等待遍间停顿（120ms）结束并开始第二遍。
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      final secondPlay = loopContainer.read(intensiveListenPlayerProvider);
+      expect(audioEngine.playedSentenceIndices, [0, 0]);
+      expect(secondPlay.isPlaying, isTrue);
+
+      audioEngine.completePlayback(1);
+      await replay;
+
+      final finished = loopContainer.read(intensiveListenPlayerProvider);
+      expect(finished.isPlaying, isFalse);
+      expect(finished.annotationState?.phase, isA<InspectingAnnotation>());
+    });
+
+    test('讲解重播启动后立即进入播放态，快速第二次点击变为暂停而非重新开始', () async {
+      final audioEngine = _OverlappingReplayAudioEngine();
+      final tapContainer = ProviderContainer(
+        overrides: dedupeOverrides([
+          initialLearningSettingsProvider.overrideWithValue(
+            const LearningSettings(),
+          ),
+          audioEngineProvider.overrideWith(() => audioEngine),
+          learningSessionProvider.overrideWith(() => TestLearningSession()),
+          analyticsOverride(),
+          ...studyTimeOverrides(),
+        ]),
+      );
+      addTearDown(tapContainer.dispose);
+      final tapNotifier = tapContainer.read(
+        intensiveListenPlayerProvider.notifier,
+      );
+      await _initializeWithTestAudio(
+        tapContainer,
+        tapNotifier,
+        sentences,
+        settings: const IntensiveListenSettings(
+          repeatCount: 2,
+          annotationReplayUsesRepeatCount: true,
+        ),
+      );
+      tapNotifier.enterAnnotationMode();
+
+      // 第一次点击：异步准备（设置速度）完成前，图标已应为暂停。
+      final replay = tapNotifier.replayInAnnotationMode();
+      expect(
+        tapContainer.read(intensiveListenPlayerProvider).isPlaying,
+        isTrue,
+      );
+
+      // 第二次点击按暂停处理，之后的循环不得再起播。
+      await tapNotifier.pause();
+      await replay;
+
+      expect(audioEngine.playedSentenceIndices, isEmpty);
+      final paused = tapContainer.read(intensiveListenPlayerProvider);
+      expect(paused.isPlaying, isFalse);
+      expect(paused.annotationState?.phase, isA<WaitingAnnotationUser>());
     });
   });
 
@@ -1668,9 +1582,9 @@ void main() {
           ...studyTimeOverrides(),
         ]),
       );
-      notifier =
-          container.read(intensiveListenPlayerProvider.notifier)
-              as TestIntensiveListenPlayer;
+      notifier = container.read(
+        intensiveListenPlayerProvider.notifier,
+      ) as TestIntensiveListenPlayer;
     });
 
     tearDown(() => container.dispose());
@@ -1827,7 +1741,6 @@ void main() {
       expect(state.isAnnotationMode, false);
       expect(state.annotationState, isNull);
       expect(state.isPlaying, false);
-      expect(state.isAnnotationReplay, false);
     });
 
     test('手动模式使用循环次数和句间停顿，循环中停留当前句', () async {

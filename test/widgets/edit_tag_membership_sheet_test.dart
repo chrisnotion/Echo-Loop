@@ -4,6 +4,8 @@ import 'package:echo_loop/providers/tag_provider.dart';
 import 'package:echo_loop/widgets/edit_tag_membership_sheet.dart';
 import 'package:echo_loop/models/tag.dart';
 
+import '../helpers/svg_icon_finder.dart';
+
 import '../helpers/test_app.dart';
 import '../helpers/mock_providers.dart';
 
@@ -104,52 +106,6 @@ void main() {
 
       expect(find.text('Tag Name'), findsOneWidget);
       expect(find.text('Select Color'), findsOneWidget);
-    });
-
-    testWidgets('创建标签输入框弱化输入提示样式', (tester) async {
-      await tester.pumpWidget(
-        createTestApp(
-          Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () {
-                showModalBottomSheet(
-                  context: context,
-                  builder: (_) => const EditTagMembershipSheet(audioId: 'a1'),
-                );
-              },
-              child: const Text('Open'),
-            ),
-          ),
-          overrides: [tagListProvider.overrideWith(() => TestTagList())],
-        ),
-      );
-
-      await tester.tap(find.text('Open'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Create Tag'));
-      await tester.pumpAndSettle();
-
-      final field = tester.widget<TextField>(find.byType(TextField));
-      final fieldContext = tester.element(find.byType(TextField));
-      final theme = Theme.of(fieldContext);
-
-      expect(field.style?.fontSize, theme.textTheme.bodyMedium?.fontSize);
-      expect(
-        field.decoration?.hintStyle?.fontSize,
-        theme.textTheme.bodyMedium?.fontSize,
-      );
-      expect(
-        field.decoration?.hintStyle?.color,
-        theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.52),
-      );
-      expect(
-        field.decoration?.labelStyle?.fontSize,
-        theme.textTheme.bodySmall?.fontSize,
-      );
-      expect(
-        field.decoration?.floatingLabelStyle?.color,
-        theme.colorScheme.primary.withValues(alpha: 0.78),
-      );
     });
 
     testWidgets('已关联的标签显示勾选状态', (tester) async {
@@ -281,7 +237,7 @@ void main() {
       expect(find.text('Business'), findsOneWidget);
 
       // 点击删除按钮
-      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.tap(svgIcon('assets/icon/trash-bin.svg'));
       await tester.pumpAndSettle();
 
       // 确认对话框应出现

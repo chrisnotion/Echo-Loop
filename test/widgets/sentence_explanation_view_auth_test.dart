@@ -33,7 +33,6 @@ import 'package:echo_loop/providers/learning_settings_provider.dart';
 import 'package:echo_loop/providers/sentence_ai_provider.dart';
 import 'package:echo_loop/router/app_router.dart';
 import 'package:echo_loop/services/sentence_ai_api_client.dart';
-import 'package:echo_loop/widgets/practice/sentence_annotation_card.dart';
 import 'package:echo_loop/widgets/practice/sentence_explanation_view.dart';
 import 'package:echo_loop/widgets/dictionary/dictionary_panel_host.dart';
 import 'package:echo_loop/widgets/animated_bookmark_icon.dart';
@@ -219,6 +218,17 @@ class _NoopSenseGroupRangePlayback implements SenseGroupRangePlayback {
 }
 
 /// 记录取消次数；[play] 返回的 Future 由测试决定何时完成，用于模拟意群试听进行中。
+/// 模拟音频未加载到播放器（如文件未下载）时的意群试听失败。
+class _UnavailableSenseGroupRangePlayback implements SenseGroupRangePlayback {
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> play(String audioItemId, Duration start, Duration end) {
+    throw StateError('audio_not_loaded:$audioItemId');
+  }
+}
+
 class _RecordingSenseGroupRangePlayback implements SenseGroupRangePlayback {
   int cancelCount = 0;
   int playCount = 0;
@@ -342,9 +352,8 @@ void main() {
     );
     final savedWordDao = _MockSavedWordDao();
     when(savedWordDao.watchAll).thenAnswer((_) => const Stream.empty());
-    when(
-      savedWordDao.watchSavedWordTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedWordDao.watchSavedWordTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
     when(() => savedWordDao.getByWord(any())).thenAnswer((_) async => null);
     when(() => savedWordDao.removeWord(any())).thenAnswer((_) async {});
     final router = GoRouter(
@@ -402,7 +411,9 @@ void main() {
             autoShowAiTranslation: autoShowAiTranslation,
             autoShowAiSenseGroups: autoShowAiSenseGroups,
           ),
-          supabaseSessionProvider.overrideWithValue(AsyncData<Session?>(signedIn ? testSession() : null)),
+          supabaseSessionProvider.overrideWithValue(
+            AsyncData<Session?>(signedIn ? testSession() : null),
+          ),
           savedSenseGroupDaoProvider.overrideWithValue(savedSenseGroupDao),
           savedWordDaoProvider.overrideWithValue(savedWordDao),
           audioEngineProvider.overrideWith(() => _NoopAudioEngine()),
@@ -424,9 +435,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -450,9 +460,8 @@ void main() {
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     final hostKey = GlobalKey<_SentenceExplanationScrollHostState>();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -500,34 +509,6 @@ void main() {
     expect(tester.state<ScrollableState>(scrollable).position.pixels, 0);
   });
 
-  testWidgets('AI 工具栏上下使用统一的 6dp 紧凑留白', (tester) async {
-    final cacheDao = _MockCacheDao();
-    final savedSenseGroupDao = _MockSavedSenseGroupDao();
-    when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
-
-    await pumpAuthTestApp(
-      tester,
-      cacheDao: cacheDao,
-      savedSenseGroupDao: savedSenseGroupDao,
-    );
-
-    final toolbarTop = tester
-        .getTopLeft(find.byKey(const ValueKey('analysis')))
-        .dy;
-    final toolbarBottom = tester
-        .getBottomLeft(find.byKey(const ValueKey('analysis')))
-        .dy;
-    final contentTop = tester
-        .getTopLeft(find.byType(SentenceAnnotationCard))
-        .dy;
-
-    expect(toolbarTop, greaterThanOrEqualTo(0));
-    expect(contentTop - toolbarBottom, closeTo(6, 0.1));
-  });
-
   testWidgets('未显式注入 notifier 时 AI 工具栏仍使用 Provider 发起请求', (tester) async {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
@@ -536,9 +517,8 @@ void main() {
       apiClient: _NoopSentenceAiApiClient(),
     );
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -562,9 +542,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -572,7 +551,7 @@ void main() {
       savedSenseGroupDao: savedSenseGroupDao,
     );
 
-    await tester.tap(find.text('Sense Groups'));
+    await tester.tap(find.text('Chunks'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -583,7 +562,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Sign in to use AI features'), findsNothing);
 
-    await tester.tap(find.text('Sense Groups'));
+    await tester.tap(find.text('Chunks'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Sign In'));
@@ -596,9 +575,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -619,12 +597,10 @@ void main() {
     testWidgets('$button 超出额度时先弹提醒，点击订阅后进入订阅页', (tester) async {
       final cacheDao = _MockCacheDao();
       final savedSenseGroupDao = _MockSavedSenseGroupDao();
-      when(
-        () => cacheDao.getByHash(any(), any()),
-      ).thenAnswer((_) async => null);
-      when(
-        savedSenseGroupDao.watchSavedPhraseTexts,
-      ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+      when(() => cacheDao.getByHash(any(), any()))
+          .thenAnswer((_) async => null);
+      when(savedSenseGroupDao.watchSavedPhraseTexts)
+          .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
       final aiNotifier = _QuotaSentenceAiNotifier(
         cacheDao: cacheDao,
@@ -669,9 +645,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -702,9 +677,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -748,9 +722,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -794,9 +767,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -839,9 +811,8 @@ void main() {
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     final rangePlayback = _RecordingSenseGroupRangePlayback();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -869,12 +840,10 @@ void main() {
     final rangePlayback = _RecordingSenseGroupRangePlayback();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
     when(() => audioItemDao.getById('audio-1')).thenAnswer((_) async => null);
-    when(
-      () => audioItemDao.getTranscriptSrt('audio-1'),
-    ).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(() => audioItemDao.getTranscriptSrt('audio-1'))
+        .thenAnswer((_) async => null);
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     await pumpAuthTestApp(
       tester,
@@ -888,9 +857,7 @@ void main() {
       ),
       senseGroupRangePlayback: rangePlayback,
       audioItemId: 'audio-1',
-      extraOverrides: [
-        audioItemDaoProvider.overrideWithValue(audioItemDao),
-      ],
+      extraOverrides: [audioItemDaoProvider.overrideWithValue(audioItemDao)],
     );
 
     await tester.tap(find.byKey(const ValueKey('senseGroup')));
@@ -910,14 +877,15 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     final audioItemDao = _MockAudioItemDao();
-    final database = AppDatabase(NativeDatabase.memory(setup: configureAppDatabaseConnection));
+    final database = AppDatabase(
+      NativeDatabase.memory(setup: configureAppDatabaseConnection),
+    );
     addTearDown(database.close);
     final savedTexts = StreamController<Set<String>>.broadcast();
     addTearDown(savedTexts.close);
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => savedTexts.stream);
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => savedTexts.stream);
     when(() => savedSenseGroupDao.getByPhraseText(any())).thenAnswer(
       (_) async => SavedSenseGroup(
         id: 1,
@@ -936,7 +904,6 @@ void main() {
         phraseText: any(named: 'phraseText'),
         displayText: any(named: 'displayText'),
         audioItemId: any(named: 'audioItemId'),
-        sentenceIndex: any(named: 'sentenceIndex'),
         sentenceText: any(named: 'sentenceText'),
         sentenceStartMs: any(named: 'sentenceStartMs'),
         sentenceEndMs: any(named: 'sentenceEndMs'),
@@ -944,13 +911,11 @@ void main() {
         groupEndMs: any(named: 'groupEndMs'),
       ),
     ).thenAnswer((_) async => savedTexts.add({'hello world'}));
-    when(
-      () => savedSenseGroupDao.removeSenseGroup('hello world'),
-    ).thenAnswer((_) async => savedTexts.add(const {}));
+    when(() => savedSenseGroupDao.removeSenseGroup('hello world'))
+        .thenAnswer((_) async => savedTexts.add(const {}));
     when(() => audioItemDao.getById('audio-1')).thenAnswer((_) async => null);
-    when(
-      () => audioItemDao.getTranscriptSrt('audio-1'),
-    ).thenAnswer((_) async => null);
+    when(() => audioItemDao.getTranscriptSrt('audio-1'))
+        .thenAnswer((_) async => null);
 
     await pumpAuthTestApp(
       tester,
@@ -969,9 +934,8 @@ void main() {
         appDatabaseProvider.overrideWithValue(database),
         audioItemDaoProvider.overrideWithValue(audioItemDao),
         dictionaryServiceOverride(),
-        remoteFeatureEnabledProvider(
-          RemoteFeature.aiChatAssistant,
-        ).overrideWithValue(false),
+        remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
+            .overrideWithValue(false),
       ],
     );
     savedTexts.add(const {});
@@ -1017,13 +981,57 @@ void main() {
     );
   });
 
+  testWidgets('意群音频不可用时提示用户且不向外抛出异常', (tester) async {
+    final cacheDao = _MockCacheDao();
+    final savedSenseGroupDao = _MockSavedSenseGroupDao();
+    final audioItemDao = _MockAudioItemDao();
+    when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
+    when(() => audioItemDao.getById('audio-1')).thenAnswer((_) async => null);
+    when(() => audioItemDao.getTranscriptSrt('audio-1'))
+        .thenAnswer((_) async => null);
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
+
+    await pumpAuthTestApp(
+      tester,
+      cacheDao: cacheDao,
+      savedSenseGroupDao: savedSenseGroupDao,
+      signedIn: true,
+      audioItemId: 'audio-1',
+      autoShowAiExplanation: false,
+      aiNotifier: _TwoGroupSentenceAiNotifier(
+        cacheDao: cacheDao,
+        apiClient: _NoopSentenceAiApiClient(),
+      ),
+      senseGroupRangePlayback: _UnavailableSenseGroupRangePlayback(),
+      extraOverrides: [
+        audioItemDaoProvider.overrideWithValue(audioItemDao),
+        remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
+            .overrideWithValue(false),
+      ],
+    );
+
+    await tester.tap(find.byKey(const ValueKey('senseGroup')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hello'));
+    await tester.pumpAndSettle();
+
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(SentenceExplanationView)),
+    )!;
+    expect(tester.takeException(), isNull);
+    expect(find.text(l10n.sentenceAudioUnavailable), findsOneWidget);
+    // 提示会自动消失；等待其计时器结束，避免测试结束时残留计时器。
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('意群操作栏显示时可一次点击直接切换到其它意群', (tester) async {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {'world'}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {'world'}));
 
     await pumpAuthTestApp(
       tester,
@@ -1037,9 +1045,8 @@ void main() {
       ),
       senseGroupRangePlayback: _NoopSenseGroupRangePlayback(),
       extraOverrides: [
-        remoteFeatureEnabledProvider(
-          RemoteFeature.aiChatAssistant,
-        ).overrideWithValue(false),
+        remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
+            .overrideWithValue(false),
       ],
     );
 
@@ -1065,9 +1072,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
     final aiNotifier = _QuotaSentenceAiNotifier(
       cacheDao: cacheDao,
@@ -1099,9 +1105,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
     final aiNotifier = _RecordingSentenceAiNotifier(
       cacheDao: cacheDao,
       apiClient: _NoopSentenceAiApiClient(),
@@ -1125,9 +1130,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
     final aiNotifier = _RecordingSentenceAiNotifier(
       cacheDao: cacheDao,
       apiClient: _NoopSentenceAiApiClient(),
@@ -1152,9 +1156,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
     final aiNotifier = _RecordingSentenceAiNotifier(
       cacheDao: cacheDao,
       apiClient: _NoopSentenceAiApiClient(),
@@ -1185,9 +1188,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
     final aiNotifier = _RecordingSentenceAiNotifier(
       cacheDao: cacheDao,
       apiClient: _NoopSentenceAiApiClient(),
@@ -1214,9 +1216,8 @@ void main() {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
     final aiNotifier = _RecordingSentenceAiNotifier(
       cacheDao: cacheDao,
       apiClient: _NoopSentenceAiApiClient(),
@@ -1249,9 +1250,8 @@ void main() {
     final sentencesCompleter = Completer<List<Sentence>>();
 
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(
-      savedSenseGroupDao.watchSavedPhraseTexts,
-    ).thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
     when(() => audioItemDao.getById('audio-1')).thenAnswer((_) async => null);
 
     await pumpAuthTestApp(
@@ -1264,9 +1264,8 @@ void main() {
       sentenceIndex: 1,
       extraOverrides: [
         audioItemDaoProvider.overrideWithValue(audioItemDao),
-        audioSentencesProvider(
-          'audio-1',
-        ).overrideWith((_) => sentencesCompleter.future),
+        audioSentencesProvider('audio-1')
+            .overrideWith((_) => sentencesCompleter.future),
       ],
     );
 
@@ -1301,6 +1300,126 @@ void main() {
       'Previous sentence.',
     );
     expect(aiNotifier.translationRequests.single.next, 'Next sentence.');
+    expect(find.text('cached-chain translation'), findsOneWidget);
+  });
+
+  /// 搭建句子编号可由测试切换为"待定 → 就绪"的讲解视图，返回切换句柄。
+  Future<ValueNotifier<({bool isPending, int? index})>> pumpPendingIndexApp(
+    WidgetTester tester, {
+    required _RecordingSentenceAiNotifier aiNotifier,
+    required SentenceAiCacheDao cacheDao,
+    bool autoShowAiExplanation = true,
+  }) async {
+    final savedSenseGroupDao = _MockSavedSenseGroupDao();
+    final audioItemDao = _MockAudioItemDao();
+    final sentenceContext = ValueNotifier<({bool isPending, int? index})>((
+      isPending: true,
+      index: null,
+    ));
+    addTearDown(sentenceContext.dispose);
+
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
+    when(() => audioItemDao.getById('audio-1')).thenAnswer((_) async => null);
+
+    await pumpAuthTestApp(
+      tester,
+      cacheDao: cacheDao,
+      savedSenseGroupDao: savedSenseGroupDao,
+      aiNotifier: aiNotifier,
+      signedIn: true,
+      autoShowAiExplanation: autoShowAiExplanation,
+      content: ValueListenableBuilder(
+        valueListenable: sentenceContext,
+        builder: (context, value, _) => SentenceExplanationView(
+          text: 'Hello world.',
+          enableGuide: false,
+          audioItemId: 'audio-1',
+          sentenceIndex: value.index,
+          isSentenceIndexPending: value.isPending,
+          aiNotifier: aiNotifier,
+        ),
+      ),
+      extraOverrides: [
+        audioItemDaoProvider.overrideWithValue(audioItemDao),
+        audioSentencesProvider('audio-1').overrideWith(
+          (_) async => [
+            Sentence(
+              index: 0,
+              text: 'Previous sentence.',
+              startTime: Duration.zero,
+              endTime: const Duration(seconds: 1),
+            ),
+            Sentence(
+              index: 1,
+              text: 'Hello world.',
+              startTime: const Duration(seconds: 1),
+              endTime: const Duration(seconds: 2),
+            ),
+            Sentence(
+              index: 2,
+              text: 'Next sentence.',
+              startTime: const Duration(seconds: 2),
+              endTime: const Duration(seconds: 3),
+            ),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+    return sentenceContext;
+  }
+
+  testWidgets('句子编号解析中时不自动翻译，编号就绪后只带上下文请求一次', (tester) async {
+    final cacheDao = _MockCacheDao();
+    when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
+    final aiNotifier = _RecordingSentenceAiNotifier(
+      cacheDao: cacheDao,
+      apiClient: _NoopSentenceAiApiClient(),
+    );
+    final sentenceContext = await pumpPendingIndexApp(
+      tester,
+      aiNotifier: aiNotifier,
+      cacheDao: cacheDao,
+    );
+
+    // 编号未定时不能按无上下文翻译，但解析不依赖上下文，照常请求。
+    expect(aiNotifier.translationRequests, isEmpty);
+    expect(aiNotifier.analysisRequests, 1);
+
+    sentenceContext.value = (isPending: false, index: 1);
+    await tester.pumpAndSettle();
+
+    expect(aiNotifier.translationRequests, [
+      (previous: 'Previous sentence.', next: 'Next sentence.'),
+    ]);
+    expect(aiNotifier.analysisRequests, 1);
+  });
+
+  testWidgets('句子编号解析中手动点翻译，等编号就绪后带上下文请求', (tester) async {
+    final cacheDao = _MockCacheDao();
+    when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
+    final aiNotifier = _RecordingSentenceAiNotifier(
+      cacheDao: cacheDao,
+      apiClient: _NoopSentenceAiApiClient(),
+    );
+    final sentenceContext = await pumpPendingIndexApp(
+      tester,
+      aiNotifier: aiNotifier,
+      cacheDao: cacheDao,
+      autoShowAiExplanation: false,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('translation')));
+    await tester.pump();
+    expect(aiNotifier.translationRequests, isEmpty);
+
+    sentenceContext.value = (isPending: false, index: 1);
+    await tester.pumpAndSettle();
+
+    expect(aiNotifier.translationRequests, [
+      (previous: 'Previous sentence.', next: 'Next sentence.'),
+    ]);
     expect(find.text('cached-chain translation'), findsOneWidget);
   });
 }

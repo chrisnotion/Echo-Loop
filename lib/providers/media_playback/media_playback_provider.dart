@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../database/providers.dart';
 import '../../database/daos/playback_state_dao.dart';
+import '../../features/rating_prompt/domain/rating_prompt_policy.dart';
+import '../../features/rating_prompt/rating_prompt_providers.dart';
 import '../../models/audio_item.dart';
 import '../../models/listening_practice_state.dart';
 import '../../models/media_load_result.dart';
@@ -184,6 +186,14 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
   Future<void> _endActiveStudyPage() async {
     final generation = _activeStudyPageGeneration;
     final timer = _studySessionTimer;
+    // 释放计时器前读取本次页面累计的有效学习时长，超过阈值记为一次任务完成。
+    if (timer != null && timer.elapsed > ratingFreeListenMinimumDuration) {
+      unawaited(
+        recordRatingTaskCompletion(
+          () => ref.read(ratingPromptTaskCompletionStoreProvider),
+        ),
+      );
+    }
     try {
       if (timer != null) await timer.dispose();
     } catch (error, stackTrace) {
@@ -213,10 +223,11 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
   }
 
   /// 自动续播间隔内维持逻辑播放态，避免 backend 暂停时切成播放按钮。
-  void _beginPlaybackInterval(int generation) {
+  void _beginPlaybackInterval(int generation, Duration duration) {
     if (generation != _playbackGen) return;
     _isInPlaybackInterval = true;
     _playbackIntervalGeneration = generation;
+    state = state.copyWith(playbackInterval: duration);
     _setPlaying(true);
     _engine.setLogicalPlaying(true);
     _engine.setProgressFrozen(true);
@@ -227,6 +238,8 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     if (!_isInPlaybackInterval) return;
     _isInPlaybackInterval = false;
     _playbackIntervalGeneration = null;
+    // 页面已释放时 state 不可读，间隔状态随 notifier 一起失效。
+    if (ref.mounted) state = state.copyWith(clearPlaybackInterval: true);
     _engineCache?.setProgressFrozen(false);
     _engineCache?.setLogicalPlaying(null);
   }
@@ -407,6 +420,10 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
       final playbackRestore = await playbackRestoreFuture;
       if (!isCurrentGeneration()) return MediaLoadResult.cancelled;
       _applyInitialPlaybackState(playbackRestore);
+      // 后端跨媒体复用，上一段会话隐藏视频轨后 mpv 仍不解码画面；界面显示视频时必须同步开启，
+      // 否则 VideoFrameGate 收不到 video-size / vo-configured，画面一直黑屏。
+      await _engine.setVideoTrackEnabled(state.visualTrackVisible);
+      if (!isCurrentGeneration()) return MediaLoadResult.cancelled;
       final mediaFuture = _engine.loadMedia(
         item,
         state.settings.playbackSpeed,
@@ -941,6 +958,18 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     return position;
   }
 
+  /// 讲解页切到某句时，把暂停中的视频画面移到该句起点。
+  ///
+  /// 画面取自共享引擎的当前位置；只移动画面，不改变随心听焦点，返回时由
+  /// [restoreAfterSentenceDetail] 还原原位置。
+  Future<void> previewSentenceDetailPosition(Duration position) {
+    AppLogger.log(
+      'MediaPlayback',
+      'sentence detail preview frame position=${position.inMilliseconds}ms',
+    );
+    return _engine.seekForPreview(position);
+  }
+
   /// 从句子讲解返回后同步收藏，并在讲解播放改变位置时恢复原播放位置。
   ///
   /// 只查看讲解时不 seek；返回也不根据当前句焦点重新对齐媒体位置。
@@ -1022,11 +1051,7 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
   Future<void> toggleBookmark(int index) async {
     final item = state.audioItem;
     if (item == null || index < 0 || index >= state.sentences.length) return;
-    final (
-      isRemoving,
-      indicesToRemove,
-      replacementIndex,
-    ) = BookmarkManager.toggleBookmark(
+    final (isRemoving, replacementIndex) = BookmarkManager.toggleBookmark(
       index,
       state.sentences,
       state.bookmarkedIndices,
@@ -1035,14 +1060,10 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
 
     final newBookmarks = Set<int>.from(state.bookmarkedIndices);
     final newSentences = List<Sentence>.from(state.sentences);
+    final sentence = state.sentences[index];
     if (isRemoving) {
-      final toRemove = indicesToRemove.isEmpty ? {index} : indicesToRemove;
-      for (final idx in toRemove) {
-        newBookmarks.remove(idx);
-        if (idx >= 0 && idx < newSentences.length) {
-          newSentences[idx] = newSentences[idx].copyWith(isBookmarked: false);
-        }
-      }
+      newBookmarks.remove(index);
+      newSentences[index] = newSentences[index].copyWith(isBookmarked: false);
       if (state.playlistMode == PlaylistMode.bookmarks) {
         if (newBookmarks.isEmpty) {
           // 收藏播放列表不保留空死端：取消最后一条后回到
@@ -1082,7 +1103,7 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
       }
       await ref
           .read(favoriteSentenceLifecycleProvider)
-          .remove(item.id, toRemove);
+          .remove(item.id, sentence);
     } else {
       newBookmarks.add(index);
       newSentences[index] = newSentences[index].copyWith(isBookmarked: true);
@@ -1090,9 +1111,7 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
         bookmarkedIndices: newBookmarks,
         sentences: newSentences,
       );
-      await ref
-          .read(favoriteSentenceLifecycleProvider)
-          .save(item.id, state.sentences[index]);
+      await ref.read(favoriteSentenceLifecycleProvider).save(item.id, sentence);
     }
   }
 
@@ -1733,8 +1752,12 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     if (duration <= Duration.zero || playbackGeneration != _playbackGen) {
       return;
     }
-    _beginPlaybackInterval(playbackGeneration);
+    _beginPlaybackInterval(playbackGeneration, duration);
     await Future.delayed(duration);
+    // 倒计时走完后收起环形倒计时；播放态仍由 _isInPlaybackInterval 维持到下一遍真正起播。
+    if (playbackGeneration == _playbackGen && ref.mounted) {
+      state = state.copyWith(clearPlaybackInterval: true);
+    }
   }
 
   void _autoSaveProgress() {

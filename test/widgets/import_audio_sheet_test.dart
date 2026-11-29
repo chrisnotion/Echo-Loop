@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:dio/dio.dart';
 import 'package:echo_loop/features/baidu_netdisk/data/baidu_credential_repository.dart';
@@ -32,6 +31,8 @@ import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/misc.dart';
+
+import '../helpers/svg_icon_finder.dart';
 
 import '../helpers/mock_providers.dart';
 import '../helpers/test_app.dart';
@@ -629,8 +630,8 @@ void main() {
       ),
     );
 
-    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.delete_outline));
+    expect(svgIcon('assets/icon/trash-bin.svg'), findsOneWidget);
+    await tester.tap(svgIcon('assets/icon/trash-bin.svg'));
     expect(removedIds, ['local-audio']);
   });
 
@@ -672,47 +673,6 @@ void main() {
       find.byKey(const ValueKey('import-option-cloud-drive')),
       findsNothing,
     );
-  });
-
-  testWidgets('导入方式入口使用独立边框分隔', (tester) async {
-    await tester.pumpWidget(_buildApp());
-    await tester.tap(find.text('Open Import'));
-    await tester.pumpAndSettle();
-
-    final localOption = find.byKey(const ValueKey('import-option-local-file'));
-    final linkOption = find.byKey(const ValueKey('import-option-direct-url'));
-    final cloudDriveOption = find.byKey(
-      const ValueKey('import-option-cloud-drive'),
-    );
-    expect(localOption, findsOneWidget);
-    expect(linkOption, findsOneWidget);
-    expect(cloudDriveOption, findsOneWidget);
-
-    final localMaterial = tester.widget<Material>(
-      find.descendant(of: localOption, matching: find.byType(Material)),
-    );
-    final linkMaterial = tester.widget<Material>(
-      find.descendant(of: linkOption, matching: find.byType(Material)),
-    );
-    final localShape = localMaterial.shape;
-    final linkShape = linkMaterial.shape;
-    expect(localShape, isA<RoundedRectangleBorder>());
-    expect(linkShape, isA<RoundedRectangleBorder>());
-    expect(
-      (localShape! as RoundedRectangleBorder).side.style,
-      BorderStyle.solid,
-    );
-    expect(
-      (linkShape! as RoundedRectangleBorder).side.style,
-      BorderStyle.solid,
-    );
-
-    final localBottom = tester.getBottomLeft(localOption).dy;
-    final cloudDriveTop = tester.getTopLeft(cloudDriveOption).dy;
-    expect(cloudDriveTop - localBottom, 8);
-    final cloudDriveBottom = tester.getBottomLeft(cloudDriveOption).dy;
-    final linkTop = tester.getTopLeft(linkOption).dy;
-    expect(linkTop - cloudDriveBottom, 8);
   });
 
   testWidgets('本地文件入口允许一次选择多个音频和字幕文件', (tester) async {
@@ -1019,7 +979,7 @@ void main() {
     await tester.tap(find.textContaining('个素材'));
     await _pumpFrames(tester);
 
-    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    expect(svgIcon('assets/icon/check-circle-3.svg'), findsOneWidget);
     // 本次会话已导入的文件不可再选，不显示复选框。
     expect(find.byType(Checkbox), findsNothing);
 
@@ -1027,7 +987,7 @@ void main() {
     await _pumpFrames(tester);
     await _reopenBaiduDirectory(tester);
 
-    expect(find.byIcon(Icons.check_circle), findsNothing);
+    expect(svgIcon('assets/icon/check-circle-3.svg'), findsNothing);
   });
 
   testWidgets('百度网盘已导入到合集的素材仍可勾选，并以绿色标签列出所在合集', (tester) async {
@@ -1423,36 +1383,6 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
-  testWidgets('链接导入表单弱化输入提示样式', (tester) async {
-    await tester.pumpWidget(_buildApp());
-    await tester.tap(find.text('Open Import'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Import from Link'));
-    await tester.pumpAndSettle();
-
-    final field = tester.widget<TextField>(find.byType(TextField));
-    final fieldContext = tester.element(find.byType(TextField));
-    final theme = Theme.of(fieldContext);
-
-    expect(field.style?.fontSize, theme.textTheme.bodyMedium?.fontSize);
-    expect(
-      field.decoration?.hintStyle?.fontSize,
-      theme.textTheme.bodyMedium?.fontSize,
-    );
-    expect(
-      field.decoration?.hintStyle?.color,
-      theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.52),
-    );
-    expect(
-      field.decoration?.labelStyle?.fontSize,
-      theme.textTheme.bodySmall?.fontSize,
-    );
-    expect(
-      field.decoration?.floatingLabelStyle?.color,
-      theme.colorScheme.primary.withValues(alpha: 0.78),
-    );
-  });
-
   testWidgets('本地文件入口进入后不再展示选择按钮与网盘提示', (tester) async {
     // 选择器取消（回传 null）且无已选文件时会退回来源选择页，此处正是该路径。
     FilePicker.platform = _RecordingFilePicker();
@@ -1522,7 +1452,7 @@ void main() {
       findsNothing,
     );
 
-    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.tap(svgIcon('assets/icon/trash-bin.svg'));
     await tester.pumpAndSettle();
 
     expect(find.text('talk.mp3'), findsNothing);

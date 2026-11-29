@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,14 +38,17 @@ import '../../models/word_highlight_binding.dart';
 import '../../providers/audio_engine/audio_engine_provider.dart';
 import '../../providers/audio_sentences_provider.dart';
 import '../../providers/learning_settings_provider.dart';
+import '../../providers/sentence_ai_prewarm.dart';
 import '../../providers/sentence_ai_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/word_highlight_provider.dart';
 import '../../providers/saved_sense_group_provider.dart';
 import '../../services/app_logger.dart';
+import '../app_toast.dart';
 import '../../services/dictionary/ai_dictionary_source.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/sense_group_service.dart';
+import '../../utils/text_normalize.dart';
 import '../../utils/sense_group_timing_notice_store.dart';
 import '../../utils/sense_group_timing.dart';
 import '../dictionary/dictionary_panel_host.dart';
@@ -82,6 +86,15 @@ class SentenceExplanationView extends ConsumerStatefulWidget {
 
   /// 当前句子索引
   final int? sentenceIndex;
+
+  /// 调用方是否仍在异步解析当前句的 [sentenceIndex]。
+  ///
+  /// 收藏不存句子编号，需按收藏区间现算；解析完成前 [sentenceIndex] 为 null，
+  /// 但这不代表"没有上下文"。翻译缓存 key 含前后句，此时自动与手动翻译都等编号
+  /// 就绪再请求、预热也暂停，否则会先发一次无上下文请求、再发一次带上下文请求。
+  /// 解析完成且定位不到来源句时传 false + null，按无上下文翻译。
+  /// 预热目标的编号由调用方自行保证已就绪。
+  final bool isSentenceIndexPending;
 
   /// 当前句子起始时间（毫秒）
   final int? sentenceStartMs;
@@ -141,6 +154,17 @@ class SentenceExplanationView extends ConsumerStatefulWidget {
   /// AI 意群自动展示覆盖；未传入时沿用全局学习任务设置。
   final bool? autoShowAiSenseGroups;
 
+  /// 当前卡片之后即将展示的卡片（按展示顺序）。
+  ///
+  /// 当前句为激活页且开启了 AI 自动展示时，后台预热这些卡片的翻译/解析/意群，
+  /// 用户切换过去即可直接显示缓存结果。
+  ///
+  /// 只用于用户会按顺序逐张浏览、且每张卡片都直接展示 AI 结果的页面（难句跟读、
+  /// 随心听精听模式、收藏句子复习）。逐句精听、难句复习先盲听，用户点「听不懂」才进入
+  /// 讲解；句子讲解页是为查看某一句而打开，很少顺序往后滑。这些页面预热的大多是用户
+  /// 不会看的句子，浪费额度，不应传入。
+  final List<SentenceAiPrewarmTarget> prewarmTargets;
+
   const SentenceExplanationView({
     super.key,
     this.text,
@@ -148,6 +172,7 @@ class SentenceExplanationView extends ConsumerStatefulWidget {
     this.audioItemId,
     this.wordHighlightSource,
     this.sentenceIndex,
+    this.isSentenceIndexPending = false,
     this.sentenceStartMs,
     this.sentenceEndMs,
     this.highlightedSegments,
@@ -166,6 +191,7 @@ class SentenceExplanationView extends ConsumerStatefulWidget {
     this.autoShowAiAnalysis,
     this.autoShowAiTranslation,
     this.autoShowAiSenseGroups,
+    this.prewarmTargets = const [],
   });
 
   @override
@@ -265,6 +291,9 @@ class _SentenceExplanationViewState
   /// 缓存预加载 generation counter（防竞态）
   int _preloadGeneration = 0;
 
+  /// 句子编号待定期间发起的翻译请求在此等待，编号就绪时完成。
+  Completer<void>? _sentenceIndexResolved;
+
   /// 自动预加载诊断去重键，避免 rebuild 重复记录同一判定。
   String? _autoLoadDiagnosticKey;
 
@@ -284,7 +313,11 @@ class _SentenceExplanationViewState
   @override
   void initState() {
     super.initState();
+    if (widget.isSentenceIndexPending) {
+      _sentenceIndexResolved = Completer<void>();
+    }
     _preloadCache();
+    _schedulePrewarm();
   }
 
   @override
@@ -322,9 +355,108 @@ class _SentenceExplanationViewState
     if (widget.audioItemId != oldWidget.audioItemId) {
       _resetSenseGroups();
     }
+    if (!oldWidget.isSentenceIndexPending && widget.isSentenceIndexPending) {
+      _sentenceIndexResolved ??= Completer<void>();
+    }
+    // 句子编号就绪：放行等待中的翻译请求，并按带上下文的缓存 key 重读本地翻译缓存。
+    if (oldWidget.isSentenceIndexPending && !widget.isSentenceIndexPending) {
+      _sentenceIndexResolved?.complete();
+      _sentenceIndexResolved = null;
+      _preloadCache();
+    }
     if (_shouldResetScrollPosition(oldWidget)) {
       _resetScrollPosition();
     }
+    if (_shouldRestartPrewarm(oldWidget)) {
+      _schedulePrewarm();
+    }
+  }
+
+  /// 按用户 AI 自动展示设置解析各功能是否自动加载；宿主覆盖优先于全局学习设置。
+  SentenceAiPrewarmFeatures _autoShowFeatures(LearningSettings settings) {
+    final explanation =
+        widget.autoShowAiExplanation ?? settings.autoShowAiExplanation;
+    return SentenceAiPrewarmFeatures(
+      translation:
+          explanation &&
+          (widget.autoShowAiTranslation ?? settings.autoShowAiTranslation),
+      analysis:
+          explanation &&
+          (widget.autoShowAiAnalysis ?? settings.autoShowAiAnalysis),
+      senseGroups:
+          explanation &&
+          (widget.autoShowAiSenseGroups ?? settings.autoShowAiSenseGroups),
+    );
+  }
+
+  /// 切句、重新激活、后续卡片或自动展示设置变化时重新调度预热。
+  bool _shouldRestartPrewarm(SentenceExplanationView oldWidget) {
+    if (!widget.isActiveSentence) return false;
+    return !oldWidget.isActiveSentence ||
+        _text != (oldWidget.text ?? '') ||
+        widget.audioItemId != oldWidget.audioItemId ||
+        widget.sentenceIndex != oldWidget.sentenceIndex ||
+        widget.isSentenceIndexPending != oldWidget.isSentenceIndexPending ||
+        widget.autoShowAiExplanation != oldWidget.autoShowAiExplanation ||
+        widget.autoShowAiAnalysis != oldWidget.autoShowAiAnalysis ||
+        widget.autoShowAiTranslation != oldWidget.autoShowAiTranslation ||
+        widget.autoShowAiSenseGroups != oldWidget.autoShowAiSenseGroups ||
+        !listEquals(widget.prewarmTargets, oldWidget.prewarmTargets);
+  }
+
+  /// 帧后启动后台预热：先等当前句（与卡片自动请求共享同一条流），再依次预热后续卡片。
+  ///
+  /// 仅激活页触发，离屏保活页不重复调度；未登录或未开启任何自动展示时不预热。
+  /// 句子编号解析中时不预热，等编号就绪后由 [didUpdateWidget] 重新调度。
+  void _schedulePrewarm() {
+    if (!widget.isActiveSentence ||
+        widget.isSentenceIndexPending ||
+        widget.prewarmTargets.isEmpty) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !widget.isActiveSentence ||
+          widget.isSentenceIndexPending) {
+        return;
+      }
+      final features = _autoShowFeatures(ref.read(learningSettingsProvider));
+      final accessToken = ref.read(supabaseSessionProvider).value?.accessToken;
+      final skipReason = features.isEmpty
+          ? 'allSettingsDisabled'
+          : (accessToken == null || accessToken.isEmpty)
+          ? 'missingAuth'
+          : null;
+      if (skipReason != null || accessToken == null) {
+        AppLogger.log(
+          'SentenceAiPrewarm',
+          '跳过预热 source=${_diagnosticSource ?? 'unknown'} '
+              'sentence=${_sentenceIndex ?? -1} reason=$skipReason',
+        );
+        return;
+      }
+      final nativeLanguage = ref.read(
+        appSettingsProvider.select((s) => s.nativeLanguage),
+      );
+      unawaited(
+        ref
+            .read(sentenceAiPrewarmerProvider)
+            .prewarm(
+              [
+                SentenceAiPrewarmTarget(
+                  text: _text,
+                  audioItemId: widget.audioItemId,
+                  sentenceIndex: _sentenceIndex,
+                ),
+                ...widget.prewarmTargets,
+              ],
+              features: features,
+              targetLanguage: nativeLanguage,
+              accessToken: accessToken,
+              source: _diagnosticSource ?? 'unknown',
+            ),
+      );
+    });
   }
 
   /// 判断是否进入了新的讲解阅读会话。
@@ -372,6 +504,22 @@ class _SentenceExplanationViewState
     return (at(idx - 1), at(idx + 1));
   }
 
+  /// 取翻译请求的前后句上下文；自动与手动翻译共用。
+  ///
+  /// 句子编号待定时先等其就绪，再按就绪后的编号取前后句，保证每句只按一个缓存 key 请求。
+  Future<(String?, String?)> _resolveTranslationContext() async {
+    final indexResolved = _sentenceIndexResolved;
+    if (indexResolved != null) await indexResolved.future;
+    final audioItemId = widget.audioItemId;
+    if (audioItemId == null || audioItemId.isEmpty || _sentenceIndex == null) {
+      return (null, null);
+    }
+    final sentences = await ref.read(
+      audioSentencesProvider(audioItemId).future,
+    );
+    return _neighborTexts(sentences);
+  }
+
   /// 从本地缓存预加载翻译/解析/意群数据
   ///
   /// 只查 L2 SQLite 并写入 L1 内存，不调用 L3 API。
@@ -394,27 +542,40 @@ class _SentenceExplanationViewState
     if (!mounted || generation != _preloadGeneration) return;
     final (previousText, nextText) = _neighborTexts(sentences);
 
-    // 预加载翻译和解析（结果通过 getCachedTranslation/getCachedAnalysis 透给 card）
-    await ai.preloadTranslationFromDb(
+    // 预加载翻译和解析（结果通过 getCachedTranslation/getCachedAnalysis 透给 card）。
+    // 编号解析中时上下文未定，跳过翻译，编号就绪后再预加载。
+    final translationLoaded =
+        !widget.isSentenceIndexPending &&
+        await ai.preloadTranslationFromDb(
+          _text,
+          targetLanguage: nativeLanguage,
+          previous: previousText,
+          next: nextText,
+        );
+    final analysisLoaded = await ai.preloadAnalysisFromDb(
       _text,
       targetLanguage: nativeLanguage,
-      previous: previousText,
-      next: nextText,
     );
-    await ai.preloadAnalysisFromDb(_text, targetLanguage: nativeLanguage);
 
     // 预加载意群并计算时间范围
     final sgLoaded = await ai.preloadSenseGroupsFromDb(_text);
 
     if (!mounted || generation != _preloadGeneration) return;
+    // 进入卡片时缓存是否已就绪：开启自动展示却 miss，说明预热未完成或未命中同一缓存键，
+    // 可结合 SentenceAiPrewarm / SentenceAI 日志中的 key 排查。
+    AppLogger.log(
+      'SentenceAiPrewarm',
+      '进入卡片缓存状态 source=${_diagnosticSource ?? 'unknown'} '
+          'sentence=${_sentenceIndex ?? -1} active=${widget.isActiveSentence} '
+          'translationKey=${aiCacheLogKey(translationContextHash(_text, previous: previousText, next: nextText))} '
+          'translation=${translationLoaded ? 'hit' : 'miss'} '
+          'analysis=${analysisLoaded ? 'hit' : 'miss'} '
+          'senseGroups=${sgLoaded ? 'hit' : 'miss'}',
+    );
 
     if (sgLoaded) {
-      final settings = ref.read(learningSettingsProvider);
-      final autoShowAiExplanation =
-          widget.autoShowAiExplanation ?? settings.autoShowAiExplanation;
-      final autoShowAiSenseGroups =
-          widget.autoShowAiSenseGroups ?? settings.autoShowAiSenseGroups;
-      final autoExpand = autoShowAiExplanation && autoShowAiSenseGroups;
+      final autoExpand = _autoShowFeatures(ref.read(learningSettingsProvider))
+          .senseGroups;
       if (!autoExpand) return;
       final result = ai.getCachedSenseGroups(_text);
       if (result != null && result.medium.isNotEmpty) {
@@ -452,10 +613,7 @@ class _SentenceExplanationViewState
     // 必须回退到 Provider，避免工具栏请求回调为空而整组 AI 按钮被禁用。
     final ai = widget.aiNotifier ?? ref.read(sentenceAiNotifierProvider);
     if (ai == null) return;
-    final accessToken = ref
-        .read(supabaseSessionProvider)
-        .value
-        ?.accessToken;
+    final accessToken = ref.read(supabaseSessionProvider).value?.accessToken;
 
     ref.read(usageTrackerProvider).record(UsageEvent.senseGroupTapped);
 
@@ -517,7 +675,7 @@ class _SentenceExplanationViewState
                 SnackBar(
                   content: Text(
                     l10n?.senseGroupLoadFailed ??
-                        'Failed to load sense groups, please retry',
+                        'Chunking failed, please retry',
                   ),
                 ),
               );
@@ -636,12 +794,27 @@ class _SentenceExplanationViewState
       _playedSenseGroupIndices.add(index);
     });
 
-    if (rangePlayback != null && audioItemId != null) {
-      await rangePlayback.play(audioItemId, timing.start, timing.end);
-    } else {
-      final engine = ref.read(audioEngineProvider.notifier);
-      final sessionId = engine.newSession();
-      await engine.playRangeOnce(timing.start, timing.end, sessionId);
+    try {
+      if (rangePlayback != null && audioItemId != null) {
+        await rangePlayback.play(audioItemId, timing.start, timing.end);
+      } else {
+        final engine = ref.read(audioEngineProvider.notifier);
+        final sessionId = engine.newSession();
+        await engine.playRangeOnce(timing.start, timing.end, sessionId);
+      }
+    } on StateError catch (error) {
+      // 音频未加载到播放器（如文件未下载）是可预期的失败：提示用户并结束本次试听，
+      // 不能让异步异常从点击回调里逃逸。
+      AppLogger.log(
+        'SentenceExplanation',
+        'sense group playback unavailable audio=$audioItemId: $error',
+      );
+      if (mounted) {
+        showAppToast(
+          overlayState: Overlay.of(context),
+          message: AppLocalizations.of(context)!.sentenceAudioUnavailable,
+        );
+      }
     }
 
     if (mounted && _sgPlaybackGeneration == generation) {
@@ -685,8 +858,7 @@ class _SentenceExplanationViewState
                 'Timing may be inaccurate',
           ),
           content: Text(
-            l10n?.senseGroupSyntheticTimingNoticeMessage ??
-                'This sense group playback timing is estimated from your uploaded subtitles and may be inaccurate.',
+            l10n?.senseGroupSyntheticTimingNoticeMessage ?? 'Playback timing for this chunk is estimated from your uploaded subtitles and may be inaccurate.',
           ),
           actions: [
             FilledButton(
@@ -869,7 +1041,6 @@ class _SentenceExplanationViewState
         preferredSourceId: AiDictionarySource.sourceId,
         bookmarkKind: DictionaryBookmarkKind.senseGroup,
         audioItemId: widget.audioItemId,
-        sentenceIndex: _sentenceIndex,
         sentenceText: _text,
         sentenceStartMs: _sentenceStartMs,
         sentenceEndMs: _sentenceEndMs,
@@ -924,7 +1095,6 @@ class _SentenceExplanationViewState
         phraseText: normalizedText,
         displayText: displayText.trim(),
         audioItemId: audioItemId,
-        sentenceIndex: _sentenceIndex,
         sentenceText: _text,
         sentenceStartMs: _sentenceStartMs,
         sentenceEndMs: _sentenceEndMs,
@@ -971,22 +1141,12 @@ class _SentenceExplanationViewState
     final nativeLanguage = ref.watch(
       appSettingsProvider.select((s) => s.nativeLanguage),
     );
-    final learningSettings = ref.watch(learningSettingsProvider);
-    final autoShowAiExplanation =
-        widget.autoShowAiExplanation ?? learningSettings.autoShowAiExplanation;
-    final autoShowAiAnalysis =
-        autoShowAiExplanation &&
-        (widget.autoShowAiAnalysis ?? learningSettings.autoShowAiAnalysis);
-    final autoShowAiTranslation =
-        autoShowAiExplanation &&
-        (widget.autoShowAiTranslation ??
-            learningSettings.autoShowAiTranslation);
-    final autoShowAiSenseGroups =
-        autoShowAiExplanation &&
-        (widget.autoShowAiSenseGroups ??
-            learningSettings.autoShowAiSenseGroups);
+    final autoShow = _autoShowFeatures(ref.watch(learningSettingsProvider));
+    final autoShowAiAnalysis = autoShow.analysis;
+    final autoShowAiTranslation = autoShow.translation;
+    final autoShowAiSenseGroups = autoShow.senseGroups;
     // watch 共享字幕投影：撑起其 autoDispose 生命周期（视图在屏则常驻）+ 同步取前后句。
-    // 翻译缓存 key 包含前后句，必须等字幕投影就绪后才允许自动翻译；
+    // 翻译缓存 key 包含前后句，必须等句子编号与字幕投影都就绪后才允许自动翻译；
     // 否则首帧会用 null/null 写入无上下文 key，返回页面时再用带上下文 key 读取就会 miss。
     final audioItemId = widget.audioItemId;
     final hasSentenceContextSource =
@@ -995,23 +1155,14 @@ class _SentenceExplanationViewState
         ? ref.watch(audioSentencesProvider(audioItemId))
         : null;
     final translationContextReady =
-        !hasSentenceContextSource || (sentencesAsync?.hasValue ?? false);
-    final sentences = translationContextReady
-        ? sentencesAsync?.value
-        : null;
+        !widget.isSentenceIndexPending &&
+        (!hasSentenceContextSource || (sentencesAsync?.hasValue ?? false));
+    final sentences = translationContextReady ? sentencesAsync?.value : null;
     final (previousText, nextText) = translationContextReady
         ? _neighborTexts(sentences)
         : (null, null);
 
-    Future<(String?, String?)> resolveTranslationContext() async {
-      if (!hasSentenceContextSource) return (null, null);
-      final loadedSentences =
-          sentencesAsync?.value ??
-          await ref.read(audioSentencesProvider(audioItemId).future);
-      return _neighborTexts(loadedSentences);
-    }
-
-    final cachedTranslation = autoShowAiTranslation
+    final cachedTranslation = autoShowAiTranslation && translationContextReady
         ? ai
               ?.getCachedTranslation(
                 _text,
@@ -1024,10 +1175,7 @@ class _SentenceExplanationViewState
     final cachedAnalysis = autoShowAiAnalysis
         ? ai?.getCachedAnalysis(_text, targetLanguage: nativeLanguage)
         : null;
-    final accessToken = ref
-        .watch(supabaseSessionProvider)
-        .value
-        ?.accessToken;
+    final accessToken = ref.watch(supabaseSessionProvider).value?.accessToken;
     // 讲解视图自包含：是否自动请求只由认证状态和用户 AI 设置决定，
     // 宿主无需额外传入“启用自动加载”的开关。
     final shouldAutoLoadSentenceAi =
@@ -1133,7 +1281,7 @@ class _SentenceExplanationViewState
                         var hasContent = false;
                         try {
                           final (requestPreviousText, requestNextText) =
-                              await resolveTranslationContext();
+                              await _resolveTranslationContext();
                           // await for（非 yield*）确保流内 auth/quota 错误在本
                           // try 内重抛，从而弹登录/订阅（与 onRequestAnalysis 语义一致）。
                           await for (final t in ai.getTranslationStream(
@@ -1355,9 +1503,8 @@ class _TranscriptVisibilityMask extends StatelessWidget {
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
                 child: Container(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.05),
+                  color: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.05),
                 ),
               ),
             ),

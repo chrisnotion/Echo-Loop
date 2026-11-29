@@ -17,13 +17,10 @@ import '../database/enums.dart';
 import '../models/practice_completion_result.dart';
 import '../features/community_collections/models/community_collection_models.dart';
 import '../features/community_collections/widgets/community_difficulty_badge.dart';
-import '../features/rating_prompt/domain/rating_prompt_policy.dart';
-import '../features/rating_prompt/rating_prompt_providers.dart';
 import '../features/media_readiness/media_provisioner.dart';
 import '../features/media_readiness/media_readiness.dart';
 import '../features/media_readiness/media_readiness_provider.dart';
 import '../features/media_readiness/widgets/media_preparing_view.dart';
-import '../features/rating_prompt/rating_prompt_presentation_guard.dart';
 import '../models/audio_item.dart';
 import '../models/collection.dart';
 import '../models/learning_plan.dart';
@@ -67,7 +64,8 @@ import '../utils/retell_duration_estimator.dart';
 import '../utils/audio_item_actions.dart';
 import '../utils/time_format.dart';
 import '../widgets/blind_listen_paragraph_sheet.dart';
-import '../widgets/common/app_popup_menu.dart';
+import '../widgets/common/svg_action_icon.dart';
+import '../widgets/common/app_menu_style.dart';
 import '../widgets/intensive_listen/intensive_listen_briefing_sheet.dart';
 import '../widgets/listen_and_repeat/listen_and_repeat_briefing_sheet.dart';
 import '../widgets/common/paragraph_selection_sheet.dart'
@@ -79,6 +77,8 @@ import '../widgets/study/study_stage_visuals.dart';
 import '../widgets/guide_flow.dart';
 import '../widgets/manage_subtitles_sheet.dart';
 import '../widgets/audio_info_chip.dart';
+import '../widgets/audio_artwork.dart';
+import '../widgets/learning_progress_bar.dart';
 import '../providers/listening_practice/bookmark_manager.dart';
 import '../database/providers.dart';
 import '../providers/learning_session/sentence_playback_engine.dart';
@@ -147,11 +147,9 @@ Future<void> _openRetellPractice({
 }) async {
   final session = ref.read(learningSessionProvider.notifier);
   if (!context.mounted) return;
-  await _pushPracticeAndWaitForTransition(
+  await _pushPractice(
     context,
     AppRoutes.retellPlayer(collectionId, audioItem.id),
-    ref: ref,
-    event: RatingPromptEvent.retellCompleted,
     extra: MediaLearningStartup(
       loadKey: loadKey,
       showVideoLoading: audioItem.isVideo,
@@ -167,54 +165,13 @@ Future<void> _openRetellPractice({
   );
 }
 
-/// 推入练习页，等待 root 退场完成后在原计划页仍可见时检查评分资格。
-Future<void> _pushPracticeAndWaitForTransition(
+/// 推入练习页。评分提醒不在练习完成时触发，而由回到主页面时统一检查。
+Future<void> _pushPractice(
   BuildContext context,
   String route, {
   Object? extra,
-  required WidgetRef ref,
-  required RatingPromptEvent event,
 }) async {
-  final transition = rootRouteObserver.watchNextPop();
-  final presentation = RatingPromptPresentationGuard(
-    context: context,
-    isRootRouteCurrent: () => transition.returnedToPreviousRoute,
-  );
-  try {
-    final result = await context.push<PracticeCompletionResult>(
-      route,
-      extra: extra,
-    );
-    if (result == PracticeCompletionResult.completed) {
-      await transition.completed;
-      if (!context.mounted) return;
-      await _requestRatingAfterPractice(
-        ref,
-        event,
-        canPresent: () => presentation.canPresent,
-      );
-    }
-  } finally {
-    transition.cancel();
-  }
-}
-
-/// 评分邀请失败由独立协调器处理，不改变练习完成后的导航行为。
-Future<void> _requestRatingAfterPractice(
-  WidgetRef ref,
-  RatingPromptEvent event, {
-  required bool Function() canPresent,
-}) async {
-  try {
-    await ref
-        .read(ratingPromptCoordinatorProvider)
-        .maybeRequest(event, canPresent: canPresent);
-  } catch (error, stackTrace) {
-    AppLogger.log(
-      'RatingPrompt',
-      'coordinator unavailable error=$error\n$stackTrace',
-    );
-  }
+  await context.push<PracticeCompletionResult>(route, extra: extra);
 }
 
 /// 学习计划大阶段完成标记图标。
@@ -262,8 +219,8 @@ final _bookmarkCountProvider = StreamProvider.family.autoDispose<int, String>((
 ) {
   final bookmarkDao = ref.watch(bookmarkDaoProvider);
   return bookmarkDao
-      .watchByAudioId(audioItemId)
-      .map((bookmarks) => bookmarks.length);
+      .watchBookmarkedIndices(audioItemId)
+      .map((indices) => indices.length);
 });
 
 /// 查询指定音频各复习大阶段的最终完成时间。
@@ -719,7 +676,7 @@ class _LearningPlanScreenState extends ConsumerState<LearningPlanScreen> {
 
   /// 构建计划页顶栏「更多操作」菜单（随心听按钮右侧）。
   ///
-  /// 承载对当前音频的重要操作：管理字幕、编辑字幕、导出音频、导出 PDF、重置进度。
+  /// 承载对当前音频的重要操作：字幕、导出音频、导出 PDF、重置进度。
   /// 与音频列表项菜单同源（复用 [showManageSubtitlesSheet]/[exportAudioItem]）。
   /// 社区音频隐藏字幕/导出写操作，仅在有字幕时保留导出 PDF；无可用项时返回 null。
   Widget? _buildPlanMenu(
@@ -732,80 +689,84 @@ class _LearningPlanScreenState extends ConsumerState<LearningPlanScreen> {
     final hasTranscript = audioItem.hasTranscript;
     final hasProgress = progress?.isStarted ?? false;
 
-    final items = <PopupMenuEntry<String>>[
+    final theme = Theme.of(context);
+    final menuStyle = appMenuStyle(theme);
+
+    final exportItems = <Widget>[
       if (!isCommunity)
-        appPopupMenuItem(
-          context,
-          value: 'manageSubtitles',
-          icon: const Icon(Icons.subtitles_outlined, size: 20),
-          label: l10n.manageSubtitles,
-        ),
-      if (!isCommunity && hasTranscript)
-        appPopupMenuItem(
-          context,
-          value: 'editSubtitles',
-          icon: const Icon(Icons.edit_note, size: 20),
-          label: l10n.editSubtitles,
-        ),
-      if (!isCommunity)
-        appPopupMenuItem(
-          context,
-          value: 'export',
-          icon: const Icon(Icons.ios_share, size: 20),
-          label: audioItem.isVideo ? l10n.exportVideo : l10n.exportAudio,
+        MenuItemButton(
+          onPressed: () => exportAudioItem(context, ref, audioItem),
+          leadingIcon: audioItem.isVideo
+              ? const SvgActionIcon(
+                  assetName: 'assets/icon/video-2.svg',
+                  size: 20,
+                )
+              : const Icon(Icons.audio_file_outlined, size: 20),
+          style: appMenuButtonStyle(theme),
+          child: Text(audioItem.isVideo ? l10n.exportVideo : l10n.exportAudio),
         ),
       if (hasTranscript)
-        appPopupMenuItem(
-          context,
-          value: 'exportPdf',
-          icon: const Icon(Icons.picture_as_pdf_outlined, size: 20),
-          label: l10n.exportPdf,
-        ),
-      // 与音频列表菜单保持一致：仅在已有实际学习进度时提供危险的重置操作。
-      if (hasProgress)
-        appPopupMenuItem(
-          context,
-          value: 'resetProgress',
-          icon: Icon(
-            Icons.restart_alt,
-            size: 20,
-            color: Theme.of(context).colorScheme.error,
+        MenuItemButton(
+          onPressed: () => AppRoutes.pushNested(
+            context,
+            AppRoutes.pdfPreviewSegment,
+            extra: audioItem,
           ),
-          label: l10n.resetLearningProgress,
-          destructive: true,
+          leadingIcon: const Icon(Icons.description_outlined, size: 20),
+          style: appMenuButtonStyle(theme),
+          child: Text(l10n.exportPdf),
         ),
     ];
-
+    final items = <Widget>[
+      if (!isCommunity)
+        MenuItemButton(
+          onPressed: () => showManageSubtitlesSheet(context, ref, audioItem),
+          leadingIcon: const SvgActionIcon(
+            assetName: 'assets/icon/closed-captions.svg',
+            size: 20,
+          ),
+          style: appMenuButtonStyle(theme),
+          child: Text(l10n.exportSubtitleFile),
+        ),
+      if (exportItems.isNotEmpty)
+        SubmenuButton(
+          leadingIcon: const SvgActionIcon(
+            assetName: 'assets/icon/upload.svg',
+            size: 20,
+          ),
+          style: appMenuButtonStyle(theme),
+          menuStyle: menuStyle,
+          menuChildren: exportItems,
+          child: Text(l10n.audioMenuExport),
+        ),
+      if (hasProgress)
+        MenuItemButton(
+          onPressed: () => _showResetProgressDialog(context, l10n, audioItem),
+          leadingIcon: Icon(
+            Icons.restart_alt,
+            size: 20,
+            color: theme.colorScheme.error,
+          ),
+          style: appMenuButtonStyle(theme, destructive: true),
+          child: Text(l10n.resetLearningProgress),
+        ),
+    ];
     if (items.isEmpty) return null;
 
     return Padding(
       padding: const EdgeInsets.only(right: AppSpacing.s),
-      child: PopupMenuButton<String>(
-        key: const Key('learning_plan_more_menu'),
-        tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-        icon: const Icon(Icons.more_horiz),
-        itemBuilder: (_) => items,
-        onSelected: (value) {
-          switch (value) {
-            case 'manageSubtitles':
-              showManageSubtitlesSheet(context, ref, audioItem);
-            case 'editSubtitles':
-              context.push(
-                AppRoutes.subtitleEditor(audioItem.id),
-                extra: audioItem,
-              );
-            case 'export':
-              exportAudioItem(context, ref, audioItem);
-            case 'exportPdf':
-              AppRoutes.pushNested(
-                context,
-                AppRoutes.pdfPreviewSegment,
-                extra: audioItem,
-              );
-            case 'resetProgress':
-              _showResetProgressDialog(context, l10n, audioItem);
-          }
-        },
+      child: MenuAnchor(
+        style: menuStyle,
+        // 菜单展开时点击外部只关闭菜单，不穿透触发页面其他控件。
+        consumeOutsideTap: true,
+        menuChildren: items,
+        builder: (context, controller, child) => IconButton(
+          key: const Key('learning_plan_more_menu'),
+          tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+          icon: const Icon(Icons.more_horiz),
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+        ),
       ),
     );
   }
@@ -1640,14 +1601,12 @@ class _LearningPlanScreenState extends ConsumerState<LearningPlanScreen> {
           );
           return;
         }
-        await _pushPracticeAndWaitForTransition(
+        await _pushPractice(
           context,
           AppRoutes.listenAndRepeatPlayer(
             widget.collectionId,
             widget.audioItemId,
           ),
-          ref: ref,
-          event: RatingPromptEvent.shadowingCompleted,
           extra: MediaLearningStartup(
             loadKey: '${audioItem.id}:listen-and-repeat:planned',
             showVideoLoading: audioItem.isVideo,
@@ -1795,9 +1754,7 @@ class _LearningPlanScreenState extends ConsumerState<LearningPlanScreen> {
 
     // 监听学习进度
     final progress = ref.watch(
-      learningProgressProvider.select(
-        (s) => s.progressMap[widget.audioItemId],
-      ),
+      learningProgressProvider.select((s) => s.progressMap[widget.audioItemId]),
     );
     final now = ref.watch(nowProvider)();
 
@@ -1811,9 +1768,8 @@ class _LearningPlanScreenState extends ConsumerState<LearningPlanScreen> {
 
     // 媒体未就绪时只展示占位页（下载进度 / 失败重试）：学习入口与 autoStart 都不构建。
     final isMediaReady = ref.watch(
-      mediaReadinessProvider(
-        widget.audioItemId,
-      ).select((readiness) => readiness is MediaReady),
+      mediaReadinessProvider(widget.audioItemId)
+          .select((readiness) => readiness is MediaReady),
     );
     if (!isMediaReady) {
       return Scaffold(
@@ -2080,7 +2036,14 @@ class _LearningPlanScreenState extends ConsumerState<LearningPlanScreen> {
   }
 }
 
-/// 顶部进度卡片 — 圆环进度 + 状态文字 + 逾期徽章 + 音频元信息
+/// 顶部进度卡片左侧方形封面的边长，与合集详情页素材列表项的图标一致。
+const double _kProgressCardIconSize = 56;
+
+/// 进度条右侧百分比文案的宽度，与合集详情页列表项、学习页卡片保持一致。
+const double _kProgressCardLabelWidth = 44;
+
+/// 顶部进度卡片：左侧方形封面，右侧标题、描述、元信息，底部为进度条与百分比。
+/// 结构与合集详情页素材列表项保持一致。
 class _ProgressCard extends ConsumerWidget {
   final AppLocalizations l10n;
   final LearningProgress? progress;
@@ -2097,11 +2060,8 @@ class _ProgressCard extends ConsumerWidget {
         : ref.watch(learningPlanForAudioProvider(audioItem!.id));
     final completedKeys = audioItem == null
         ? const <String>{}
-        : ref
-              .watch(learningProgressProvider)
-              .completionsFor(audioItem!.id);
+        : ref.watch(learningProgressProvider).completionsFor(audioItem!.id);
     final percent = progress?.progressPercent(plan, completedKeys) ?? 0.0;
-    final percentText = '${(percent * 100).round()}%';
 
     final canOpenDetail = audioItem != null;
     return Card(
@@ -2110,57 +2070,41 @@ class _ProgressCard extends ConsumerWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: canOpenDetail ? () => _openAudioDetail(context) : null,
+          // 与合集详情页素材列表项的内边距一致。
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.m,
-              vertical: AppSpacing.m,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // 左侧：圆环进度
-                SizedBox(
-                  width: 64,
-                  height: 64,
-                  child: CustomPaint(
-                    painter: _ProgressRingPainter(
-                      progress: percent,
-                      backgroundColor:
-                          theme.colorScheme.surfaceContainerHighest,
-                      progressColor: theme.colorScheme.primary,
-                    ),
-                    child: Center(
-                      child: Text(
-                        percentText,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ),
+                // 左侧：方形圆角封面（有订阅封面时显示封面，否则显示音频图标）
+                if (audioItem case final item?)
+                  AudioItemArtwork(
+                    audioId: item.id,
+                    size: _kProgressCardIconSize,
                   ),
-                ),
-                const SizedBox(width: AppSpacing.m),
-                // 右侧：三行信息
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 第一行：文件标题
+                      // 第一行：文件标题，单行，超出省略
                       if (audioItem case final item?)
                         Text(
                           item.name,
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w500,
+                            fontSize: 14,
+                            letterSpacing: 0,
                           ),
                         ),
-                      // 第二行：文件描述，最多两行，超出省略
+                      // 第二行：文件描述，单行，超出省略
                       if (_getDescription() case final description?) ...[
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           description,
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.outline,
@@ -2169,9 +2113,33 @@ class _ProgressCard extends ConsumerWidget {
                       ],
                       // 第三行：音频元信息
                       if (audioItem != null) ...[
-                        const SizedBox(height: AppSpacing.xs),
+                        const SizedBox(height: 4),
                         _buildAudioInfo(theme),
                       ],
+                      // 底部：进度条与数字百分比
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: LearningProgressTrack(
+                              value: percent,
+                              color: learningProgressColor(theme, progress),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: _kProgressCardLabelWidth,
+                            child: Text(
+                              '${(percent * 100).round()}%',
+                              textAlign: TextAlign.end,
+                              maxLines: 1,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -2353,54 +2321,6 @@ class _FreePlayAppBarButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 圆环进度绘制器
-class _ProgressRingPainter extends CustomPainter {
-  final double progress;
-  final Color backgroundColor;
-  final Color progressColor;
-
-  _ProgressRingPainter({
-    required this.progress,
-    required this.backgroundColor,
-    required this.progressColor,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = math.min(size.width, size.height) / 2 - 4;
-    const strokeWidth = 6.0;
-
-    // 背景圆环
-    final bgPaint = Paint()
-      ..color = backgroundColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-    canvas.drawCircle(center, radius, bgPaint);
-
-    // 进度圆弧
-    if (progress > 0) {
-      final progressPaint = Paint()
-        ..color = progressColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..strokeCap = StrokeCap.round;
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        -math.pi / 2,
-        2 * math.pi * progress,
-        false,
-        progressPaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ProgressRingPainter oldDelegate) =>
-      oldDelegate.progress != progress;
 }
 
 /// 学习计划阶段标题行。
@@ -2595,9 +2515,7 @@ class _FirstStudySection extends ConsumerWidget {
     final theme = Theme.of(context);
     final plan = ref.watch(learningPlanForAudioProvider(audioItemId));
     final stageCompletedAtMap =
-        ref
-            .watch(reviewStageCompletionTimesProvider(audioItemId))
-            .value ??
+        ref.watch(reviewStageCompletionTimesProvider(audioItemId)).value ??
         const <String, DateTime>{};
     final completedKeys = ref
         .watch(learningProgressProvider)
@@ -3050,11 +2968,9 @@ class _FirstStudySection extends ConsumerWidget {
           );
           return;
         }
-        await _pushPracticeAndWaitForTransition(
+        await _pushPractice(
           context,
           AppRoutes.listenAndRepeatPlayer(collectionId, audioItemId),
-          ref: ref,
-          event: RatingPromptEvent.shadowingCompleted,
           extra: MediaLearningStartup(
             loadKey: '${audioItem.id}:listen-and-repeat:free-play',
             load: () async {
@@ -3968,9 +3884,7 @@ class _ReviewRoundSection extends ConsumerWidget {
     final theme = Theme.of(context);
     final plan = ref.watch(learningPlanForAudioProvider(audioItemId));
     final stageCompletedAtMap =
-        ref
-            .watch(reviewStageCompletionTimesProvider(audioItemId))
-            .value ??
+        ref.watch(reviewStageCompletionTimesProvider(audioItemId)).value ??
         const <String, DateTime>{};
     final completedKeys = ref
         .watch(learningProgressProvider)
@@ -4139,10 +4053,7 @@ class _ReviewRoundSection extends ConsumerWidget {
               String? subtitle;
               if (subStage == SubStageType.reviewDifficultPractice) {
                 final bookmarkCount =
-                    ref
-                        .watch(_bookmarkCountProvider(audioItemId))
-                        .value ??
-                    0;
+                    ref.watch(_bookmarkCountProvider(audioItemId)).value ?? 0;
                 if (isCompleted && bookmarkCount == 0) {
                   subtitle = l10n.autoCompletedNoDifficultReview;
                 } else if (bookmarkCount > 0) {
@@ -4160,10 +4071,7 @@ class _ReviewRoundSection extends ConsumerWidget {
               if (canFreePlay) {
                 // 无难句自动完成的补练步骤：点击只显示提示
                 final bookmarkCount =
-                    ref
-                        .watch(_bookmarkCountProvider(audioItemId))
-                        .value ??
-                    0;
+                    ref.watch(_bookmarkCountProvider(audioItemId)).value ?? 0;
                 if (subStage == SubStageType.reviewDifficultPractice &&
                     bookmarkCount == 0) {
                   onTap = () {
@@ -4261,7 +4169,10 @@ class _NoTranscriptBanner extends StatelessWidget {
               step: addSubtitleStep,
               child: FilledButton.icon(
                 onPressed: () => _showManageSubtitlesSheet(context),
-                icon: const Icon(Icons.add, size: 18),
+                icon: const SvgActionIcon(
+                  assetName: 'assets/icon/plus.svg',
+                  size: 18,
+                ),
                 label: Text(l10n.addSubtitle),
                 style: FilledButton.styleFrom(
                   backgroundColor: theme.colorScheme.onErrorContainer,
@@ -4463,9 +4374,9 @@ class _BottomButton extends ConsumerWidget {
       final pauseButton = FilledButton.tonal(
         onPressed: () => _confirmAndPause(context, ref),
         style: FilledButton.styleFrom(
-          backgroundColor: Theme.of(
-            context,
-          ).colorScheme.surfaceContainerHighest,
+          backgroundColor: Theme.of(context)
+              .colorScheme
+              .surfaceContainerHighest,
           foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
         child: Text(

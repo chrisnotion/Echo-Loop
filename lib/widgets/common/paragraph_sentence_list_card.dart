@@ -47,6 +47,10 @@ class ParagraphSentenceListCard extends StatefulWidget {
   final Map<int, Set<int>> keywordMap;
   final int playingSentenceIndex;
   final bool autoFocusEnabled;
+
+  /// 播放状态。自动跟随只在播放中生效：暂停时用户滚动结束不会把列表拉回当前句，
+  /// 恢复播放后再重新跟随。默认 true，保持未传入该参数的复用场景原有行为。
+  final bool isPlaying;
   final bool focusActive;
   final int? focusRequestRevision;
   final SentenceFocusReason? focusReason;
@@ -83,6 +87,14 @@ class ParagraphSentenceListCard extends StatefulWidget {
   /// 新手引导：句子主体播放 step
   final GuideStep? bodyAreaGuideStep;
 
+  /// 替换句子原文正文的构建器（如译文）；为空时按 [displayMode] 渲染原文。
+  final Widget Function(Sentence sentence, TextStyle textStyle)?
+  sentenceReplacementTextBuilder;
+
+  /// 句子正文下方附加文本的构建器（如原文下的弱化译文）；为空或返回 null 时不显示。
+  final Widget? Function(Sentence sentence, TextStyle textStyle)?
+  sentenceSecondaryTextBuilder;
+
   const ParagraphSentenceListCard({
     super.key,
     required this.sentences,
@@ -90,6 +102,7 @@ class ParagraphSentenceListCard extends StatefulWidget {
     required this.keywordMap,
     required this.playingSentenceIndex,
     this.autoFocusEnabled = false,
+    this.isPlaying = true,
     this.focusActive = true,
     this.focusRequestRevision,
     this.focusReason,
@@ -105,6 +118,8 @@ class ParagraphSentenceListCard extends StatefulWidget {
     this.guideTargetLocalIdx,
     this.explanationAreaGuideStep,
     this.bodyAreaGuideStep,
+    this.sentenceReplacementTextBuilder,
+    this.sentenceSecondaryTextBuilder,
   });
 
   @override
@@ -339,6 +354,7 @@ class _ParagraphSentenceListCardState extends State<ParagraphSentenceListCard>
         !oldWidget.autoFocusEnabled && widget.autoFocusEnabled;
     final becameFocusActive = !oldWidget.focusActive && widget.focusActive;
     final becameFocusInactive = oldWidget.focusActive && !widget.focusActive;
+    final playbackStarted = !oldWidget.isPlaying && widget.isPlaying;
     final focusRestoreRequested =
         widget.focusRestoreRevision != oldWidget.focusRestoreRevision;
     final focusRequestChanged =
@@ -452,6 +468,10 @@ class _ParagraphSentenceListCardState extends State<ParagraphSentenceListCard>
       } else if (!_userSuspendedFocus) {
         _focusPlayingSentence();
       }
+    } else if (playbackStarted && !_userSuspendedFocus) {
+      // 暂停期间列表可能已被用户滚走，开始播放时立即回到当前句；手动滚动中则不抢位置，
+      // 由松手后的计时器恢复。
+      _focusImmediately(hideWhilePositioning: false);
     }
   }
 
@@ -610,6 +630,8 @@ class _ParagraphSentenceListCardState extends State<ParagraphSentenceListCard>
     _resumeFocusTimer = Timer(widget.autoFocusResumeDelay, () {
       if (!mounted || !widget.autoFocusEnabled || !widget.focusActive) return;
       _userSuspendedFocus = false;
+      // 暂停时只解除手动滚动挂起，不把列表拉回当前句；播放开始时再统一跟随。
+      if (!widget.isPlaying) return;
       if (widget.focusRequestRevision != null &&
           widget.focusReason == SentenceFocusReason.immediate) {
         _focusImmediately(hideWhilePositioning: false);
@@ -689,6 +711,10 @@ class _ParagraphSentenceListCardState extends State<ParagraphSentenceListCard>
               final onSentencePlayFrom = widget.onSentencePlayFrom;
               final onSentenceBookmarkToggle = widget.onSentenceBookmarkToggle;
               final wordHighlightSource = widget.wordHighlightSource;
+              final sentenceReplacementTextBuilder =
+                  widget.sentenceReplacementTextBuilder;
+              final sentenceSecondaryTextBuilder =
+                  widget.sentenceSecondaryTextBuilder;
               return Builder(
                 builder: (itemContext) {
                   _scrollPosition = Scrollable.of(itemContext).position;
@@ -733,6 +759,17 @@ class _ParagraphSentenceListCardState extends State<ParagraphSentenceListCard>
                     bodyAreaGuideStep: isGuideTarget
                         ? widget.bodyAreaGuideStep
                         : null,
+                    replacementTextBuilder:
+                        sentenceReplacementTextBuilder == null
+                        ? null
+                        : (textStyle) => sentenceReplacementTextBuilder(
+                            sentence,
+                            textStyle,
+                          ),
+                    secondaryTextBuilder: sentenceSecondaryTextBuilder == null
+                        ? null
+                        : (textStyle) =>
+                              sentenceSecondaryTextBuilder(sentence, textStyle),
                   );
                 },
               );

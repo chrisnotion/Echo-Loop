@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:echo_loop/widgets/common/svg_action_icon.dart';
 
 import '../features/audio_import/audio_import_models.dart';
 import '../features/audio_import/audio_import_provider.dart';
@@ -562,15 +563,17 @@ class _BaiduAvatar extends StatelessWidget {
         child: avatarUrl == null
             ? const ColoredBox(
                 color: Colors.transparent,
-                child: Icon(Icons.account_circle_outlined),
+                child: SvgActionIcon(assetName: 'assets/icon/account-1.svg'),
               )
             : Image.network(
                 avatarUrl,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) =>
-                    const Icon(Icons.account_circle_outlined),
+                    const SvgActionIcon(assetName: 'assets/icon/account-1.svg'),
                 loadingBuilder: loading
-                    ? (_, _, _) => const Icon(Icons.account_circle_outlined)
+                    ? (_, _, _) => const SvgActionIcon(
+                        assetName: 'assets/icon/account-1.svg',
+                      )
                     : null,
               ),
       ),
@@ -697,7 +700,7 @@ class _ChooseSourcePanel extends StatelessWidget {
       children: [
         _ImportOptionTile(
           key: const ValueKey('import-option-local-file'),
-          icon: Icons.audio_file_outlined,
+          leading: _importOptionSvgIcon(context, 'assets/icon/file-input.svg'),
           title: l10n.importAudioFromFile,
           onTap: onLocalFile,
         ),
@@ -705,7 +708,10 @@ class _ChooseSourcePanel extends StatelessWidget {
           const SizedBox(height: 8),
           _ImportOptionTile(
             key: const ValueKey('import-option-cloud-drive'),
-            icon: Icons.cloud_outlined,
+            leading: _importOptionSvgIcon(
+              context,
+              'assets/icon/cloud-download.svg',
+            ),
             title: l10n.importAudioFromCloudDrive,
             onTap: onCloudDrive,
           ),
@@ -713,7 +719,7 @@ class _ChooseSourcePanel extends StatelessWidget {
         const SizedBox(height: 8),
         _ImportOptionTile(
           key: const ValueKey('import-option-direct-url'),
-          icon: Icons.link,
+          leading: _importOptionSvgIcon(context, 'assets/icon/link.svg'),
           title: l10n.importAudioFromUrl,
           description: l10n.importAudioFromUrlDescription,
           onTap: onDirectUrl,
@@ -1263,7 +1269,11 @@ class _BaiduFileTile extends StatelessWidget {
         width: 48,
         height: 48,
         child: Center(
-          child: Icon(Icons.check_circle, size: 18, color: colorScheme.primary),
+          child: SvgActionIcon(
+            assetName: 'assets/icon/check-circle-3.svg',
+            size: 18,
+            color: colorScheme.primary,
+          ),
         ),
       ),
       _BaiduRowStatus.queued => Row(
@@ -1281,7 +1291,7 @@ class _BaiduFileTile extends StatelessWidget {
         ),
       ),
       _BaiduRowStatus.failed => IconButton(
-        icon: const Icon(Icons.refresh),
+        icon: const SvgActionIcon(assetName: 'assets/icon/refresh.svg'),
         tooltip: l10n.retry,
         onPressed: onRetry,
       ),
@@ -1337,6 +1347,22 @@ class _BaiduFileTile extends StatelessWidget {
       child: Text(l10n.cancel),
     );
   }
+}
+
+/// 导入入口的单色 SVG 图标：线条图标使用 currentColor，统一按主题主色着色，
+/// 居中于 _ImportOptionTile 的 34pt 图标位，尺寸与 Material Icon 一致。
+Widget _importOptionSvgIcon(BuildContext context, String assetPath) {
+  return Center(
+    child: SvgPicture.asset(
+      assetPath,
+      width: 24,
+      height: 24,
+      colorFilter: ColorFilter.mode(
+        Theme.of(context).colorScheme.primary,
+        BlendMode.srcIn,
+      ),
+    ),
+  );
 }
 
 class _ImportOptionTile extends StatelessWidget {
@@ -1645,7 +1671,11 @@ class _CompletedPanel extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.check_circle, color: colorScheme.primary, size: 24),
+            SvgActionIcon(
+              assetName: 'assets/icon/check-circle-3.svg',
+              color: colorScheme.primary,
+              size: 24,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(

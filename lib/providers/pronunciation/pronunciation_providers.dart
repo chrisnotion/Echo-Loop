@@ -77,14 +77,18 @@ class TextPlaybackController extends Notifier<TextPlaybackState> {
   /// 后台预热单词发音：CDN 有音频则落入本地缓存；没有则交给 TTS 预热。
   ///
   /// 已在 CDN 的单词不再消耗 TTS 合成额度。预热仍不播放、不抢占当前播放。
-  Future<void> prewarmWord(String word) async {
+  /// CDN 查询期间若所有者已取消预热（批次失效），不再提交 TTS 合成。
+  /// [owner] 标识发起预热的页面，取消只影响该页面自己的预热。
+  Future<void> prewarmWord(String word, {required Object owner}) async {
+    final tts = ref.read(ttsControllerProvider.notifier);
+    final batch = tts.beginTextPrewarmBatch(owner);
     final cachedPath = await ref
         .read(wordAudioRepositoryProvider)
         .resolve(word);
-    if (cachedPath != null) return;
-    await ref.read(ttsControllerProvider.notifier).prewarmTextsIncremental([
-      word,
-    ]);
+    if (cachedPath != null || !tts.isTextPrewarmBatchCurrent(owner, batch)) {
+      return;
+    }
+    await tts.prewarmTextsIncremental([word], owner: owner);
   }
 
   Future<AudioPlaybackResult> _speak(
@@ -142,18 +146,21 @@ class TextPlaybackController extends Notifier<TextPlaybackState> {
 
   Future<void> stop() async {
     _sessionId++;
-    await _player?.stop();
-    if (_disposed) return;
-    try {
-      await ref.read(ttsControllerProvider.notifier).stop();
-    } catch (error, stackTrace) {
-      // 页面销毁后的迟到清理可能先于 ProviderContainer 释放完成；此时媒体已经
-      // 被当前播放器会话作废，不能让二次清理异常反向污染页面收尾。
-      AppLogger.log(
-        'TextPlayback',
-        'TTS stop skipped during provider cleanup error=$error\n$stackTrace',
-      );
+    // 必须先作废 TTS 发音的代际再停止播放器：否则播放器停止会让在途的 TTS 发音
+    // 以仍然有效的代际返回 failed，被误记为「发音失败」。
+    if (!_disposed) {
+      try {
+        await ref.read(ttsControllerProvider.notifier).stop();
+      } catch (error, stackTrace) {
+        // 页面销毁后的迟到清理可能先于 ProviderContainer 释放完成；此时媒体已经
+        // 被当前播放器会话作废，不能让二次清理异常反向污染页面收尾。
+        AppLogger.log(
+          'TextPlayback',
+          'TTS stop skipped during provider cleanup error=$error\n$stackTrace',
+        );
+      }
     }
+    await _player?.stop();
     if (_disposed) return;
     state = const TextPlaybackState();
   }

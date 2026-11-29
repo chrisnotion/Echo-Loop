@@ -29,6 +29,7 @@ class _CustomAiSettingsScreenState
 
   bool _isTestingOpenAi = false;
   bool _isTestingDeepgram = false;
+  bool _hasEdited = false;
 
   @override
   void initState() {
@@ -48,6 +49,29 @@ class _CustomAiSettingsScreenState
         TextEditingController(text: settings.deepgramModel);
   }
 
+  void _syncControllersFromProvider(CustomAiSettings settings) {
+    if (_hasEdited) return;
+    setState(() {
+      _openAiEnabled = settings.openAiEnabled;
+      _deepgramEnabled = settings.deepgramEnabled;
+    });
+    if (_openAiBaseUrlController.text != settings.openAiBaseUrl) {
+      _openAiBaseUrlController.text = settings.openAiBaseUrl;
+    }
+    if (_openAiApiKeyController.text != settings.openAiApiKey) {
+      _openAiApiKeyController.text = settings.openAiApiKey;
+    }
+    if (_openAiModelController.text != settings.openAiModel) {
+      _openAiModelController.text = settings.openAiModel;
+    }
+    if (_deepgramApiKeyController.text != settings.deepgramApiKey) {
+      _deepgramApiKeyController.text = settings.deepgramApiKey;
+    }
+    if (_deepgramModelController.text != settings.deepgramModel) {
+      _deepgramModelController.text = settings.deepgramModel;
+    }
+  }
+
   @override
   void dispose() {
     _openAiBaseUrlController.dispose();
@@ -58,8 +82,9 @@ class _CustomAiSettingsScreenState
     super.dispose();
   }
 
-  void _saveCurrentSettings() {
-    ref.read(customAiSettingsProvider.notifier).updateSettings(
+  Future<void> _saveCurrentSettings({bool markEdited = true}) {
+    if (markEdited) _hasEdited = true;
+    return ref.read(customAiSettingsProvider.notifier).updateSettings(
           CustomAiSettings(
             openAiEnabled: _openAiEnabled,
             openAiBaseUrl: _openAiBaseUrlController.text.trim(),
@@ -73,7 +98,7 @@ class _CustomAiSettingsScreenState
   }
 
   Future<void> _testOpenAi() async {
-    _saveCurrentSettings();
+    await _saveCurrentSettings(markEdited: false);
     setState(() => _isTestingOpenAi = true);
     try {
       final result =
@@ -109,7 +134,7 @@ class _CustomAiSettingsScreenState
   }
 
   Future<void> _testDeepgram() async {
-    _saveCurrentSettings();
+    await _saveCurrentSettings(markEdited: false);
     setState(() => _isTestingDeepgram = true);
     try {
       final result =
@@ -149,8 +174,16 @@ class _CustomAiSettingsScreenState
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
+    ref.listen<CustomAiSettings>(customAiSettingsProvider, (_, next) {
+      _syncControllersFromProvider(next);
+    });
+
     return PopScope(
-      onPopInvokedWithResult: (_, __) => _saveCurrentSettings(),
+      onPopInvokedWithResult: (_, _) {
+        if (_hasEdited) {
+          _saveCurrentSettings(markEdited: false);
+        }
+      },
       child: Scaffold(
         appBar: AppBar(
           title: const Text('自定义 AI 与转录'),
@@ -158,8 +191,9 @@ class _CustomAiSettingsScreenState
             IconButton(
               icon: const Icon(Icons.check),
               tooltip: '保存',
-              onPressed: () {
-                _saveCurrentSettings();
+              onPressed: () async {
+                await _saveCurrentSettings();
+                if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('配置已保存'),

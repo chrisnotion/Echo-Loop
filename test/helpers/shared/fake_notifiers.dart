@@ -10,6 +10,7 @@
 library;
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart' as ja;
@@ -43,7 +44,6 @@ export 'package:echo_loop/services/asr/offline_asr_engine.dart'
 export 'package:echo_loop/database/app_database.dart' show SavedWord;
 import 'package:echo_loop/database/enums.dart';
 import 'package:echo_loop/models/audio_engine_state.dart';
-import 'package:echo_loop/providers/intensive_annotation/intensive_annotation_phase.dart';
 import 'package:echo_loop/models/audio_item.dart';
 import 'package:echo_loop/models/blind_listen_settings.dart';
 import 'package:echo_loop/models/collection.dart';
@@ -241,7 +241,7 @@ class FakeCollectionList extends CollectionList {
   Future<void> loadCollections() async {}
 
   @override
-  Future<void> createCollection(String name) async {
+  Future<void> createCollection(String name, {Uint8List? coverJpeg}) async {
     final collection = Collection(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       name: name,
@@ -1292,36 +1292,6 @@ class FakeIntensiveListenPlayer extends IntensiveListenPlayer {
       pauseDuration: Duration.zero,
       pauseRemaining: Duration.zero,
       isAnnotationMode: false,
-      isAnnotationReplay: false,
-      annotationReplayRemaining: Duration.zero,
-      annotationReplayDuration: Duration.zero,
-      annotationState: null,
-      isTextRevealed: false,
-      isCurrentSentenceAutoMarked: false,
-    );
-  }
-
-  @override
-  Future<void> commitPendingAnnotationAdvance(int targetSentenceIndex) async {
-    final phase = state.annotationState?.phase;
-    if (phase is! WaitingAnnotationPageTransition ||
-        phase.targetSentenceIndex != targetSentenceIndex ||
-        targetSentenceIndex < 0 ||
-        targetSentenceIndex >= state.totalSentences) {
-      return;
-    }
-    state = state.copyWith(
-      currentSentenceIndex: targetSentenceIndex,
-      currentPlayCount: 1,
-      isPlaying: true,
-      isPauseBetweenPlays: false,
-      isPauseBetweenSentences: false,
-      pauseRemaining: Duration.zero,
-      pauseDuration: Duration.zero,
-      isAnnotationMode: false,
-      isAnnotationReplay: false,
-      annotationReplayRemaining: Duration.zero,
-      annotationReplayDuration: Duration.zero,
       annotationState: null,
       isTextRevealed: false,
       isCurrentSentenceAutoMarked: false,
@@ -1349,18 +1319,6 @@ class FakeIntensiveListenPlayer extends IntensiveListenPlayer {
   }
 
   @override
-  Future<void> exitAnnotationMode() async {
-    state = state.copyWith(
-      isAnnotationMode: true,
-      isAnnotationReplay: true,
-      isPlaying: true,
-      annotationReplayRemaining: const Duration(seconds: 3),
-      annotationReplayDuration: const Duration(seconds: 3),
-      isCurrentSentenceAutoMarked: false,
-    );
-  }
-
-  @override
   Future<void> replayInAnnotationMode() async {
     if (!state.isAnnotationMode) return;
     state = state.copyWith(isPlaying: true);
@@ -1373,9 +1331,6 @@ class FakeIntensiveListenPlayer extends IntensiveListenPlayer {
         isPlaying: true,
         isPauseBetweenPlays: false,
         isPauseBetweenSentences: false,
-        isAnnotationReplay: true,
-        annotationReplayRemaining: const Duration(seconds: 3),
-        annotationReplayDuration: const Duration(seconds: 3),
       );
       return;
     }
@@ -1383,8 +1338,6 @@ class FakeIntensiveListenPlayer extends IntensiveListenPlayer {
       isPlaying: true,
       isPauseBetweenPlays: false,
       isPauseBetweenSentences: false,
-      annotationReplayRemaining: Duration.zero,
-      annotationReplayDuration: Duration.zero,
     );
   }
 
@@ -1414,9 +1367,6 @@ class FakeIntensiveListenPlayer extends IntensiveListenPlayer {
       isPlaying: false,
       isPauseBetweenPlays: false,
       isPauseBetweenSentences: false,
-      isAnnotationReplay: false,
-      annotationReplayRemaining: Duration.zero,
-      annotationReplayDuration: Duration.zero,
     );
   }
 
@@ -1426,7 +1376,6 @@ class FakeIntensiveListenPlayer extends IntensiveListenPlayer {
       currentSentenceIndex: 0,
       currentPlayCount: 1,
       isAnnotationMode: false,
-      isAnnotationReplay: false,
       isTextRevealed: false,
       difficultSentences: {},
       isPlaying: true,
@@ -1756,13 +1705,12 @@ class FakeReviewDifficultPractice extends ReviewDifficultPractice {
       callbacks: RepeatFlowCallbacks(
         pauseAudio: () {},
         playSentence: (_, _) async => SentencePlaybackResult.completed,
-        startRecording:
-            ({
-              required String promptId,
-              required String referenceText,
-              required Duration maxDuration,
-              Duration? referenceDuration,
-            }) {},
+        startRecording: ({
+          required String promptId,
+          required String referenceText,
+          required Duration maxDuration,
+          Duration? referenceDuration,
+        }) {},
         cancelRecording: () async {},
         stopAndEvaluate: ({required String referenceText}) async {},
         clearRecording: () {},

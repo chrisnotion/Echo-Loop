@@ -21,7 +21,7 @@ import '../../models/dictionary/dict_speakable_texts.dart';
 import '../../providers/dictionary/dictionary_registry.dart';
 import '../../providers/dictionary/dictionary_settings_provider.dart';
 import '../../providers/dictionary/lookup_controller.dart';
-import '../../providers/reading_text_prefs_provider.dart';
+import '../../providers/subtitle_text_prefs_provider.dart';
 import '../../providers/pronunciation/pronunciation_providers.dart';
 import '../../providers/saved_word_provider.dart';
 import '../../providers/saved_sense_group_provider.dart';
@@ -35,7 +35,7 @@ import '../animated_bookmark_icon.dart';
 import '../common/text_context_menu.dart';
 import 'dictionary_panel_host.dart';
 import 'dictionary_result_view.dart';
-import 'reading_text_scale.dart';
+import 'subtitle_text_scale.dart';
 import 'source_switcher.dart';
 import '../common/prewarm_visibility.dart';
 
@@ -142,7 +142,7 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
     final host = _panelHost;
     if (host == null || host.isOpen) return;
     _autoSpeakEpoch++;
-    _ttsController?.cancelTextsPrewarm();
+    _ttsController?.cancelTextsPrewarm(owner: this);
     _stopDictionaryPlayback();
     if (_autoSpeakInFlight) {
       // 自动发音可能尚未把 speakingKey 同步回面板，不能只依赖播放状态判断。
@@ -159,7 +159,7 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
     }
     if (oldWord != _normalizedWord) {
       // 切词：停掉旧词的在途预热/朗读，立即预热新词。
-      _ttsController?.cancelTextsPrewarm();
+      _ttsController?.cancelTextsPrewarm(owner: this);
       _stopDictionaryPlayback();
       _dictionaryPlaybackKeys.clear();
       _headwordPrewarmSignature = null;
@@ -204,7 +204,7 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
     _isPrewarmVisible = visible;
     final epoch = ++_prewarmVisibilityEpoch;
     if (!visible) {
-      _ttsController?.cancelTextsPrewarm();
+      _ttsController?.cancelTextsPrewarm(owner: this);
       _headwordPrewarmSignature = null;
       _stopDictionaryPlayback();
       return;
@@ -246,7 +246,7 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
     widget.entryAnimation?.removeStatusListener(_onEntryAnimationStatus);
     _panelHost?.removeOpenStateListener(_handlePanelOpenStateChanged);
     // 面板关闭即停在途预热，避免离开后继续占用 CPU 合成用不到的例句。
-    _ttsController?.cancelTextsPrewarm();
+    _ttsController?.cancelTextsPrewarm(owner: this);
     // 共享播放器也承载复习页来源句，只停止由本面板发起的朗读。
     _stopDictionaryPlayback();
     // 会话结束：清除粘滞源，下次打开面板恢复默认词典。
@@ -333,7 +333,6 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
         phraseText: surfaceWord,
         displayText: _lookupQuery,
         audioItemId: audioItemId,
-        sentenceIndex: widget.query.sentenceIndex,
         sentenceText: widget.query.sentenceText,
         sentenceStartMs: widget.query.sentenceStartMs,
         sentenceEndMs: widget.query.sentenceEndMs,
@@ -344,7 +343,6 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
     await notifier.saveWord(
       word: surfaceWord,
       audioItemId: widget.query.audioItemId,
-      sentenceIndex: widget.query.sentenceIndex,
       sentenceText: widget.query.sentenceText,
       sentenceStartMs: widget.query.sentenceStartMs,
       sentenceEndMs: widget.query.sentenceEndMs,
@@ -374,7 +372,7 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
     _lastDictionaryPrewarmTexts = List.unmodifiable(texts);
     _dictionaryPlaybackKeys.addAll(texts);
     if (texts.isEmpty || !_isPrewarmVisible) return;
-    _ttsController?.prewarmTextsIncremental(texts);
+    _ttsController?.prewarmTextsIncremental(texts, owner: this);
   }
 
   /// 调度标题发音预热：CDN 已有音频则只落本地缓存，缺失时才进入 TTS 预热。
@@ -386,7 +384,9 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_isPrewarmVisible) return;
       // 与标题点击使用同一文本（保留大小写），CDN 文件名才能命中。
-      ref.read(textPlaybackProvider.notifier).prewarmWord(_lookupQuery);
+      ref
+          .read(textPlaybackProvider.notifier)
+          .prewarmWord(_lookupQuery, owner: this);
     });
   }
 
@@ -426,9 +426,7 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
         _ => null,
       };
       if (result == null) return;
-      _prewarmDictionaryTexts(
-        dictionaryPrewarmTexts(result),
-      );
+      _prewarmDictionaryTexts(dictionaryPrewarmTexts(result));
     });
 
     final isWeb = _isWebSource(state.selectedSourceId);
@@ -507,7 +505,7 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
     bool isResizable,
   ) {
     // 学习内容字号偏好：整块结果区统一缩放主题文字（释义、例句、AI 解析等）
-    final resultView = ReadingTextScale(
+    final resultView = SubtitleTextScale(
       child: DictionaryResultView(
         sourceId: state.selectedSourceId,
         state: state.current,
@@ -645,7 +643,7 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
   Widget _buildTitleRow(ThemeData theme, String displayWord, String savedWord) {
     // 收藏态统一读取两类底层收藏：对用户而言单词与意群没有状态差异，
     // 任一表命中即显示已收藏，避免多词在来源句查词时漏显收藏状态。
-    final textPrefs = ref.watch(readingTextPrefsProvider);
+    final textPrefs = ref.watch(subtitleTextPrefsProvider);
     final savedWords = ref.watch(savedWordTextsProvider).value;
     final savedSenseGroups = ref.watch(savedSenseGroupTextsProvider).value;
     final isSaved =
@@ -665,7 +663,7 @@ class _DictionaryPanelState extends ConsumerState<DictionaryPanel> {
               overflow: TextOverflow.visible,
               style: theme.textTheme.titleLarge?.copyWith(
                 // 词头基准 17，随学习内容字号同比缩放
-                fontSize: 17 * textPrefs.fontScale,
+                fontSize: 17 * textPrefs.fontSizePercent / 100,
                 height: 1.25,
                 fontWeight: FontWeight.w700,
                 color: theme.colorScheme.onSurface,

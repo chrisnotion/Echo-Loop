@@ -34,7 +34,6 @@ import 'package:echo_loop/providers/intensive_listen_prefs_provider.dart';
 import 'package:echo_loop/models/sentence.dart';
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
 import 'package:echo_loop/database/daos/bookmark_dao.dart';
-import 'package:echo_loop/database/app_database.dart' show Bookmark;
 import 'package:echo_loop/database/providers.dart';
 import 'package:echo_loop/providers/time_provider.dart';
 import 'package:echo_loop/services/speech_permission_service.dart';
@@ -58,8 +57,8 @@ class _EmptyBookmarkDao implements BookmarkDao {
   Future<Set<int>> getBookmarkedIndices(String audioItemId) async => <int>{};
 
   @override
-  Stream<List<Bookmark>> watchByAudioId(String audioItemId) =>
-      Stream.value(const <Bookmark>[]);
+  Stream<Set<int>> watchBookmarkedIndices(String audioItemId) =>
+      Stream.value(const <int>{});
 
   @override
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
@@ -356,9 +355,8 @@ void main() {
         ),
         audioEngineProvider.overrideWith(() => TestAudioEngine()),
         // 媒体就绪以本地文件存在为前提；测试中直接视为存在，避免真实 IO 挂起 FakeAsync。
-        localMediaFileExistsProvider(
-          item.id,
-        ).overrideWith((ref) => Future.value(true)),
+        localMediaFileExistsProvider(item.id)
+            .overrideWith((ref) => Future.value(true)),
         learningProgressProvider.overrideWith(
           () =>
               TestLearningProgressNotifier(withAutoCompletions(progressState)),
@@ -671,7 +669,7 @@ void main() {
       expect(find.text('Missing AudioItem'), findsNothing);
     });
 
-    testWidgets('AppBar「更多」菜单：有字幕音频显示 4 项操作', (tester) async {
+    testWidgets('AppBar「更多」菜单：导出子菜单按字幕状态显示导出项', (tester) async {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
@@ -680,8 +678,11 @@ void main() {
       await tester.tap(find.byKey(const Key('learning_plan_more_menu')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Manage Subtitles'), findsOneWidget);
-      expect(find.text('Edit subtitles'), findsOneWidget);
+      expect(find.text('Subtitles'), findsOneWidget);
+      expect(find.text('Edit subtitles'), findsNothing);
+      expect(find.text('Export Audio'), findsNothing);
+      await tester.tap(find.text('Export'));
+      await tester.pumpAndSettle();
       expect(find.text('Export Audio'), findsOneWidget);
       expect(find.text('Export PDF'), findsOneWidget);
     });
@@ -695,7 +696,10 @@ void main() {
       await tester.tap(find.byKey(const Key('learning_plan_more_menu')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Manage Subtitles'), findsOneWidget);
+      expect(find.text('Subtitles'), findsOneWidget);
+      expect(find.text('Export Audio'), findsNothing);
+      await tester.tap(find.text('Export'));
+      await tester.pumpAndSettle();
       expect(find.text('Export Audio'), findsOneWidget);
       expect(find.text('Edit subtitles'), findsNothing);
       expect(find.text('Export PDF'), findsNothing);
@@ -722,7 +726,13 @@ void main() {
       final resetLabel = find.text('Reset Progress');
       expect(resetLabel, findsOneWidget);
       expect(
-        tester.widget<Text>(resetLabel).style?.color,
+        tester
+            .widget<MenuItemButton>(
+              find.widgetWithText(MenuItemButton, 'Reset Progress'),
+            )
+            .style
+            ?.foregroundColor
+            ?.resolve({}),
         AppTheme.light().colorScheme.error,
       );
 
@@ -791,7 +801,7 @@ void main() {
       );
     });
 
-    testWidgets('进度卡片副标题显示文件描述，最多两行并省略', (tester) async {
+    testWidgets('进度卡片副标题显示文件描述，单行并省略', (tester) async {
       const description = 'A puma was spotted south of London.';
       await tester.pumpWidget(
         createTestWidget(
@@ -801,25 +811,27 @@ void main() {
       await tester.pumpAndSettle();
 
       final text = tester.widget<Text>(find.text(description));
-      expect(text.maxLines, 2);
+      expect(text.maxLines, 1);
       expect(text.overflow, TextOverflow.ellipsis);
     });
 
     testWidgets('文件描述为空白时不显示副标题行', (tester) async {
-      Finder subtitleTexts() =>
-          find.byWidgetPredicate((w) => w is Text && w.maxLines == 2);
+      Finder singleLineTexts() =>
+          find.byWidgetPredicate((w) => w is Text && w.maxLines == 1);
 
-      // 基线：无描述时卡片上没有任何两行文本
-      await tester.pumpWidget(createTestWidget());
+      // 基线：有标题但无描述时的单行文本数量
+      await tester.pumpWidget(
+        createTestWidget(audioItem: testAudioItem.copyWith(description: null)),
+      );
       await tester.pumpAndSettle();
-      final baselineCount = subtitleTexts().evaluate().length;
+      final baselineCount = singleLineTexts().evaluate().length;
 
       await tester.pumpWidget(
         createTestWidget(audioItem: testAudioItem.copyWith(description: '  ')),
       );
       await tester.pumpAndSettle();
 
-      expect(subtitleTexts().evaluate().length, baselineCount);
+      expect(singleLineTexts().evaluate().length, baselineCount);
     });
 
     testWidgets('有难度的音频在进度卡片元信息行显示难度徽章', (tester) async {
@@ -991,9 +1003,8 @@ void main() {
         findsOneWidget,
       );
 
-      ScaffoldMessenger.of(
-        tester.element(find.byType(LearningPlanScreen)),
-      ).hideCurrentSnackBar();
+      ScaffoldMessenger.of(tester.element(find.byType(LearningPlanScreen)))
+          .hideCurrentSnackBar();
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Start practicing'));
@@ -1170,9 +1181,7 @@ void main() {
       // 验证 Provider 状态 isPaused=true
       final appContext = tester.element(find.byType(LearningPlanScreen));
       final container = ProviderScope.containerOf(appContext);
-      final p = container
-          .read(learningProgressProvider)
-          .progressMap['test-1'];
+      final p = container.read(learningProgressProvider).progressMap['test-1'];
       expect(p!.isPaused, isTrue);
     });
 
@@ -1550,14 +1559,15 @@ void main() {
               ),
             ),
             audioEngineProvider.overrideWith(() => TestAudioEngine()),
-            localMediaFileExistsProvider(
-              longAudio.id,
-            ).overrideWith((ref) => Future.value(true)),
+            localMediaFileExistsProvider(longAudio.id)
+                .overrideWith((ref) => Future.value(true)),
             learningProgressProvider.overrideWith(
               () => TestLearningProgressNotifier(),
             ),
             learningSessionProvider.overrideWith(() => TestLearningSession()),
-            supabaseSessionProvider.overrideWithValue(AsyncData<Session?>(signedInSession())),
+            supabaseSessionProvider.overrideWithValue(
+              AsyncData<Session?>(signedInSession()),
+            ),
             // 已登录用户视为已解锁（Pro），转录机制测试不被额度闸拦截。
             subscriptionEntitlementOverride(),
           ]),
@@ -2116,7 +2126,8 @@ void main() {
       expect(find.text('100%'), findsOneWidget);
       // 卡片不再显示状态文案
       expect(find.text('Completed'), findsNothing);
-      expect(find.text('4/4'), findsOneWidget);
+      // 首次学习卡片与已完成的复习轮次各显示一次 4/4
+      expect(find.text('4/4'), findsNWidgets(2));
       expect(find.text('4/4 completed'), findsNothing);
       expect(find.text('✅'), findsNothing);
       expect(
@@ -2335,9 +2346,8 @@ void main() {
           );
           expect(
             find.text(
-              AppLocalizations.of(
-                sheetContext,
-              )!.estimatedMinutes(effectiveRepeatCount),
+              AppLocalizations.of(sheetContext)!
+                  .estimatedMinutes(effectiveRepeatCount),
             ),
             findsOneWidget,
           );
@@ -2486,9 +2496,8 @@ void main() {
           audioItem: notDownloaded,
           listeningPracticeOverride: () => listening,
           extraOverrides: [
-            mediaReadinessProvider(
-              notDownloaded.id,
-            ).overrideWith((ref) => ref.watch(readiness)),
+            mediaReadinessProvider(notDownloaded.id)
+                .overrideWith((ref) => ref.watch(readiness)),
             communityDownloadProvider.overrideWith(() => community),
           ],
         ),
@@ -2513,9 +2522,8 @@ void main() {
           audioItem: notDownloaded,
           listeningPracticeOverride: () => listening,
           extraOverrides: [
-            mediaReadinessProvider(
-              notDownloaded.id,
-            ).overrideWith((ref) => ref.watch(readiness)),
+            mediaReadinessProvider(notDownloaded.id)
+                .overrideWith((ref) => ref.watch(readiness)),
             communityDownloadProvider.overrideWith(
               () => _RecordingCommunityDownload(),
             ),
@@ -2553,9 +2561,8 @@ void main() {
         createTestWidget(
           audioItem: notDownloaded,
           extraOverrides: [
-            mediaReadinessProvider(
-              notDownloaded.id,
-            ).overrideWith((ref) => const MediaFailed('network')),
+            mediaReadinessProvider(notDownloaded.id)
+                .overrideWith((ref) => const MediaFailed('network')),
             communityDownloadProvider.overrideWith(() => community),
           ],
         ),

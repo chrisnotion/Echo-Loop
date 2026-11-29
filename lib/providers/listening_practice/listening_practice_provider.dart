@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../../analytics/analytics_providers.dart';
 import '../../analytics/models/event_names.dart';
 import '../../features/usage/usage_event.dart';
@@ -391,22 +393,6 @@ class ListeningPractice extends _$ListeningPractice {
   /// 恢复 stream 监听（退出学习模式时调用）
   void resumeListeners() {
     _setupListeners();
-  }
-
-  /// Free Player 重新认领锁屏控制（自愈）。
-  ///
-  /// 学习/复习任务（含 learning_session 之外的收藏句复习、闪卡）会接管全局回调槽并在
-  /// 离开时置 null。PlayerScreen 每次进入时调用此方法，使 Free Player 无条件夺回锁屏：
-  /// 已挂监听则只重注册回调，未挂则补挂监听并注册。同时清除任何任务残留的逻辑播放态
-  /// 覆盖与静音保活，保证 Free Player 回到「读裸 player.playing、不保活」的原始行为。
-  void reattachLockScreen() {
-    if (_listenersAttached) {
-      _applyLockScreenHandlers();
-    } else {
-      _setupListeners();
-    }
-    _engine.setLogicalPlaying(null);
-    unawaited(_engine.stopKeepAlive());
   }
 
   /// 外部标注后同步书签状态（精听退出时调用）
@@ -1601,11 +1587,7 @@ class ListeningPractice extends _$ListeningPractice {
   }
 
   Future<void> toggleBookmark(int index) async {
-    final (
-      isRemoving,
-      indicesToRemove,
-      replacementIndex,
-    ) = BookmarkManager.toggleBookmark(
+    final (isRemoving, replacementIndex) = BookmarkManager.toggleBookmark(
       index,
       state.sentences,
       state.bookmarkedIndices,
@@ -1653,14 +1635,11 @@ class ListeningPractice extends _$ListeningPractice {
     var newBookmarks = Set<int>.from(state.bookmarkedIndices);
     var newSentences = List<Sentence>.from(state.sentences);
 
+    // 取消前先取出这一句：取消后列表中的收藏态会被改写。
+    final sentence = state.sentences[index];
     if (isRemoving) {
-      final toRemove = indicesToRemove.isEmpty ? {index} : indicesToRemove;
-      for (final idx in toRemove) {
-        newBookmarks.remove(idx);
-        if (idx >= 0 && idx < newSentences.length) {
-          newSentences[idx] = newSentences[idx].copyWith(isBookmarked: false);
-        }
-      }
+      newBookmarks.remove(index);
+      newSentences[index] = newSentences[index].copyWith(isBookmarked: false);
 
       if (inBookmarksMode) {
         if (replacementIndex != null &&
@@ -1698,11 +1677,11 @@ class ListeningPractice extends _$ListeningPractice {
       if (isRemoving) {
         await ref
             .read(favoriteSentenceLifecycleProvider)
-            .remove(state.currentAudioItem!.id, indicesToRemove);
+            .remove(state.currentAudioItem!.id, sentence);
       } else {
         await ref
             .read(favoriteSentenceLifecycleProvider)
-            .save(state.currentAudioItem!.id, state.sentences[index]);
+            .save(state.currentAudioItem!.id, sentence);
       }
     }
 

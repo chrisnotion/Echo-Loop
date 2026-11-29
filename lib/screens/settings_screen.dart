@@ -43,6 +43,7 @@ import '../features/auth/providers/auth_providers.dart';
 import '../features/auth/screens/account_screen.dart';
 import '../features/profile/providers/user_profile_provider.dart';
 import '../features/profile/widgets/user_avatar.dart';
+import '../features/rating_prompt/presentation/rating_prompt_status_dialog.dart';
 import '../features/user_region/user_region_override.dart';
 import '../features/user_region/user_region_providers.dart';
 import '../features/user_region/widgets/user_region_override_tile.dart';
@@ -72,7 +73,7 @@ import 'tts_settings_screen.dart';
 import 'learning_settings_screen.dart';
 import 'log_viewer_screen.dart';
 import 'playback_settings_screen.dart';
-import 'reading_text_settings_screen.dart';
+import 'sound_settings_screen.dart';
 import 'preferences_viewer_screen.dart';
 import 'storage_browser_screen.dart';
 import 'download_tasks_screen.dart';
@@ -80,6 +81,7 @@ import 'reminder_settings_screen.dart';
 import '../services/runtime_endpoint_router.dart';
 import '../features/custom_ai/screens/custom_ai_settings_screen.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/common/svg_action_icon.dart';
 
 const double _settingsLeadingIconExtent = 32;
 const double _settingsSvgIconExtent = 26;
@@ -135,7 +137,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             children: [
               _buildThemeModeTile(context, l10n, settings, settingsController),
               _buildLanguageTile(context, l10n, settings, settingsController),
-              _buildReadingTextTile(context, l10n),
+              _buildDisplaySettingsTile(context, l10n),
+              _buildSoundSettingsTile(context, l10n),
             ],
           ),
           const SizedBox(height: AppSpacing.m),
@@ -403,16 +406,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => const LearningSettingsScreen(),
-            ),
-          ),
-        ),
-        ListTile(
-          leading: _settingsThemedSvgIcon(context, 'assets/icon/eye.svg'),
-          title: Text(l10n.displaySettings),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const DisplaySettingsScreen(),
             ),
           ),
         ),
@@ -937,6 +930,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           onTap: () => _showDictionaryLookupDialog(context),
         ),
         ListTile(
+          leading: _emojiIcon('⭐'),
+          title: const Text('评价提醒状态'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (_) => const RatingPromptStatusDialog(),
+          ),
+        ),
+        ListTile(
           leading: _emojiIcon('⚙️'),
           title: const Text('偏好设置'),
           trailing: const Icon(Icons.chevron_right),
@@ -1387,15 +1389,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  /// 学习内容「文字大小与字体」入口。
-  Widget _buildReadingTextTile(BuildContext context, AppLocalizations l10n) {
+  /// 「声效」入口：音效等声音类设置。
+  Widget _buildSoundSettingsTile(BuildContext context, AppLocalizations l10n) {
     return ListTile(
-      leading: _settingsThemedSvgIcon(context, 'assets/icon/text-size.svg'),
-      title: Text(l10n.readingTextSettings),
+      leading: _settingsThemedSvgIcon(context, 'assets/icon/waveform.svg'),
+      title: Text(l10n.soundSettings),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const SoundSettingsScreen()),
+      ),
+    );
+  }
+
+  Widget _buildDisplaySettingsTile(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
+    return ListTile(
+      leading: _settingsThemedSvgIcon(context, 'assets/icon/eye.svg'),
+      title: Text(l10n.displaySettings),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => const ReadingTextSettingsScreen(),
+          builder: (_) => const DisplaySettingsScreen(),
         ),
       ),
     );
@@ -1501,12 +1517,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) {
     final isSelected = settings.nativeLanguage == code;
     return ListTile(
-      leading: Icon(
-        isSelected ? Icons.check_circle : Icons.circle_outlined,
-        color: isSelected
-            ? Theme.of(context).colorScheme.primary
-            : Theme.of(context).colorScheme.outline,
-      ),
+      leading: isSelected
+          ? SvgActionIcon(
+              assetName: 'assets/icon/check-circle-3.svg',
+              color: Theme.of(context).colorScheme.primary,
+            )
+          : Icon(
+              Icons.circle_outlined,
+              color: Theme.of(context).colorScheme.outline,
+            ),
       title: Text(label),
       selected: isSelected,
       onTap: () {
@@ -1598,10 +1617,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final isSelected = settings.themeMode == mode;
     final colorScheme = Theme.of(context).colorScheme;
     return ListTile(
-      leading: Icon(
-        isSelected ? Icons.check_circle : Icons.circle_outlined,
-        color: isSelected ? colorScheme.primary : colorScheme.outline,
-      ),
+      leading: isSelected
+          ? SvgActionIcon(
+              assetName: 'assets/icon/check-circle-3.svg',
+              color: colorScheme.primary,
+            )
+          : Icon(Icons.circle_outlined, color: colorScheme.outline),
       title: Row(
         children: [
           Icon(
@@ -1694,12 +1715,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) {
     final isSelected = settings.locale == locale;
     return ListTile(
-      leading: Icon(
-        isSelected ? Icons.check_circle : Icons.circle_outlined,
-        color: isSelected
-            ? Theme.of(context).colorScheme.primary
-            : Theme.of(context).colorScheme.outline,
-      ),
+      leading: isSelected
+          ? SvgActionIcon(
+              assetName: 'assets/icon/check-circle-3.svg',
+              color: Theme.of(context).colorScheme.primary,
+            )
+          : Icon(
+              Icons.circle_outlined,
+              color: Theme.of(context).colorScheme.outline,
+            ),
       title: Row(
         children: [
           Text(emoji, style: const TextStyle(fontSize: 20)),
@@ -1793,7 +1817,9 @@ class _DictionaryLookupDialogState extends State<_DictionaryLookupDialog> {
               decoration: InputDecoration(
                 hintText: '输入单词...',
                 suffixIcon: IconButton(
-                  icon: const Icon(Icons.search),
+                  icon: const SvgActionIcon(
+                    assetName: 'assets/icon/search.svg',
+                  ),
                   onPressed: _lookup,
                 ),
               ),

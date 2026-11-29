@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart' hide PlaybackState;
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:echo_loop/features/rating_prompt/data/rating_prompt_task_completion_store.dart';
+import 'package:echo_loop/features/rating_prompt/rating_prompt_providers.dart';
 import 'package:echo_loop/database/app_database.dart' hide AudioItem;
 import 'package:echo_loop/database/daos/playback_state_dao.dart';
 import 'package:echo_loop/models/audio_item.dart';
@@ -13,6 +16,7 @@ import 'package:echo_loop/models/playback_settings.dart';
 import 'package:echo_loop/models/sentence.dart';
 import 'package:echo_loop/models/sentence_focus_reason.dart';
 import 'package:echo_loop/models/study_stage.dart';
+import 'package:echo_loop/models/word_highlight_binding.dart';
 import 'package:echo_loop/database/providers.dart';
 import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/learned_vocabulary_tracker_provider.dart';
@@ -30,6 +34,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/mock_providers.dart';
+import '../../helpers/skewed_clock.dart';
 import '../../helpers/shared/fake_media_player_backend.dart';
 
 class _FailOnceStudyTimeService extends StudyTimeService {
@@ -66,6 +71,21 @@ class _FailOnceStudyTimeService extends StudyTimeService {
   }
 }
 
+/// 记录任务完成写入，用于断言随心听返回时的任务完成判定。
+class _RecordingCompletionStore extends RatingPromptTaskCompletionStore {
+  _RecordingCompletionStore(super.preferences);
+
+  final List<DateTime> records = [];
+
+  @override
+  Future<bool> recordCompletion(DateTime time) {
+    records.add(time);
+    return super.recordCompletion(time);
+  }
+}
+
+late _RecordingCompletionStore _completionStore;
+
 void main() {
   late Directory appDir;
   late File mediaFile;
@@ -78,6 +98,19 @@ void main() {
   late AppDatabase database;
   late _FailOnceStudyTimeService studyTimeService;
   late List<Sentence> transcriptSentences;
+
+  /// 收藏当前字幕第 [index] 句（收藏只存该句的时间区间）。
+  Future<void> bookmarkSentence(int index) {
+    final sentence = transcriptSentences[index];
+    return bookmarkDao.addBookmark(
+      BookmarksCompanion(
+        audioItemId: const Value('media-playback-test'),
+        sentenceText: Value(sentence.text),
+        startTime: Value(sentence.startTime.inMilliseconds / 1000.0),
+        endTime: Value(sentence.endTime.inMilliseconds / 1000.0),
+      ),
+    );
+  }
 
   final sentences = <Sentence>[
     Sentence(
@@ -108,6 +141,10 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    _completionStore = _RecordingCompletionStore(
+      await SharedPreferences.getInstance(),
+    );
+    SharedPreferences.setMockInitialValues({});
     appDir = await Directory.systemTemp.createTemp('echo-loop-media-playback-');
     appDataDirectoryOverride = appDir;
     mediaFile = File('${appDir.path}/echo-loop-media-playback.mp4');
@@ -118,13 +155,15 @@ void main() {
     audioItemDao = FakeAudioItemDao()
       ..transcriptSrtStore['media-playback-test'] =
           '1\n00:00:43,000 --> 00:00:50,000\nFirst sentence.\n';
-    bookmarkDao = FakeBookmarkDao();
+    bookmarkDao = FakeBookmarkDao()
+      ..transcripts['media-playback-test'] = transcriptSentences;
     playbackStateDao = _MockPlaybackStateDao();
-    database = AppDatabase(NativeDatabase.memory(setup: configureAppDatabaseConnection));
+    database = AppDatabase(
+      NativeDatabase.memory(setup: configureAppDatabaseConnection),
+    );
     studyTimeService = _FailOnceStudyTimeService(database);
-    when(
-      () => playbackStateDao.getByAudioId(any()),
-    ).thenAnswer((_) async => null);
+    when(() => playbackStateDao.getByAudioId(any()))
+        .thenAnswer((_) async => null);
     router = MediaSessionRouter(defaultHandler: BaseAudioHandler());
     container = ProviderContainer(
       overrides: dedupeOverrides([
@@ -135,6 +174,9 @@ void main() {
         bookmarkDaoProvider.overrideWithValue(bookmarkDao),
         playbackStateDaoProvider.overrideWithValue(playbackStateDao),
         studyTimeServiceProvider.overrideWithValue(studyTimeService),
+        ratingPromptTaskCompletionStoreProvider.overrideWithValue(
+          _completionStore,
+        ),
         audioEngineProvider.overrideWith(
           () => _TranscriptAudioEngine(transcriptSentences),
         ),
@@ -219,15 +261,43 @@ void main() {
     fail('Timed out waiting for the asynchronous study duration write.');
   }
 
-  test('finishStudyPage 等待未 checkpoint 的最终学习时长写入', () async {
-    final controller = await loadController();
-    final generation = controller.beginStudyPage();
+  test('随心听返回时有效学习超过 2 分钟记为任务完成', () {
+    return runWithSkewedClock((advance) async {
+      final controller = await loadController();
+      final generation = controller.beginStudyPage();
+      advance(const Duration(minutes: 3));
 
-    await Future<void>.delayed(const Duration(milliseconds: 1100));
-    await controller.finishStudyPage(generation: generation);
+      await controller.finishStudyPage(generation: generation);
 
-    final record = await database.dailyStudyRecordDao.getByDate(DateTime.now());
-    expect(record?.studyTimeMilliseconds, greaterThanOrEqualTo(1000));
+      expect(_completionStore.records, hasLength(1));
+    });
+  });
+
+  test('随心听返回时有效学习不足 2 分钟不记为任务完成', () {
+    return runWithSkewedClock((advance) async {
+      final controller = await loadController();
+      final generation = controller.beginStudyPage();
+      advance(const Duration(seconds: 90));
+
+      await controller.finishStudyPage(generation: generation);
+
+      expect(_completionStore.records, isEmpty);
+    });
+  });
+
+  test('finishStudyPage 等待未 checkpoint 的最终学习时长写入', () {
+    return runWithSkewedClock((advance) async {
+      final controller = await loadController();
+      final generation = controller.beginStudyPage();
+
+      advance(const Duration(milliseconds: 1100));
+      await controller.finishStudyPage(generation: generation);
+
+      final record = await database.dailyStudyRecordDao.getByDate(
+        DateTime.now(),
+      );
+      expect(record?.studyTimeMilliseconds, greaterThanOrEqualTo(1000));
+    });
   });
 
   test('媒体锁屏控制统一为上一首、播放暂停、下一首并保留对应行为', () async {
@@ -347,18 +417,8 @@ void main() {
   });
 
   test('收藏模式恢复时焦点与断点所在收藏句一致', () async {
-    await bookmarkDao.addBookmark(
-      const BookmarksCompanion(
-        audioItemId: Value('media-playback-test'),
-        sentenceIndex: Value(0),
-      ),
-    );
-    await bookmarkDao.addBookmark(
-      const BookmarksCompanion(
-        audioItemId: Value('media-playback-test'),
-        sentenceIndex: Value(2),
-      ),
-    );
+    await bookmarkSentence(0);
+    await bookmarkSentence(2);
     when(() => playbackStateDao.getByAudioId('media-playback-test')).thenAnswer(
       (_) async => PlaybackState(
         audioItemId: 'media-playback-test',
@@ -399,9 +459,8 @@ void main() {
 
   test('加载中取消会忽略迟到结果且不保存临时断点', () async {
     final restoreCompleter = Completer<PlaybackState?>();
-    when(
-      () => playbackStateDao.getByAudioId('media-playback-test'),
-    ).thenAnswer((_) => restoreCompleter.future);
+    when(() => playbackStateDao.getByAudioId('media-playback-test'))
+        .thenAnswer((_) => restoreCompleter.future);
     final controller = container.read(mediaPlaybackProvider.notifier);
     final loadFuture = controller.load(item());
     await waitUntil(() => container.read(mediaPlaybackProvider).isLoading);
@@ -442,12 +501,7 @@ void main() {
     expect(backend.pauseCalls, greaterThan(pauseCallsBefore));
     expect(backend.seekCalls, isEmpty);
 
-    await bookmarkDao.addBookmark(
-      const BookmarksCompanion(
-        audioItemId: Value('media-playback-test'),
-        sentenceIndex: Value(1),
-      ),
-    );
+    await bookmarkSentence(1);
     await controller.restoreAfterSentenceDetail(returnPosition);
 
     state = container.read(mediaPlaybackProvider);
@@ -476,6 +530,32 @@ void main() {
     expect(state.isPlaying, isFalse);
   });
 
+  test('讲解页预览句子画面只移动暂停中的位置，不高亮句首词也不改变焦点', () async {
+    final controller = await loadController();
+    backend.emitPosition(const Duration(seconds: 47));
+    await Future<void>.delayed(Duration.zero);
+    final returnPosition = await controller.prepareSentenceDetail();
+
+    await controller.previewSentenceDetailPosition(const Duration(seconds: 51));
+
+    final state = container.read(mediaPlaybackProvider);
+    expect(backend.seekCalls.last, const Duration(seconds: 51));
+    expect(state.currentFullIndex, 0);
+    expect(state.isPlaying, isFalse);
+    expect(
+      container.read(mediaEngineProvider.notifier).wordHighlightPlaybackStatus,
+      WordHighlightPlaybackStatus.idle,
+    );
+
+    await controller.restoreAfterSentenceDetail(returnPosition);
+
+    expect(backend.seekCalls.last, const Duration(seconds: 47));
+    expect(
+      container.read(mediaPlaybackProvider).position,
+      const Duration(seconds: 47),
+    );
+  });
+
   test('空收藏不进入收藏模式，也不触发暂停和对齐', () async {
     final controller = await loadController();
     final pauseCallsBefore = backend.pauseCalls;
@@ -492,12 +572,7 @@ void main() {
   });
 
   test('收藏模式取消最后一条后回全文并保持当前句', () async {
-    await bookmarkDao.addBookmark(
-      const BookmarksCompanion(
-        audioItemId: Value('media-playback-test'),
-        sentenceIndex: Value(1),
-      ),
-    );
+    await bookmarkSentence(1);
     final controller = await loadController();
     await controller.setPlaylistMode(PlaylistMode.bookmarks);
 
@@ -513,12 +588,7 @@ void main() {
 
   test('四条收藏连续取消倒数第二条和最后一条后回退到前一条', () async {
     for (var index = 0; index < sentences.length; index += 1) {
-      await bookmarkDao.addBookmark(
-        BookmarksCompanion(
-          audioItemId: const Value('media-playback-test'),
-          sentenceIndex: Value(index),
-        ),
-      );
+      await bookmarkSentence(index);
     }
     final controller = await loadController();
     await controller.setPlaylistMode(PlaylistMode.bookmarks);
@@ -536,17 +606,13 @@ void main() {
   });
 
   test('讲解页返回时收藏已清空则回全文并保持原句', () async {
-    await bookmarkDao.addBookmark(
-      const BookmarksCompanion(
-        audioItemId: Value('media-playback-test'),
-        sentenceIndex: Value(1),
-      ),
-    );
+    await bookmarkSentence(1);
     final controller = await loadController();
     await controller.setPlaylistMode(PlaylistMode.bookmarks);
     final returnPosition = await controller.prepareSentenceDetail();
     final seekCallsBeforeReturn = backend.seekCalls.length;
-    await bookmarkDao.removeBookmark('media-playback-test', 1);
+    // 模拟在讲解页取消了第 1 句的收藏。
+    await bookmarkDao.removeAllForAudio('media-playback-test');
 
     await controller.restoreAfterSentenceDetail(returnPosition);
 
@@ -560,12 +626,7 @@ void main() {
   });
 
   test('快速重复切换只执行一次暂停和位置对齐', () async {
-    await bookmarkDao.addBookmark(
-      const BookmarksCompanion(
-        audioItemId: Value('media-playback-test'),
-        sentenceIndex: Value(0),
-      ),
-    );
+    await bookmarkSentence(0);
     final controller = await loadController();
     backend.pauseDelay = const Duration(milliseconds: 40);
     final pauseCallsBefore = backend.pauseCalls;
@@ -738,6 +799,65 @@ void main() {
 
     await controller.pause();
     expect(container.read(mediaPlaybackProvider).isPlaying, isFalse);
+  });
+
+  test('循环间隔期间暴露间隔时长供环形倒计时，点击暂停后清除', () async {
+    final controller = await loadController();
+    const interval = Duration(milliseconds: 300);
+    await controller.updateSettings(
+      container
+          .read(mediaPlaybackProvider)
+          .settings
+          .copyWith(
+            loopSentence: true,
+            sentenceLoopCount: 2,
+            sentenceInterval: interval,
+          ),
+    );
+
+    unawaited(controller.play());
+    await waitUntil(() => backend.playCalls == 1);
+    backend.emitPosition(const Duration(seconds: 50));
+    await waitUntil(
+      () => container.read(mediaPlaybackProvider).playbackInterval != null,
+    );
+
+    expect(container.read(mediaPlaybackProvider).playbackInterval, interval);
+    expect(container.read(mediaPlaybackProvider).isPlaying, isTrue);
+
+    await controller.pause();
+
+    expect(container.read(mediaPlaybackProvider).playbackInterval, isNull);
+    expect(container.read(mediaPlaybackProvider).isPlaying, isFalse);
+  });
+
+  test('循环间隔走完后环形倒计时收起，播放态保持到下一遍', () async {
+    final controller = await loadController();
+    const interval = Duration(milliseconds: 100);
+    await controller.updateSettings(
+      container
+          .read(mediaPlaybackProvider)
+          .settings
+          .copyWith(
+            loopSentence: true,
+            sentenceLoopCount: 2,
+            sentenceInterval: interval,
+          ),
+    );
+
+    unawaited(controller.play());
+    await waitUntil(() => backend.playCalls == 1);
+    backend.emitPosition(const Duration(seconds: 50));
+    await waitUntil(
+      () => container.read(mediaPlaybackProvider).playbackInterval != null,
+    );
+    await waitUntil(
+      () => container.read(mediaPlaybackProvider).playbackInterval == null,
+    );
+
+    expect(container.read(mediaPlaybackProvider).isPlaying, isTrue);
+
+    await controller.pause();
   });
 
   test('单句循环间隔期间保持暂停态图标，点击暂停取消待续播', () async {
@@ -965,12 +1085,7 @@ void main() {
   });
 
   test('收藏播放中切换单句循环设置不重启当前逐句播放', () async {
-    await bookmarkDao.addBookmark(
-      const BookmarksCompanion(
-        audioItemId: Value('media-playback-test'),
-        sentenceIndex: Value(0),
-      ),
-    );
+    await bookmarkSentence(0);
     final controller = await loadController();
     await controller.setPlaylistMode(PlaylistMode.bookmarks);
     unawaited(controller.play());
@@ -1073,70 +1188,78 @@ void main() {
     await controller.pause();
   });
 
-  test('按句媒体播放自然完成后异步记录学习统计', () async {
-    final controller = await loadController();
-    final studyPageGeneration = controller.beginStudyPage();
-    await controller.updateSettings(
-      container
-          .read(mediaPlaybackProvider)
-          .settings
-          .copyWith(
-            loopSentence: true,
-            sentenceLoopCount: 1,
-            sentenceInterval: Duration.zero,
-          ),
-    );
+  test('按句媒体播放自然完成后异步记录学习统计', () {
+    return runWithSkewedClock((advance) async {
+      final controller = await loadController();
+      final studyPageGeneration = controller.beginStudyPage();
+      await controller.updateSettings(
+        container
+            .read(mediaPlaybackProvider)
+            .settings
+            .copyWith(
+              loopSentence: true,
+              sentenceLoopCount: 1,
+              sentenceInterval: Duration.zero,
+            ),
+      );
 
-    unawaited(controller.play());
-    await waitUntil(() => backend.playCalls == 1);
-    await Future<void>.delayed(const Duration(milliseconds: 1100));
-    // 区间播放以到达句尾位置作为自然完成信号；直接发整媒体完成事件会因
-    // fake backend 未同步到区间终点而被 MediaEngine 判为失败。
-    backend.emitPosition(const Duration(seconds: 50));
-    await waitForSentenceStatistics();
-    await controller.pause();
-    await controller.endStudyPage(studyPageGeneration);
-    await waitForStudyDuration();
-    await container.read(learnedVocabularyTrackerProvider).flush();
+      unawaited(controller.play());
+      await waitUntil(() => backend.playCalls == 1);
+      advance(const Duration(milliseconds: 1100));
+      // 区间播放以到达句尾位置作为自然完成信号；直接发整媒体完成事件会因
+      // fake backend 未同步到区间终点而被 MediaEngine 判为失败。
+      backend.emitPosition(const Duration(seconds: 50));
+      await waitForSentenceStatistics();
+      await controller.pause();
+      await controller.endStudyPage(studyPageGeneration);
+      await waitForStudyDuration();
+      await container.read(learnedVocabularyTrackerProvider).flush();
 
-    final record = await database.dailyStudyRecordDao.getByDate(DateTime.now());
-    expect(record?.studyTimeMilliseconds, greaterThanOrEqualTo(1000));
-    expect(record?.inputTimeMilliseconds, greaterThanOrEqualTo(1000));
-    expect(
-      record?.inputTimeMilliseconds,
-      lessThanOrEqualTo(record?.studyTimeMilliseconds ?? 0),
-    );
-    expect(record?.inputWords, 2);
-    final stageRecord = (await database.dailyStageStudyRecordDao.getByDate(
-      DateTime.now(),
-    )).singleWhere((item) => item.stage == StudyStage.freePlayer);
-    expect(stageRecord.studyTimeMilliseconds, greaterThanOrEqualTo(1000));
-    expect(
-      stageRecord.inputTimeMilliseconds,
-      lessThanOrEqualTo(stageRecord.studyTimeMilliseconds),
-    );
-    expect(await database.learnedWordFormDao.countAll(), 2);
+      final record = await database.dailyStudyRecordDao.getByDate(
+        DateTime.now(),
+      );
+      expect(record?.studyTimeMilliseconds, greaterThanOrEqualTo(1000));
+      expect(record?.inputTimeMilliseconds, greaterThanOrEqualTo(1000));
+      expect(
+        record?.inputTimeMilliseconds,
+        lessThanOrEqualTo(record?.studyTimeMilliseconds ?? 0),
+      );
+      expect(record?.inputWords, 2);
+      final stageRecord = (await database.dailyStageStudyRecordDao.getByDate(
+        DateTime.now(),
+      )).singleWhere((item) => item.stage == StudyStage.freePlayer);
+      expect(stageRecord.studyTimeMilliseconds, greaterThanOrEqualTo(1000));
+      expect(
+        stageRecord.inputTimeMilliseconds,
+        lessThanOrEqualTo(stageRecord.studyTimeMilliseconds),
+      );
+      expect(await database.learnedWordFormDao.countAll(), 2);
+    });
   });
 
-  test('连续媒体播放自然完成后异步记录所有已听句子的词数和词汇', () async {
-    final controller = await loadController();
-    final studyPageGeneration = controller.beginStudyPage();
+  test('连续媒体播放自然完成后异步记录所有已听句子的词数和词汇', () {
+    return runWithSkewedClock((advance) async {
+      final controller = await loadController();
+      final studyPageGeneration = controller.beginStudyPage();
 
-    unawaited(controller.play());
-    await waitUntil(() => backend.playCalls == 1);
-    await Future<void>.delayed(const Duration(milliseconds: 1100));
-    backend.emitPosition(const Duration(seconds: 120));
-    backend.emitCompleted();
+      unawaited(controller.play());
+      await waitUntil(() => backend.playCalls == 1);
+      advance(const Duration(milliseconds: 1100));
+      backend.emitPosition(const Duration(seconds: 120));
+      backend.emitCompleted();
 
-    await waitForSentenceStatistics(minimumWords: 8);
-    await controller.endStudyPage(studyPageGeneration);
-    await container.read(studyTimeServiceProvider).flush();
-    await waitForStudyDuration();
-    await container.read(learnedVocabularyTrackerProvider).flush();
+      await waitForSentenceStatistics(minimumWords: 8);
+      await controller.endStudyPage(studyPageGeneration);
+      await container.read(studyTimeServiceProvider).flush();
+      await waitForStudyDuration();
+      await container.read(learnedVocabularyTrackerProvider).flush();
 
-    final record = await database.dailyStudyRecordDao.getByDate(DateTime.now());
-    expect(record?.inputWords, 8);
-    expect(await database.learnedWordFormDao.countAll(), 5);
+      final record = await database.dailyStudyRecordDao.getByDate(
+        DateTime.now(),
+      );
+      expect(record?.inputWords, 8);
+      expect(await database.learnedWordFormDao.countAll(), 5);
+    });
   });
 
   test('releaseFromScreen 后迟到的底层播放事件不再污染状态且 backend 保留', () async {
@@ -1183,6 +1306,26 @@ void main() {
       const Duration(seconds: 120),
     );
     expect(backend.disposed, isFalse);
+  });
+
+  test('上一段会话隐藏视频轨后，新会话加载时恢复视频轨与界面显示一致', () async {
+    final controller = await loadController();
+    await controller.setVisualTrackVisible(false);
+    expect(backend.videoTrackCalls.last, isFalse);
+    await controller.releaseFromScreen();
+
+    // 后端跨媒体复用：视频轨关闭会保留到下一段会话，但新会话界面默认显示视频。
+    final nextItem = AudioItem(
+      id: 'media-playback-test-next',
+      name: 'Media Playback Test Next',
+      audioPath: mediaFile.uri.pathSegments.last,
+      addedDate: DateTime(2026, 7, 25),
+      transcriptSource: TranscriptSource.local,
+    );
+    expect(await controller.load(nextItem), MediaLoadResult.ready);
+
+    expect(container.read(mediaPlaybackProvider).visualTrackVisible, isTrue);
+    expect(backend.videoTrackCalls.last, isTrue);
   });
 
   test('视频字幕默认关闭，且由 media controller 统一管理', () async {

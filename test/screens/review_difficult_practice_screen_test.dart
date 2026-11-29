@@ -1,3 +1,8 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:echo_loop/providers/practice_media_split_provider.dart';
+import 'package:echo_loop/features/rating_prompt/data/rating_prompt_task_completion_store.dart';
+import 'package:echo_loop/features/rating_prompt/rating_prompt_providers.dart';
+
 // 难句补练页面 Widget 测试
 //
 // 验证盲听模式和跟读模式的 UI 渲染、按钮交互、状态切换。
@@ -103,13 +108,12 @@ class _WaitingSpyRepeatEngine extends RepeatFlowEngine {
         callbacks: RepeatFlowCallbacks(
           pauseAudio: () {},
           playSentence: (_, _) async => SentencePlaybackResult.completed,
-          startRecording:
-              ({
-                required String promptId,
-                required String referenceText,
-                required Duration maxDuration,
-                Duration? referenceDuration,
-              }) {},
+          startRecording: ({
+            required String promptId,
+            required String referenceText,
+            required Duration maxDuration,
+            Duration? referenceDuration,
+          }) {},
           cancelRecording: () async {},
           stopAndEvaluate: ({required String referenceText}) async {},
           clearRecording: () {},
@@ -191,12 +195,24 @@ class _TestBookmarkDao implements BookmarkDao {
   Future<List<Bookmark>> getByAudioId(String audioItemId) async => [];
 
   @override
-  Stream<List<Bookmark>> watchByAudioId(String audioItemId) =>
-      Stream<List<Bookmark>>.value([]);
+  Stream<Set<int>> watchBookmarkedIndices(String audioItemId) =>
+      Stream<Set<int>>.value(<int>{});
 
   @override
   dynamic noSuchMethod(Invocation invocation) {
     return Future<void>.value();
+  }
+}
+
+class _RecordingCompletionStore extends RatingPromptTaskCompletionStore {
+  _RecordingCompletionStore(super.preferences);
+
+  final List<DateTime> records = [];
+
+  @override
+  Future<bool> recordCompletion(DateTime time) {
+    records.add(time);
+    return super.recordCompletion(time);
   }
 }
 
@@ -276,18 +292,16 @@ void main() {
     )?
     playerFactory,
   }) {
-    final sentences = createTestSentences(
-      count: 5,
-    ).map((s) => s.copyWith(isBookmarked: true)).toList();
+    final sentences = createTestSentences(count: 5)
+        .map((s) => s.copyWith(isBookmarked: true))
+        .toList();
     final initialPlayerState = playerState ?? createPlayerState();
     final audioItemDao = _MockAudioItemDao();
     when(() => audioItemDao.getById(any())).thenAnswer((_) async => null);
-    when(
-      () => audioItemDao.getWordTimestamps(any()),
-    ).thenAnswer((_) async => null);
-    when(
-      () => audioItemDao.getTranscriptSrt(any()),
-    ).thenAnswer((_) async => null);
+    when(() => audioItemDao.getWordTimestamps(any()))
+        .thenAnswer((_) async => null);
+    when(() => audioItemDao.getTranscriptSrt(any()))
+        .thenAnswer((_) async => null);
 
     final router = GoRouter(
       initialLocation: startAtHome
@@ -367,6 +381,10 @@ void main() {
             cacheDao: createStubbedMockCacheDao(),
             apiClient: _MockApiClient(),
           ),
+        ),
+        // 视频分栏只需默认尺寸；不全局注入 SharedPreferences，以免改变其他设置的读取来源。
+        practiceMediaSplitProvider.overrideWithBuild(
+          (ref, notifier) => PracticeMediaSplit.empty,
         ),
         ...extraOverrides,
       ]),
@@ -478,9 +496,9 @@ void main() {
     testWidgets('正文左滑切到下一句并同步进度', (tester) async {
       final player = _RecordingReviewDifficultPractice(
         createPlayerState(currentSentenceIndex: 2),
-        createTestSentences(
-          count: 5,
-        ).map((s) => s.copyWith(isBookmarked: true)).toList(),
+        createTestSentences(count: 5)
+            .map((s) => s.copyWith(isBookmarked: true))
+            .toList(),
       );
       await tester.pumpWidget(
         createTestWidget(
@@ -529,9 +547,9 @@ void main() {
     testWidgets('正文右滑切到上一句并同步进度', (tester) async {
       final player = _RecordingReviewDifficultPractice(
         createPlayerState(currentSentenceIndex: 2),
-        createTestSentences(
-          count: 5,
-        ).map((s) => s.copyWith(isBookmarked: true)).toList(),
+        createTestSentences(count: 5)
+            .map((s) => s.copyWith(isBookmarked: true))
+            .toList(),
       );
       await tester.pumpWidget(
         createTestWidget(
@@ -558,9 +576,9 @@ void main() {
     testWidgets('跟读模式正文左滑后切换为新句盲听', (tester) async {
       final player = _RecordingReviewDifficultPractice(
         createPlayerState(currentSentenceIndex: 2, isAnnotationMode: true),
-        createTestSentences(
-          count: 5,
-        ).map((s) => s.copyWith(isBookmarked: true)).toList(),
+        createTestSentences(count: 5)
+            .map((s) => s.copyWith(isBookmarked: true))
+            .toList(),
       );
       await tester.pumpWidget(
         createTestWidget(
@@ -591,9 +609,9 @@ void main() {
     testWidgets('短距离或垂直拖动正文不会切句', (tester) async {
       final player = _RecordingReviewDifficultPractice(
         createPlayerState(currentSentenceIndex: 2),
-        createTestSentences(
-          count: 5,
-        ).map((s) => s.copyWith(isBookmarked: true)).toList(),
+        createTestSentences(count: 5)
+            .map((s) => s.copyWith(isBookmarked: true))
+            .toList(),
       );
       await tester.pumpWidget(
         createTestWidget(
@@ -632,7 +650,10 @@ void main() {
 
       expect(find.byIcon(Icons.skip_previous_rounded), findsOneWidget);
       expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('播放中不显示盲听标签（共享 widget 简化）', (tester) async {
@@ -657,7 +678,10 @@ void main() {
 
       expect(find.byIcon(Icons.skip_previous_rounded), findsOneWidget);
       expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('暂停后显示播放图标', (tester) async {
@@ -667,11 +691,19 @@ void main() {
       await tester.pumpAndSettle();
 
       // 点击暂停
-      await tester.tap(find.byIcon(Icons.pause_rounded));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+      );
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.pause_rounded), findsNothing);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsNothing,
+      );
     });
 
     testWidgets('盲听模式打开设置会进入 WaitingForUser', (tester) async {
@@ -1044,9 +1076,9 @@ void main() {
     testWidgets('跟读模式点击下一句只提交一次并前进一格', (tester) async {
       final player = _RecordingReviewDifficultPractice(
         createPlayerState(currentSentenceIndex: 2, isAnnotationMode: true),
-        createTestSentences(
-          count: 5,
-        ).map((sentence) => sentence.copyWith(isBookmarked: true)).toList(),
+        createTestSentences(count: 5)
+            .map((sentence) => sentence.copyWith(isBookmarked: true))
+            .toList(),
       );
       await tester.pumpWidget(
         createTestWidget(
@@ -1078,7 +1110,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // 播放按钮显示暂停图标（非禁用态）
-      expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('跟读模式只显示一套底部播放控制', (tester) async {
@@ -1094,7 +1129,10 @@ void main() {
 
       expect(find.byIcon(Icons.skip_previous_rounded), findsOneWidget);
       expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('打开设置弹窗后进入 WaitingForUser', (tester) async {
@@ -1130,11 +1168,16 @@ void main() {
       await tester.pumpAndSettle();
 
       // 点击暂停
-      await tester.tap(find.byIcon(Icons.pause_rounded));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+      );
       await tester.pumpAndSettle();
 
       // 应切换为播放图标
-      expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('暂停中点击 → 恢复播放', (tester) async {
@@ -1144,14 +1187,24 @@ void main() {
       await tester.pumpAndSettle();
 
       // 先暂停
-      await tester.tap(find.byIcon(Icons.pause_rounded));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+      );
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)),
+        findsOneWidget,
+      );
 
       // 再恢复
-      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)),
+      );
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('点击听不懂 → 进入跟读模式', (tester) async {
@@ -1188,11 +1241,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // 暂停
-      await tester.tap(find.byIcon(Icons.pause_rounded));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+      );
       await tester.pumpAndSettle();
 
       // 恢复 → resume 调 _startShadowReading()，currentPlayCount 回 1
-      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Play 1/3'), findsOneWidget);
@@ -1219,8 +1276,16 @@ void main() {
 
   group('ReviewDifficultPracticeScreen — 完成弹窗', () {
     testWidgets('非自由练习模式完成弹窗显示步骤完成对话框', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = _RecordingCompletionStore(
+        await SharedPreferences.getInstance(),
+      );
       await tester.pumpWidget(
         createTestWidget(
+          startAtHome: true,
+          extraOverrides: [
+            ratingPromptTaskCompletionStoreProvider.overrideWithValue(store),
+          ],
           sessionState: const LearningSessionState(isFreePlay: false),
           playerState: createPlayerState(
             currentSentenceIndex: 4,
@@ -1230,6 +1295,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // 从首页进入练习页，使完成后的 pop 有可返回的页面。
+      await tester.tap(find.text('Open player'));
+      await tester.pumpAndSettle();
 
       // 最后一句显示完成按钮（check_circle_rounded），点击触发完成弹窗
       await tester.tap(find.byIcon(Icons.check_circle_rounded));
@@ -1238,13 +1306,81 @@ void main() {
 
       // 完成弹窗应显示步骤完成对话框
       expect(find.text('Saved Sentences Practice Complete'), findsOneWidget);
+
+      // 用户确认完成对话框后，正常结束记为任务完成。
+      expect(store.records, isEmpty);
+      // 步骤完成对话框的主按钮（末步骤为唯一的 FilledButton）。
+      final dialogButtons = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(FilledButton),
+      );
+      await tester.tap(dialogButtons.last);
+      await tester.pump();
+      expect(store.records, hasLength(1));
+      await tester.pumpAndSettle();
+      expect(find.text('Open player'), findsOneWidget);
+      // 测试环境没有外层路由栈，收尾阶段的 context.pop() 会抛出 GoError，与本断言无关。
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        tester.takeException();
+      }
+    });
+
+    testWidgets('自由练习完成后记录任务完成，供评分提醒判断', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = _RecordingCompletionStore(
+        await SharedPreferences.getInstance(),
+      );
+      await tester.pumpWidget(
+        createTestWidget(
+          startAtHome: true,
+          extraOverrides: [
+            ratingPromptTaskCompletionStoreProvider.overrideWithValue(store),
+          ],
+          sessionState: const LearningSessionState(isFreePlay: true),
+          playerState: createPlayerState(
+            currentSentenceIndex: 4,
+            totalSentences: 5,
+            isPlaying: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // 从首页进入练习页，使完成后的 pop 有可返回的页面。
+      await tester.tap(find.text('Open player'));
+      await tester.pumpAndSettle();
+
+      // 最后一句显示完成按钮（check_circle_rounded），点击触发完成弹窗
+      await tester.tap(find.byIcon(Icons.check_circle_rounded));
+      // 完成页庆祝动画循环播放，不能等待 settle；推进一帧让弹窗完成挂载。
+      await tester.pump(const Duration(milliseconds: 700));
+
+      // 完成弹窗应显示步骤完成对话框
+      expect(find.text('Saved Sentences Practice Complete'), findsOneWidget);
+
+      // 用户确认完成对话框后，正常结束记为任务完成。
+      expect(store.records, isEmpty);
+      // 步骤完成对话框的主按钮（末步骤为唯一的 FilledButton）。
+      final dialogButtons = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(FilledButton),
+      );
+      await tester.tap(dialogButtons.last);
+      await tester.pump();
+      expect(store.records, hasLength(1));
+      await tester.pumpAndSettle();
+      expect(find.text('Open player'), findsOneWidget);
+      // 测试环境没有外层路由栈，收尾阶段的 context.pop() 会抛出 GoError，与本断言无关。
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        tester.takeException();
+      }
     });
 
     testWidgets('完成后不再检查学习版通知提示', (tester) async {
       final notificationService = _MockNotificationPermissionService();
-      when(
-        () => notificationService.canShowPrompt(),
-      ).thenAnswer((_) async => true);
+      when(() => notificationService.canShowPrompt())
+          .thenAnswer((_) async => true);
 
       await tester.pumpWidget(
         createTestWidget(
