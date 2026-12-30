@@ -4,6 +4,8 @@
 
 ## 已完成
 
+- [x] 修复 v1.1.6 自定义 Deepgram 转录被官方预拉取拦截失败（2026-12-30）：上游 `fab4aecc` 在 Deepgram 分流前新增 Step 1.5 `_fetchExistingTranscript`，使用 `'custom'` token 请求官方后端触发 401 `rethrow` 并中止转录。改为在启用 `customAi.isDeepgramConfigured` 时跳过 Step 1.5，直接进入视频抽音轨/压缩与 Deepgram 转写。**完成时间**: 2026-12-30
+
 - [x] 优化 Deepgram 自定义转写分句算法（2026-12-30）：新增纯 Dart 分句器 `DeepgramSentenceSegmenter`（基于带标点 `words[].punctuated_word` 结合句末标点、缩写/序号保护、长静音停顿与超长句兜底切分，精确保留词索引与起止毫秒时间戳，无 `words` 时按 `paragraphs -> utterances -> fullText` 兜底）；`CustomAiService.transcribeWithDeepgram` 启用 `paragraphs=true`、修正 `nova-2`/`nova-3` 的 `multi` 多语言参数并接收 `autoMergeShortSentences` 开关透传；设置页补充 `nova-3` 模型提示；新增 8 组单元测试并在 `build-apk.yml` 中接入自动校验。**完成时间**: 2026-12-30
 
 - [x] 合并上游 v1.1.6 并保留自定义 AI / Deepgram 与免登录特性（2026-12-30）：同步 `upstream/main` 至 v1.1.6（`54a8c100`，含听力测评、统一 AI 积分计费、移除 just_audio、桌面版更新、多端同步改进、移除本地备份等），完整保留自定义 OpenAI 兼容 API、Deepgram 转写、连接测试、API 密钥同步持久化、永久会员解锁、固定 Release 签名密钥及 GitHub Actions APK 构建；为手动查词页 `DictionaryLookupScreen._openLookup` 补充自定义 AI 免登录放行；移除 `android/build.gradle.kts` 中已过时的 `posthog-android:3.38.0` 锁定（上游已升级 `posthog_flutter: ^6.6.0`）；接受上游移除 `feature_access_provider.dart` 与应用内 `.elbak` 备份恢复相关文件。**完成时间**: 2026-12-30

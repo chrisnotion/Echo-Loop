@@ -224,27 +224,32 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
             .updateAudioItem(audioItem.copyWith(audioSha256: finalAudioSha256));
       }
 
+      final customAi = ref.read(customAiSettingsProvider);
+
       // ── 步骤 1.5: 上传前先拉取服务端已有字幕（字幕记录或原始响应缓存） ──
       // 命中即直接保存，跳过抽音轨、压缩、上传与提交；未命中再走完整流程。
-      final cachedTranscript = await _fetchExistingTranscript(
-        api: api,
-        sha256: transcriptionSha256,
-        language: language,
-        accessToken: accessToken,
-        mergeSentences: autoMergeShortSentences,
-      );
-      if (cancelToken.isCancelled) return;
-      if (cachedTranscript != null) {
-        // 与提交命中缓存一致：短暂延迟让进度动画有展示机会
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-        if (cancelToken.isCancelled) return;
-        await _saveTranscriptAndFinish(
-          audioItem,
-          cachedTranscript,
-          language,
-          finalAudioSha256,
+      // 自定义 Deepgram 模式下没有官方登录态，直接跳过以免触发 401 中止转录。
+      if (!customAi.isDeepgramConfigured) {
+        final cachedTranscript = await _fetchExistingTranscript(
+          api: api,
+          sha256: transcriptionSha256,
+          language: language,
+          accessToken: accessToken,
+          mergeSentences: autoMergeShortSentences,
         );
-        return;
+        if (cancelToken.isCancelled) return;
+        if (cachedTranscript != null) {
+          // 与提交命中缓存一致：短暂延迟让进度动画有展示机会
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          if (cancelToken.isCancelled) return;
+          await _saveTranscriptAndFinish(
+            audioItem,
+            cachedTranscript,
+            language,
+            finalAudioSha256,
+          );
+          return;
+        }
       }
 
       // ── 步骤 2: 视频先抽音轨；超限时再压缩实际上传文件。 ──
@@ -312,7 +317,6 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
             'size=$fileSize mime=$mimeType',
       );
 
-      final customAi = ref.read(customAiSettingsProvider);
       if (customAi.isDeepgramConfigured) {
         AppLogger.log('Transcription', '使用自定义 Deepgram API 进行转录: $uploadPath');
         final customAiService = ref.read(customAiServiceProvider);
