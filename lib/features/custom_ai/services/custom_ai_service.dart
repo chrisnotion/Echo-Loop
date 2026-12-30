@@ -15,6 +15,7 @@ import '../../chatbot/models/chat_message.dart';
 import '../../chatbot/models/chat_role.dart';
 import '../../chatbot/services/ndjson_text_stream.dart';
 import '../models/custom_ai_settings.dart';
+import 'deepgram_sentence_segmenter.dart';
 
 /// 自定义 OpenAI 兼容与 Deepgram 服务实现类
 class CustomAiService {
@@ -447,6 +448,7 @@ class CustomAiService {
     required String filePath,
     required String mimeType,
     required String language,
+    bool autoMergeShortSentences = false,
     CancelToken? cancelToken,
     void Function(int sent, int total)? onProgress,
   }) async {
@@ -458,14 +460,25 @@ class CustomAiService {
         : 'nova-2';
 
     final queryLang = language.isEmpty ? 'en' : language;
+    final queryParams = <String, String>{
+      'model': model,
+      'smart_format': 'true',
+      'punctuate': 'true',
+      'paragraphs': 'true',
+      'utterances': 'true',
+    };
+    if (queryLang == 'multi') {
+      if (model.toLowerCase().startsWith('nova-3')) {
+        queryParams['language'] = 'multi';
+      } else {
+        queryParams['detect_language'] = 'true';
+      }
+    } else {
+      queryParams['language'] = queryLang;
+    }
+
     final uri = Uri.parse('https://api.deepgram.com/v1/listen').replace(
-      queryParameters: {
-        'model': model,
-        'smart_format': 'true',
-        'punctuate': 'true',
-        'utterances': 'true',
-        'language': queryLang,
-      },
+      queryParameters: queryParams,
     );
 
     AppLogger.log('Deepgram', '向 Deepgram 提交转录: $uri, 大小: $fileLength bytes');
@@ -516,29 +529,19 @@ class CustomAiService {
       );
     }).toList();
 
-    // 句子分段列表
-    final utterancesRaw = (results['utterances'] as List?) ?? [];
-    final List<TranscriptSentence> sentences;
-    if (utterancesRaw.isNotEmpty) {
-      sentences = utterancesRaw.map((u) {
-        final text = (u['transcript'] as String?) ?? '';
-        final startMs = (((u['start'] as num?) ?? 0) * 1000).round();
-        final endMs = (((u['end'] as num?) ?? 0) * 1000).round();
-        return TranscriptSentence(
-          text: text.trim(),
-          startTime: Duration(milliseconds: startMs),
-          endTime: Duration(milliseconds: endMs),
-        );
-      }).toList();
-    } else {
-      sentences = [
-        TranscriptSentence(
-          text: fullText,
-          startTime: Duration.zero,
-          endTime: words.isNotEmpty ? words.last.endTime : Duration.zero,
-        ),
-      ];
-    }
+    // 基于带标点逐词时间戳的智能分句（必要时兜底 paragraphs / utterances / fullText）
+    final sentences = DeepgramSentenceSegmenter.segment(
+      words: words,
+      results: results,
+      fullText: fullText,
+      autoMergeShortSentences: autoMergeShortSentences,
+    );
+
+    AppLogger.log(
+      'Deepgram',
+      '转录分句完成: model=$model, 词数=${words.length}, 句数=${sentences.length}, '
+          '自动合并短句=$autoMergeShortSentences',
+    );
 
     return TranscriptResult(
       sentences: sentences,

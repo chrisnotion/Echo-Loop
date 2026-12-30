@@ -55,6 +55,9 @@ jobs:
           path: analyze.log
           if-no-files-found: ignore
 
+      - name: Test Custom AI Segmenter
+        run: flutter test test/features/custom_ai/deepgram_sentence_segmenter_test.dart
+
       - name: Build APK (Release arm64)
         run: |
           flutter build apk --release --flavor=prod \

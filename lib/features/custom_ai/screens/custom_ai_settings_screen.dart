@@ -374,7 +374,8 @@ class _CustomAiSettingsScreenState
                       controller: _deepgramModelController,
                       decoration: const InputDecoration(
                         labelText: 'Deepgram 模型',
-                        hintText: 'nova-2',
+                        hintText: 'nova-3',
+                        helperText: '推荐 nova-3（精度与标点更好）或 nova-2',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),

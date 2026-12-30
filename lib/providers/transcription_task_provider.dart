@@ -320,6 +320,7 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
           filePath: uploadPath,
           mimeType: mimeType,
           language: language,
+          autoMergeShortSentences: autoMergeShortSentences,
           cancelToken: cancelToken,
           onProgress: (sent, total) {
             if (total > 0) {
