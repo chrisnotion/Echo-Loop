@@ -18,6 +18,7 @@ import '../providers/learning_progress_provider.dart';
 import '../providers/learning_settings_provider.dart';
 import '../providers/new_user_guide_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_toast.dart';
 
 /// 学习设置页面
 class LearningSettingsScreen extends ConsumerWidget {
@@ -108,16 +109,6 @@ class LearningSettingsScreen extends ConsumerWidget {
                 if (settings.autoShowAiExplanation) ...[
                   const Divider(height: 1),
                   _AiExplanationSubSwitch(
-                    title: l10n.autoShowAiAnalysisToggle,
-                    icon: Icons.psychology_alt_outlined,
-                    value: settings.autoShowAiAnalysis,
-                    onChanged: (value) async {
-                      await ref
-                          .read(learningSettingsProvider.notifier)
-                          .setAutoShowAiAnalysis(value);
-                    },
-                  ),
-                  _AiExplanationSubSwitch(
                     title: l10n.autoShowAiTranslationToggle,
                     icon: Icons.translate,
                     value: settings.autoShowAiTranslation,
@@ -125,6 +116,16 @@ class LearningSettingsScreen extends ConsumerWidget {
                       await ref
                           .read(learningSettingsProvider.notifier)
                           .setAutoShowAiTranslation(value);
+                    },
+                  ),
+                  _AiExplanationSubSwitch(
+                    title: l10n.autoShowAiAnalysisToggle,
+                    icon: Icons.psychology_alt_outlined,
+                    value: settings.autoShowAiAnalysis,
+                    onChanged: (value) async {
+                      await ref
+                          .read(learningSettingsProvider.notifier)
+                          .setAutoShowAiAnalysis(value);
                     },
                   ),
                   _AiExplanationSubSwitch(
@@ -191,37 +192,6 @@ class LearningSettingsScreen extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
-                  Icons.record_voice_over_outlined,
-                  size: 20,
-                  color: colorScheme.primary,
-                ),
-              ),
-              title: Text(l10n.listenAndRepeatRatingToggle),
-              subtitle: Text(
-                l10n.listenAndRepeatRatingSubtitle,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
-                ),
-              ),
-              value: settings.listenAndRepeatRatingEnabled,
-              onChanged: (value) async {
-                await ref
-                    .read(learningSettingsProvider.notifier)
-                    .setListenAndRepeatRatingEnabled(value);
-              },
-            ),
-          ),
-          const SizedBox(height: AppSpacing.m),
-          Card(
-            child: SwitchListTile(
-              secondary: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
                   Icons.record_voice_over,
                   size: 20,
                   color: colorScheme.primary,
@@ -254,24 +224,21 @@ class LearningSettingsScreen extends ConsumerWidget {
                   color: colorScheme.primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(
-                  Icons.speed_rounded,
-                  size: 20,
-                  color: colorScheme.primary,
-                ),
+                child: Icon(Icons.mic, size: 20, color: colorScheme.primary),
               ),
-              title: Text(l10n.retellRatingToggle),
+              title: Text(l10n.autoPlayListenAndRepeatRecordingToggle),
               subtitle: Text(
-                l10n.retellRatingSubtitle,
+                l10n.autoPlayListenAndRepeatRecordingSubtitle,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
                 ),
               ),
-              value: settings.retellRatingEnabled,
+              value: settings.autoPlayListenAndRepeatRecording,
               onChanged: (value) async {
-                await ref
-                    .read(learningSettingsProvider.notifier)
-                    .setRetellRatingEnabled(value);
+                final notifier = ref.read(learningSettingsProvider.notifier);
+                await notifier.setAutoPlayListenAndRepeatRecording(value);
+                // 在设置页显式配置过即视为已知晓该功能，不再弹首次提示。
+                await notifier.markListenAndRepeatAutoPlaybackPromptShown();
               },
             ),
           ),
@@ -340,8 +307,7 @@ class LearningSettingsScreen extends ConsumerWidget {
   ) async {
     await ref.read(guideControllerProvider.notifier).resetAll();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.resetNewUserGuideDone)));
+    showMessageToast(context, l10n.resetNewUserGuideDone);
   }
 
   /// 每日学习目标选择框：点选即保存并关闭，与播放设置的静音阈值选择保持一致。

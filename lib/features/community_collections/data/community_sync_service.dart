@@ -12,7 +12,9 @@ import '../../../providers/learning_settings_provider.dart'
 import '../../../services/app_logger.dart';
 import '../../../services/refresh_coordinator.dart';
 import '../models/community_collection_models.dart';
+import '../providers/community_content_failure_provider.dart';
 import 'community_collection_api.dart';
+import 'community_content_failure_store.dart';
 import 'community_file_lifecycle.dart';
 
 part 'community_sync_service.g.dart';
@@ -66,9 +68,13 @@ class _CommunityCollectionSnapshot {
   final PublicCollectionCatalogEntry collection;
   final List<CommunityCollectionFile> files;
 
+  /// 第一页的 updatedAt 与本地一致：只拉了第一页，[files] 为空，调用方不得应用。
+  final bool unchanged;
+
   const _CommunityCollectionSnapshot({
     required this.collection,
     required this.files,
+    this.unchanged = false,
   });
 }
 
@@ -82,68 +88,110 @@ class CommunitySyncService {
   late final RefreshCoordinator<String, CommunitySyncOutcome> _refresh;
   Future<void> _syncQueue = Future<void>.value();
 
+  /// 资料加载失败记录的唯一写入方；读取方是资源库与详情页。
+  final CommunityContentFailureStore _contentFailures;
+
   static const throttleWindow = Duration(hours: 2);
+  /// 内容版本未变化时仍需定期完整拉取的兜底周期：服务端改动若未推进 updatedAt，最多延迟这么久。
+  static const fullFetchInterval = Duration(days: 7);
+  static const _lastFullFetchKeyPrefix =
+      'community_collection_last_full_fetch_at_v1:';
   static const _legacyLastSyncAtKey = 'community_collection_last_sync_at_v2';
   static const _collectionLastSyncAtKeyPrefix =
       'community_collection_last_sync_at_v2:';
 
   CommunitySyncService({
     required db.AppDatabase database,
-    required CommunityCollectionApi api,
+    required this._api,
     CommunityFileLifecycleService? fileLifecycle,
-    SharedPreferences? preferences,
+    this._preferences,
     DateTime Function()? now,
+    CommunityContentFailureStore? contentFailures,
   }) : _db = database,
-       _api = api,
        _fileLifecycle =
            fileLifecycle ?? CommunityFileLifecycleService(database: database),
-       _preferences = preferences,
-       _now = now ?? DateTime.now {
+       _now = now ?? DateTime.now,
+       _contentFailures = contentFailures ?? CommunityContentFailureStore() {
     _refresh = RefreshCoordinator<String, CommunitySyncOutcome>(now: _now);
   }
 
   /// 同一时刻只允许一个全量同步；后台逐个检查合集的 2 小时基线。
   /// [force] 会绕过基线并刷新全部合集。
   Future<CommunitySyncOutcome> syncAll({bool force = false}) {
-    return _refresh
-        .run(
-          key: force
-              ? 'community-subscriptions-forced'
-              : 'community-subscriptions-background',
-          // 全量入口每次都需扫描订阅列表；是否请求远端由单合集基线决定。
-          force: true,
-          lastRefreshedAt: null,
-          throttleWindow: Duration.zero,
-          refresh: () => _serializeSync(() => _runSyncAll(force: force)),
-        )
-        .then((result) {
-          return switch (result) {
-            RefreshThrottled<CommunitySyncOutcome>() =>
-              const CommunitySyncThrottled(),
-            RefreshCompleted<CommunitySyncOutcome>(:final result) => result,
-          };
-        });
+    // 全量入口每次都需扫描订阅列表；是否请求远端由单合集基线决定。
+    return _requestSync(
+      key: force
+          ? 'community-subscriptions-forced'
+          : 'community-subscriptions-background',
+      logScope: 'all force=$force',
+      action: () => _runSyncAll(force: force),
+    );
   }
 
   /// 强制同步单个本地合集，并只重置该合集自己的自动同步基线。
-  Future<CommunitySyncOutcome> syncCollection(String localCollectionId) {
-    return _refresh
-        .run(
-          key: 'community-collection:$localCollectionId',
-          force: true,
-          lastRefreshedAt: null,
-          throttleWindow: Duration.zero,
-          refresh: () =>
-              _serializeSync(() => _runSyncCollection(localCollectionId)),
-        )
-        .then((result) {
-          return switch (result) {
-            RefreshThrottled<CommunitySyncOutcome>() =>
-              const CommunitySyncThrottled(),
-            RefreshCompleted<CommunitySyncOutcome>(:final result) => result,
-          };
-        });
+  /// 单合集同步。[onlyIfPending] 为 true 时，只有执行时仍处于待补全才拉取：
+  /// 请求排队期间可能已被全量同步补全，此时跳过，避免重复拉取。
+  Future<CommunitySyncOutcome> syncCollection(
+    String localCollectionId, {
+    bool onlyIfPending = false,
+  }) {
+    return _requestSync(
+      key: 'community-collection:$localCollectionId',
+      logScope:
+          'collection target=${_shortId(localCollectionId)} onlyIfPending=$onlyIfPending',
+      action: () =>
+          _runSyncCollection(localCollectionId, onlyIfPending: onlyIfPending),
+    );
   }
+
+  /// 统一的同步请求入口。同 key 的在途任务会被共享而不再执行，
+  /// 日志中的 merged=true 即表示本次请求没有真正执行。
+  Future<CommunitySyncOutcome> _requestSync({
+    required String key,
+    required String logScope,
+    required Future<CommunitySyncOutcome> Function() action,
+  }) {
+    var executed = false;
+    final future = _refresh.run(
+      key: key,
+      force: true,
+      lastRefreshedAt: null,
+      throttleWindow: Duration.zero,
+      refresh: () {
+        executed = true;
+        final queuedAt = _now();
+        return _serializeSync(() async {
+          AppLogger.log(
+            'CommunitySync',
+            'event=sync_started scope=$logScope '
+                'waitedMs=${_now().difference(queuedAt).inMilliseconds}',
+          );
+          final startedAt = _now();
+          final outcome = await action();
+          AppLogger.log(
+            'CommunitySync',
+            'event=sync_done scope=$logScope outcome=${outcome.runtimeType} '
+                'durationMs=${_now().difference(startedAt).inMilliseconds}',
+          );
+          return outcome;
+        });
+      },
+    );
+    AppLogger.log(
+      'CommunitySync',
+      'event=sync_requested scope=$logScope merged=${!executed}',
+    );
+    return future.then((result) {
+      return switch (result) {
+        RefreshThrottled<CommunitySyncOutcome>() =>
+          const CommunitySyncThrottled(),
+        RefreshCompleted<CommunitySyncOutcome>(:final result) => result,
+      };
+    });
+  }
+
+  /// 日志只输出本地合集 ID 的前 8 位，不输出完整标识。
+  static String _shortId(String id) => id.length > 8 ? id.substring(0, 8) : id;
 
   /// 全量同步与单合集同步共用串行队列，避免并发写入同一批本地数据。
   Future<T> _serializeSync<T>(Future<T> Function() action) async {
@@ -196,6 +244,10 @@ class CommunitySyncService {
   /// 缺少远端 ID 的失效合集只修复一次。
   bool _shouldSyncCollection(db.Collection local, {required bool force}) {
     if (force) return true;
+    // 下架的待补全订阅不绕过节流，否则每轮同步都会请求一次已下架的合集。
+    if (local.communityContentPending && local.deprecatedAt == null) {
+      return true;
+    }
     if (local.remoteId == null) return local.deprecatedAt == null;
     return _now().difference(_lastSyncAt(local)) >= throttleWindow;
   }
@@ -207,6 +259,12 @@ class CommunitySyncService {
                 (t) => t.source.equals('community') & t.deletedAt.isNull(),
               ))
               .get();
+      _contentFailures.retainOnly({for (final local in locals) local.id});
+      AppLogger.log(
+        'CommunitySync',
+        'event=sync_snapshot snapshot=${locals.length} '
+            'pending=${locals.where((local) => local.communityContentPending).length}',
+      );
       return await _syncCollections(locals, force: force);
     } catch (error, stackTrace) {
       AppLogger.log('CommunitySync', 'sync failed: $error');
@@ -217,8 +275,9 @@ class CommunitySyncService {
 
   /// 按本地合集 ID 加载仍有效的社区合集并执行单合集同步。
   Future<CommunitySyncOutcome> _runSyncCollection(
-    String localCollectionId,
-  ) async {
+    String localCollectionId, {
+    required bool onlyIfPending,
+  }) async {
     try {
       final local =
           await (_db.select(_db.collections)..where(
@@ -229,6 +288,14 @@ class CommunitySyncService {
               ))
               .getSingleOrNull();
       if (local == null) return const CommunitySyncSkipped();
+      if (onlyIfPending && !local.communityContentPending) {
+        // 排队期间已被全量同步补全，不再重复拉取。
+        AppLogger.log(
+          'CommunitySync',
+          'event=sync_skipped target=${_shortId(localCollectionId)} reason=not_pending',
+        );
+        return const CommunitySyncSkipped();
+      }
       return await _syncCollections([local], force: true);
     } catch (error, stackTrace) {
       AppLogger.log(
@@ -255,6 +322,7 @@ class CommunitySyncService {
     var unavailable = 0;
     var failedCollections = 0;
     var failedFiles = 0;
+    var unchanged = 0;
 
     for (final local in locals) {
       if (!_shouldSyncCollection(local, force: force)) continue;
@@ -266,35 +334,65 @@ class CommunitySyncService {
             await _markDeprecated(local.id);
             deprecated++;
           }
+          _contentFailures.recordAttempt(local.id, failed: false);
           continue;
         }
 
         // 只同步本地已加入的合集；详情第一页的 404 才代表合集已下架。
-        final snapshot = await _fetchCollection(remoteId);
+        final canSkipUnchanged = _canSkipUnchanged(local, force: force);
+        final fetchStartedAt = _now();
+        final snapshot = await _fetchCollection(
+          remoteId,
+          unchangedRevision: canSkipUnchanged ? local.updatedAt : null,
+        );
+        final fetchMs = _now().difference(fetchStartedAt).inMilliseconds;
         if (snapshot == null) {
           if (local.deprecatedAt == null) {
             await _markDeprecated(local.id);
             deprecated++;
           }
           await _recordCollectionSyncAt(local.id);
+          _contentFailures.recordAttempt(local.id, failed: false);
+          continue;
+        }
+        if (snapshot.unchanged) {
+          // 内容版本未变：只拉了第一页，不应用远端文件，仅推进检查基线。
+          unchanged++;
+          AppLogger.log(
+            'CommunitySync',
+            'event=collection_unchanged target=${_shortId(local.id)} fetchMs=$fetchMs',
+          );
+          await _recordCollectionSyncAt(local.id);
+          _contentFailures.recordAttempt(local.id, failed: false);
           continue;
         }
         if (local.deprecatedAt != null) {
           await _restore(local.id);
           undeprecated++;
         }
+        final applyStartedAt = _now();
         final result = await _applyCollection(
           local,
           snapshot.collection,
           snapshot.files,
         );
+        AppLogger.log(
+          'CommunitySync',
+          'event=collection_synced target=${_shortId(local.id)} '
+              'files=${snapshot.files.length} added=${result.added} '
+              'removed=${result.removed} fetchMs=$fetchMs '
+              'applyMs=${_now().difference(applyStartedAt).inMilliseconds}',
+        );
         added += result.added;
         removed += result.removed;
         unavailable += result.unavailable;
         failedFiles += result.failedFiles;
+        await _recordFullFetch(local.id, failedFiles: result.failedFiles);
         await _recordCollectionSyncAt(local.id);
+        _contentFailures.recordAttempt(local.id, failed: false);
       } catch (error, stackTrace) {
         failedCollections++;
+        _contentFailures.recordAttempt(local.id, failed: true);
         AppLogger.log(
           'CommunitySync',
           'collection sync failed localId=${local.id} remoteId=${local.remoteId}: $error',
@@ -303,7 +401,15 @@ class CommunitySyncService {
       }
     }
 
-    if (scanned == 0) return const CommunitySyncThrottled();
+    AppLogger.log(
+      'CommunitySync',
+      'event=sync_summary scanned=$scanned unchanged=$unchanged '
+          'added=$added removed=$removed failed=$failedCollections',
+    );
+    // 全部未变化与无需同步同样返回 Throttled，资源库不会因此重新加载。
+    if (scanned == 0 || scanned == unchanged) {
+      return const CommunitySyncThrottled();
+    }
 
     return CommunitySyncCompleted(
       collectionsScanned: scanned,
@@ -317,16 +423,28 @@ class CommunitySyncService {
     );
   }
 
-  /// 拉取单个已加入合集的全部详情页；第一页 404 返回 null 表示合集已下架。
+  /// 拉取单个已加入合集的详情页；第一页 404 返回 null 表示合集已下架。
+  ///
+  /// [unchangedRevision] 为本地记录的内容版本：第一页 updatedAt 与之一致时只返回第一页，
+  /// 标记为未变化，避免为没有变化的合集拉取全部分页。
   Future<_CommunityCollectionSnapshot?> _fetchCollection(
-    String collectionId,
-  ) async {
+    String collectionId, {
+    DateTime? unchangedRevision,
+  }) async {
     final result = <CommunityCollectionFile>[];
     late final CommunityCollectionDetailPage firstPage;
     try {
       firstPage = await _api.getCollectionDetail(collectionId);
     } on CommunityCollectionNotFound {
       return null;
+    }
+    if (unchangedRevision != null &&
+        _isSameRevision(unchangedRevision, firstPage.collection.updatedAt)) {
+      return _CommunityCollectionSnapshot(
+        collection: firstPage.collection,
+        files: const [],
+        unchanged: true,
+      );
     }
     result.addAll(firstPage.items);
     var cursor = firstPage.nextCursor;
@@ -341,6 +459,53 @@ class CommunitySyncService {
     );
   }
 
+  /// 本地以整秒保存更新时间，比较前统一到秒，避免远端毫秒被截断后误判为有变化。
+  static bool _isSameRevision(DateTime local, DateTime remote) =>
+      local.millisecondsSinceEpoch ~/ 1000 ==
+      remote.millisecondsSinceEpoch ~/ 1000;
+
+  String _lastFullFetchKey(String localCollectionId) =>
+      '$_lastFullFetchKeyPrefix$localCollectionId';
+
+  /// 未变化跳过的前提：非强制、非待补全、未下架、有偏好存储，且距上次完整拉取未超过兜底周期。
+  /// 缺少完整拉取记录（首次同步或升级后）时一律完整拉取。
+  bool _canSkipUnchanged(db.Collection local, {required bool force}) {
+    final prefs = _preferences;
+    if (force || prefs == null) return false;
+    if (local.communityContentPending || local.deprecatedAt != null) {
+      return false;
+    }
+    final lastFullMillis = prefs.getInt(_lastFullFetchKey(local.id));
+    if (lastFullMillis == null) return false;
+    final age = _now().difference(
+      DateTime.fromMillisecondsSinceEpoch(lastFullMillis),
+    );
+    return age >= Duration.zero && age < fullFetchInterval;
+  }
+
+  /// 完整拉取并应用后记录时间。移除文件失败时删除记录：该失败发生在事务之外，
+  /// 合集 updatedAt 已前进，若不删除，下次扫描会误判为未变化而不再重试移除。
+  Future<void> _recordFullFetch(
+    String localCollectionId, {
+    required int failedFiles,
+  }) async {
+    final prefs = _preferences;
+    if (prefs == null) return;
+    final key = _lastFullFetchKey(localCollectionId);
+    if (failedFiles > 0) {
+      await prefs.remove(key);
+      AppLogger.log(
+        'CommunitySync',
+        'event=full_fetch_cleared target=${_shortId(localCollectionId)} '
+            'failedFiles=$failedFiles',
+      );
+      return;
+    }
+    await prefs.setInt(key, _now().millisecondsSinceEpoch);
+  }
+
+  /// 标记下架但不清除待补全标记：从未展示过的订阅仍无资料，保持隐藏；
+  /// 已展示过的合集本身不是待补全，标记不受影响。
   Future<void> _markDeprecated(String localId) async {
     final now = _now();
     await (_db.update(
@@ -392,6 +557,12 @@ class CommunitySyncService {
     var failedFiles = 0;
 
     await _db.transaction(() async {
+      final current = await _db.collectionDao.getById(local.id);
+      if (current == null ||
+          current.deletedAt != null ||
+          current.syncOwnerUserId != local.syncOwnerUserId) {
+        throw StateError('社区订阅已移除，丢弃迟到的内容刷新');
+      }
       for (final file in files) {
         final existingInCollection = localByRemoteId[file.id];
         final alreadyLinked = existingInCollection != null;
@@ -476,6 +647,7 @@ class CommunitySyncService {
       )..where((t) => t.id.equals(local.id))).write(
         db.CollectionsCompanion(
           source: const Value('community'),
+          communityContentPending: const Value(false),
           name: Value(catalogEntry.name),
           description: Value(catalogEntry.description),
           coverUrl: Value(catalogEntry.coverUrl),
@@ -541,5 +713,6 @@ CommunitySyncService communitySyncService(Ref ref) {
     api: ref.watch(communityCollectionApiProvider),
     fileLifecycle: ref.watch(communityFileLifecycleServiceProvider),
     preferences: ref.read(sharedPreferencesProvider),
+    contentFailures: ref.watch(communityContentFailureStoreProvider),
   );
 }

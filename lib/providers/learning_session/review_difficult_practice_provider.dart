@@ -1,7 +1,7 @@
 /// 复习难句补练 Provider
 ///
 /// 两种模式：
-/// 1. **盲听模式**：使用 [SentencePlaybackEngine] 播放 N 遍，句间停顿后自动推进。
+/// 1. **盲听模式**：使用 [SentencePlaybackDriver] 播放 N 遍，句间停顿后自动推进。
 /// 2. **跟读模式**：使用 [RepeatFlowEngine] 驱动 play→record→interval 流程。
 ///
 /// 用户可随时「偷看」字幕或按「听不懂」进入跟读模式。
@@ -30,6 +30,7 @@ import '../blind_flow/blind_practice_flow_engine.dart';
 import '../blind_flow/blind_practice_flow_phase.dart';
 import '../blind_flow/blind_practice_flow_state.dart';
 import '../learning_progress_provider.dart';
+import '../learning_settings_provider.dart';
 import '../difficult_practice_prefs_provider.dart';
 import '../favorite_sentence_lifecycle_provider.dart';
 import '../media_engine/media_engine_provider.dart';
@@ -41,7 +42,8 @@ import '../settings_provider.dart';
 import '../speech/speech_recording_controller.dart';
 import 'intensive_listen_playback_driver.dart';
 import 'learning_session_provider.dart';
-import 'sentence_playback_engine.dart' show listenAndRepeatPauseCalculator;
+import 'sentence_practice_defaults.dart' show listenAndRepeatPauseCalculator;
+import '../../models/sentence_playback_ranges.dart';
 
 part 'review_difficult_practice_provider.g.dart';
 
@@ -216,6 +218,9 @@ class ReviewDifficultPracticeState {
 /// 难句补练 Provider
 @riverpod
 class ReviewDifficultPractice extends _$ReviewDifficultPractice {
+  SentencePlaybackRanges _playbackRanges =
+      const SentencePlaybackRanges.disabled();
+
   /// 难句列表
   List<Sentence> _sentences = [];
 
@@ -279,6 +284,8 @@ class ReviewDifficultPractice extends _$ReviewDifficultPractice {
     // 监听录音状态变化 → 桥接到跟读引擎
     ref.listen(speechRecordingControllerProvider, _onRecordingStateChanged);
 
+    // 页面状态变化（自动推进、快捷键操作等）都算学习活动，空闲时长从最后一次变化起算。
+    listenSelf((previous, next) => markStudyActivity());
     ref.onDispose(() {
       unawaited(_disposePlayerOnProviderDispose());
     });
@@ -298,8 +305,11 @@ class ReviewDifficultPractice extends _$ReviewDifficultPractice {
     SentencePlaybackDriver? playbackDriver,
     SenseGroupRangePlayback? senseGroupRangePlayback,
     bool hasVideo = false,
+    SentencePlaybackRanges playbackRanges =
+        const SentencePlaybackRanges.disabled(),
   }) async {
     _studySessionGeneration += 1;
+    _playbackRanges = playbackRanges;
     await _disposeStudySessionTimer();
     _settingsSlot = settingsSlot;
     await _playback.invalidateSession();
@@ -353,7 +363,11 @@ class ReviewDifficultPractice extends _$ReviewDifficultPractice {
       studyTimeService: _studyTimeService,
       stage: StudyStage.reviewDifficultPractice,
       activityGate: ref.read(studyActivityGateProvider),
+      // 自动流程在后台（含桌面窗口失焦或被遮挡）仍会继续播放，播放期间照常计时。
+      allowBackgroundPlayback: true,
       idleTimeout: const Duration(minutes: 2),
+      hasOngoingActivity: _hasOngoingStudyActivity,
+      isMediaPlaying: _isStudyMediaPlaying,
       logScope: 'ReviewDifficultPracticeTimer',
     );
     _studySessionTimer = timer;
@@ -367,6 +381,24 @@ class ReviewDifficultPractice extends _$ReviewDifficultPractice {
 
   /// 标记页面上的用户活动，供 [StudyActivityDetector] 调用。
   void markStudyActivity() => _studySessionTimer?.markActivity();
+
+  /// 媒体是否实际在播放；后台只在播放期间累计学习时长。
+  bool _isStudyMediaPlaying() => ref.mounted && state.isPlaying;
+
+  /// 页面是否仍在自动播放、倒计时或录音；自动流程不需要手势，空闲判断不能截断它。
+  bool _hasOngoingStudyActivity() {
+    if (!ref.mounted) return false;
+    final current = state;
+    final isCountingDown =
+        current.isPauseBetweenPlays ||
+        current.isPauseBetweenSentences ||
+        current.isPostEvalCountdown;
+    final recordingPhase = ref.read(speechRecordingControllerProvider).phase;
+    return current.isPlaying ||
+        (isCountingDown && !current.isCountdownPaused) ||
+        recordingPhase == SpeechRecordingPhase.awaitingSpeech ||
+        recordingPhase == SpeechRecordingPhase.speaking;
+  }
 
   /// 暂停完成弹窗期间的页面学习计时。
   void pauseStudySession() => _studySessionTimer?.pause();
@@ -492,9 +524,14 @@ class ReviewDifficultPractice extends _$ReviewDifficultPractice {
     _repeatResumePosition = null;
     final sentence = currentSentence;
     final position = _playback.currentPosition;
-    if (sentence != null &&
-        position >= sentence.startTime &&
-        position < sentence.endTime) {
+    AppLogger.log(
+      'PlayGap',
+      'event=pause-position source=reviewDifficult gap=${_playbackRanges.isEnabled ? 'on' : 'off'} '
+          'positionMs=${position.inMilliseconds} '
+          'sentenceIndex=${sentence?.index ?? 'none'} '
+          'inRange=${sentence != null && _playbackRanges.contains(sentence, position)}',
+    );
+    if (sentence != null && _playbackRanges.contains(sentence, position)) {
       final resumeFromSentenceStart = ref
           .read(appSettingsProvider)
           .resumeFromSentenceStartEnabled;
@@ -967,6 +1004,9 @@ class ReviewDifficultPractice extends _$ReviewDifficultPractice {
         getRepeatCount: (_) => state.targetRepeatCount,
         getIntervalDuration: (s) => listenAndRepeatPauseCalculator(s.duration),
         isManualMode: () => state.isManualMode,
+        shouldReviewRecording: () => ref
+            .read(learningSettingsProvider)
+            .shouldReviewListenAndRepeatRecording,
       ),
     );
 

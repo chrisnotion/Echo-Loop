@@ -1,12 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:echo_loop/analytics/analytics_providers.dart';
 import 'package:echo_loop/analytics/analytics_service.dart';
 import 'package:echo_loop/analytics/models/event_names.dart';
-import 'package:echo_loop/features/account_usage/providers/account_usage_provider.dart';
-import 'package:echo_loop/features/account_usage/screens/account_usage_screen.dart';
 import 'package:echo_loop/features/auth/screens/email_sign_in_screen.dart';
 import 'package:echo_loop/features/auth/screens/login_screen.dart';
+import 'package:echo_loop/features/auth/auth_display_provider.dart';
 import 'package:echo_loop/features/auth/screens/account_screen.dart';
 import 'package:echo_loop/features/auth/providers/auth_providers.dart';
 import 'package:echo_loop/l10n/app_localizations.dart';
@@ -17,7 +17,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -26,6 +25,7 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../helpers/mock_providers.dart';
+import '../../helpers/toast_helpers.dart';
 
 class _MockAnalyticsService extends Mock implements AnalyticsService {}
 
@@ -159,6 +159,54 @@ void main() {
     ).called(1);
   });
 
+  testWidgets('登录进行中只有所选按钮显示加载，其它入口暂时禁用', (tester) async {
+    final appleSignIn = Completer<void>();
+    await tester.pumpWidget(
+      _app(
+        _authRouter(
+          isAppleSignInSupported: true,
+          isGoogleSignInSupported: true,
+          onAppleSignIn: () => appleSignIn.future,
+          onGoogleSignIn: () async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Continue with Apple'));
+    await tester.pump();
+
+    Finder button(String label) =>
+        find.ancestor(of: find.text(label), matching: find.byType(OutlinedButton));
+    expect(
+      find.descendant(
+        of: button('Continue with Apple'),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: button('Continue with Google'),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
+    expect(
+      tester.widget<OutlinedButton>(button('Continue with Google')).onPressed,
+      isNull,
+    );
+
+    appleSignIn.completeError(const AuthException('failed'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(
+      tester.widget<OutlinedButton>(button('Continue with Google')).onPressed,
+      isNotNull,
+    );
+    await dismissToasts(tester);
+  });
+
   testWidgets('Apple 和 Google 登录入口记录对应方式', (tester) async {
     final analytics = _MockAnalyticsService();
     when(() => analytics.track(any(), any())).thenAnswer((_) async {});
@@ -205,6 +253,7 @@ void main() {
         EventParams.method: 'google',
       }),
     ).called(1);
+    await dismissToasts(tester);
   });
 
   testWidgets('登录入口默认只显示登录方式，不显示邮箱表单', (tester) async {
@@ -337,6 +386,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Google identity token is missing.'), findsNothing);
+    await dismissToasts(tester);
   });
 
   testWidgets('Google 服务版本过低时显示明确设备文案', (tester) async {
@@ -375,6 +425,7 @@ void main() {
       ),
       findsNothing,
     );
+    await dismissToasts(tester);
   });
 
   testWidgets('用户取消 Google 登录后停留在主登录页且不显示错误', (tester) async {
@@ -425,6 +476,7 @@ void main() {
     expect(find.text('Source Page'), findsNothing);
     expect(find.text('Authentication is not configured yet.'), findsOneWidget);
     expect(find.text('Supabase auth is not configured.'), findsNothing);
+    await dismissToasts(tester);
   });
 
   testWidgets('用户取消 Apple 登录后停留在主登录页且不显示错误', (tester) async {
@@ -650,6 +702,7 @@ void main() {
       find.text('Verification code is incorrect or expired.'),
       findsOneWidget,
     );
+    await dismissToasts(tester);
   });
 
   testWidgets('邮箱验证码校验失败后使用当前中文界面语言提示', (tester) async {
@@ -679,6 +732,7 @@ void main() {
     expect(find.text('使用邮箱验证码继续'), findsNothing);
     expect(find.text('Source Page'), findsNothing);
     expect(find.text('验证码不正确或已过期。'), findsOneWidget);
+    await dismissToasts(tester);
   });
 
   testWidgets('OTP 阶段返回直接离开认证页，避免页内退回邮箱态', (tester) async {
@@ -719,6 +773,7 @@ void main() {
 
     expect(resentEmail, 'resend@example.com');
     expect(find.text('A new code has been sent.'), findsOneWidget);
+    await dismissToasts(tester);
   });
 
   testWidgets('OTP 阶段修改邮箱会清空验证码状态并回到发送态', (tester) async {
@@ -866,77 +921,6 @@ void main() {
     expect(find.text('mbfpw8sd...@erelay.appleid.com'), findsNothing);
   });
 
-  testWidgets('账号页点击用量入口进入用量页', (tester) async {
-    final session = Session(
-      accessToken: 'token',
-      tokenType: 'bearer',
-      user: User(
-        id: 'user-1',
-        appMetadata: const {
-          'provider': 'apple',
-          'providers': ['apple'],
-        },
-        userMetadata: const {},
-        aud: 'authenticated',
-        email: 'mbfpw8sdy7@privaterelay.appleid.com',
-        createdAt: '2026-06-04T00:00:00.000Z',
-      ),
-      refreshToken: 'refresh',
-    );
-    final router = GoRouter(
-      initialLocation: AppRoutes.account,
-      routes: [
-        GoRoute(
-          path: AppRoutes.account,
-          builder: (context, state) => const AccountScreen(),
-        ),
-        GoRoute(
-          path: AppRoutes.accountUsage,
-          builder: (context, state) => const AccountUsageScreen(),
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: dedupeOverrides([
-          supabaseSessionProvider.overrideWith((ref) => Stream.value(session)),
-          accountUsageProvider.overrideWith((ref) => Future.value(null)),
-        ]),
-        child: MaterialApp.router(
-          locale: const Locale('en'),
-          supportedLocales: const [Locale('en'), Locale('zh')],
-          localizationsDelegates: const [
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          theme: AppTheme.light(),
-          routerConfig: router,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // 账户页头像区也有 SVG，因此按资源名精确匹配 gauge 图标。
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is SvgPicture &&
-            widget.bytesLoader is SvgAssetLoader &&
-            (widget.bytesLoader as SvgAssetLoader).assetName ==
-                'assets/icon/gauge.svg',
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.text("This month's usage"));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(AccountUsageScreen), findsOneWidget);
-  });
-
   testWidgets('账号页长按或右键邮箱弹出复制菜单，复制完整邮箱并提示', (tester) async {
     final copiedTexts = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -1023,6 +1007,7 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 1));
+    await dismissToasts(tester);
   });
 
   testWidgets('账号页 Apple 邮箱不可用时显示邮箱暂不可用，不暴露用户 ID', (tester) async {

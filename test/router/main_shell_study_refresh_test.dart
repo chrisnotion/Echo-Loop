@@ -14,7 +14,7 @@ import 'package:echo_loop/database/providers.dart';
 import 'package:echo_loop/l10n/app_localizations.dart';
 import 'package:echo_loop/providers/startup_bootstrap_provider.dart';
 import 'package:echo_loop/providers/study_stats_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
+import 'package:echo_loop/providers/learning_session/favorite_review_due_count_provider.dart';
 import 'package:echo_loop/providers/media_playback/media_playback_provider.dart';
 import 'package:echo_loop/models/media_playback_state.dart';
 import 'package:echo_loop/router/app_router.dart';
@@ -24,25 +24,16 @@ import 'package:echo_loop/models/study_stage.dart';
 
 import '../helpers/mock_providers.dart';
 
-class _RecordingListeningPractice extends FakeListeningPractice {
+class _RecordingMediaPlayback extends MediaPlayback {
   int finishCalls = 0;
 
-  @override
-  int beginStudyPage() => 1;
-
-  @override
-  Future<void> finishStudyPage({int? generation}) {
-    finishCalls++;
-    return Future<void>.value();
-  }
-}
-
-class _IdleMediaPlayback extends MediaPlayback {
   @override
   MediaPlaybackState build() => const MediaPlaybackState();
 
   @override
-  Future<void> finishStudyPage({int? generation}) => Future<void>.value();
+  Future<void> finishStudyPage({int? generation}) async {
+    finishCalls++;
+  }
 }
 
 class _PendingStartupController extends LocalStartupController {
@@ -55,13 +46,13 @@ void main() {
 
   late AppDatabase database;
   late GoRouter router;
-  late _RecordingListeningPractice recordingListeningPractice;
+  late _RecordingMediaPlayback mediaPlayback;
 
   setUp(() {
     database = AppDatabase(
       NativeDatabase.memory(setup: configureAppDatabaseConnection),
     );
-    recordingListeningPractice = _RecordingListeningPractice();
+    mediaPlayback = _RecordingMediaPlayback();
     router = GoRouter(
       navigatorKey: rootNavigatorKey,
       observers: [rootRouteObserver],
@@ -198,10 +189,7 @@ void main() {
           dailyShareUserIdProvider.overrideWithValue(null),
           appDatabaseProvider.overrideWithValue(database),
           localStartupProvider.overrideWith(_PendingStartupController.new),
-          listeningPracticeProvider.overrideWith(
-            () => recordingListeningPractice,
-          ),
-          mediaPlaybackProvider.overrideWith(_IdleMediaPlayback.new),
+          mediaPlaybackProvider.overrideWith(() => mediaPlayback),
         ]),
         child: Consumer(
           builder: (context, ref, child) {
@@ -243,8 +231,68 @@ void main() {
     await playerRoute;
     await tester.pump();
 
-    expect(recordingListeningPractice.finishCalls, 1);
+    expect(mediaPlayback.finishCalls, 1);
     expect(find.text('0'), findsOneWidget);
     await tester.pump();
+  });
+
+  testWidgets('返回 Study 时重新读取收藏复习到期数量', (tester) async {
+    var sentenceDueCount = 2;
+    var vocabularyDueCount = 3;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: dedupeOverrides([
+          dailyShareUserIdProvider.overrideWithValue(null),
+          appDatabaseProvider.overrideWithValue(database),
+          localStartupProvider.overrideWith(_PendingStartupController.new),
+          mediaPlaybackProvider.overrideWith(() => mediaPlayback),
+          favoriteSentenceDueCountProvider.overrideWith(
+            (ref) async => sentenceDueCount,
+          ),
+          favoriteVocabularyDueCountProvider.overrideWith(
+            (ref) async => vocabularyDueCount,
+          ),
+        ]),
+        child: Consumer(
+          builder: (context, ref, child) {
+            final sentences = ref.watch(favoriteSentenceDueCountProvider).value;
+            final vocabulary = ref
+                .watch(favoriteVocabularyDueCountProvider)
+                .value;
+            return Directionality(
+              textDirection: TextDirection.ltr,
+              child: Stack(
+                children: [
+                  MaterialApp.router(
+                    localizationsDelegates: const [
+                      AppLocalizations.delegate,
+                      GlobalMaterialLocalizations.delegate,
+                      GlobalWidgetsLocalizations.delegate,
+                      GlobalCupertinoLocalizations.delegate,
+                    ],
+                    supportedLocales: const [Locale('en'), Locale('zh')],
+                    routerConfig: router,
+                  ),
+                  Text('due $sentences/$vocabulary'),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('due 2/3'), findsOneWidget);
+
+    final reviewRoute = router.push<void>('/free-player-immediate');
+    await tester.pumpAndSettle();
+    sentenceDueCount = 0;
+    vocabularyDueCount = 1;
+    router.pop();
+    await reviewRoute;
+    await tester.pumpAndSettle();
+
+    expect(find.text('due 0/1'), findsOneWidget);
   });
 }

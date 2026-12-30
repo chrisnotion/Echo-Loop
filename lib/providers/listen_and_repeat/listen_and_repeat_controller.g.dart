@@ -49,7 +49,7 @@ final class ListenAndRepeatControllerProvider
 }
 
 String _$listenAndRepeatControllerHash() =>
-    r'b8cfbb0a69980a1f0d03cbc47c5bf55adcb076f1';
+    r'265a641b4ef941dcb1739598681f6b371797359f';
 
 /// 跟读会话控制器
 

@@ -7,13 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:echo_loop/models/collection.dart';
 import 'package:echo_loop/screens/library_screen.dart';
+import 'package:echo_loop/widgets/common/pinned_badge.dart';
 import 'package:echo_loop/widgets/common/svg_action_icon.dart';
 import 'package:echo_loop/providers/settings_provider.dart';
 import 'package:echo_loop/providers/audio_library_provider.dart';
 import 'package:echo_loop/providers/collection_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/features/user_region/user_region_providers.dart';
+import 'package:echo_loop/features/community_collections/providers/community_content_failure_provider.dart';
+import 'package:echo_loop/services/app_logger.dart';
 
 import '../helpers/mock_providers.dart';
 import '../helpers/test_app.dart';
@@ -22,6 +23,16 @@ import '../helpers/test_app.dart';
 Finder svgIcon(String assetName) => find.byWidgetPredicate(
   (widget) => widget is SvgActionIcon && widget.assetName == assetName,
 );
+
+/// 固定资料加载失败的社区合集，避免测试依赖真实同步。
+class _FixedCommunityContentFailures extends CommunityContentFailures {
+  _FixedCommunityContentFailures(this._ids);
+
+  final Set<String> _ids;
+
+  @override
+  Set<String> build() => _ids;
+}
 
 void main() {
   group('LibraryScreen（合集视图）', () {
@@ -62,7 +73,9 @@ void main() {
       });
 
       testWidgets('列表视图模式下合集列表正确显示', (tester) async {
-        final updatedAt = DateTime.now().subtract(const Duration(minutes: 5));
+        final now = DateTime.now();
+        final updatedAt = now.subtract(const Duration(minutes: 1));
+        final latestResourceDate = now.subtract(const Duration(minutes: 5));
         final c1 = createTestCollection(
           id: '1',
           name: 'English Lessons',
@@ -81,7 +94,26 @@ void main() {
             const LibraryScreen(),
             overrides: dedupeOverrides([
               appSettingsProvider.overrideWith(() => TestAppSettings()),
-              audioLibraryProvider.overrideWith(() => TestAudioLibrary()),
+              audioLibraryProvider.overrideWith(
+                () => TestAudioLibrary(
+                  AudioLibraryState(
+                    audioItems: [
+                      createTestAudioItem(
+                        id: 'a1',
+                        addedDate: latestResourceDate,
+                      ),
+                      createTestAudioItem(
+                        id: 'a2',
+                        addedDate: now.subtract(const Duration(minutes: 10)),
+                      ),
+                      createTestAudioItem(
+                        id: 'a3',
+                        addedDate: latestResourceDate,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               collectionListProvider.overrideWith(
                 () => TestCollectionList(
                   CollectionState(
@@ -93,10 +125,6 @@ void main() {
                   ),
                 ),
               ),
-              listeningPracticeProvider.overrideWith(
-                () => TestListeningPractice(),
-              ),
-              audioEngineProvider.overrideWith(() => TestAudioEngine()),
             ]),
           ),
         );
@@ -109,7 +137,150 @@ void main() {
         expect(find.textContaining('2 items'), findsOneWidget);
         expect(find.textContaining('1 items'), findsOneWidget);
         expect(find.textContaining('Updated 5 minutes ago'), findsNWidgets(2));
+        expect(find.textContaining('Updated a minute ago'), findsNothing);
         expect(find.textContaining('Added'), findsNothing);
+      });
+
+      testWidgets('三种合集按最新资源时间显示并记录去重诊断日志', (tester) async {
+        AppLogger.instance.clear();
+        final now = DateTime.now();
+        final updatedAt = now.subtract(const Duration(minutes: 1));
+        final localDate = now.subtract(const Duration(hours: 6));
+        final communityDate = now.subtract(const Duration(hours: 3));
+        final podcastDate = now.subtract(const Duration(hours: 2));
+        final local = createTestCollection(
+          id: 'local',
+          name: 'Local',
+          updatedAt: updatedAt,
+        );
+        final community = createTestCollection(
+          id: 'community',
+          name: 'Community',
+          updatedAt: updatedAt,
+        ).copyWith(source: CollectionSource.community);
+        final podcast = createTestCollection(
+          id: 'podcast',
+          name: 'Podcast Lessons',
+          updatedAt: updatedAt,
+        ).copyWith(source: CollectionSource.podcast);
+        final audioLibrary = TestAudioLibrary(
+          AudioLibraryState(
+            audioItems: [
+              createTestAudioItem(id: 'local-item', addedDate: localDate),
+              createTestAudioItem(
+                id: 'community-item',
+                addedDate: now,
+              ).copyWith(originalDate: communityDate),
+              createTestAudioItem(
+                id: 'podcast-item',
+                addedDate: now,
+              ).copyWith(originalDate: podcastDate),
+            ],
+          ),
+        );
+        final collectionList = TestCollectionList(
+          CollectionState(
+            rawCollections: [local, community, podcast],
+            audioIdsMap: {
+              'local': ['local-item'],
+              'community': ['community-item'],
+              'podcast': ['podcast-item'],
+            },
+          ),
+        );
+
+        await tester.pumpWidget(
+          createTestScreen(
+            const LibraryScreen(),
+            overrides: dedupeOverrides([
+              appSettingsProvider.overrideWith(() => TestAppSettings()),
+              audioLibraryProvider.overrideWith(() => audioLibrary),
+              collectionListProvider.overrideWith(() => collectionList),
+            ]),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Updated 6 hours ago'), findsOneWidget);
+        expect(find.textContaining('Updated 3 hours ago'), findsOneWidget);
+        expect(find.textContaining('Updated 2 hours ago'), findsOneWidget);
+        expect(find.textContaining('Updated a minute ago'), findsNothing);
+
+        List<LogEntry> resourceTimeLogs() => AppLogger.instance.entries
+            .where((entry) => entry.tag == '合集资源时间')
+            .toList();
+
+        final initialLogs = resourceTimeLogs();
+        expect(initialLogs, hasLength(3));
+        final podcastLog = initialLogs.singleWhere(
+          (entry) => entry.message.contains('collectionId=podcast'),
+        );
+        expect(podcastLog.message, contains('dateBasis=发布日期'));
+        expect(
+          podcastLog.message,
+          contains('latestResourceAt=${podcastDate.toIso8601String()}'),
+        );
+        expect(
+          podcastLog.message,
+          contains('collectionUpdatedAt=${updatedAt.toIso8601String()}'),
+        );
+        expect(
+          podcastLog.message,
+          contains('displayText="Updated 2 hours ago"'),
+        );
+
+        await audioLibrary.addAudioItem(
+          createTestAudioItem(id: 'not-a-member', addedDate: now),
+        );
+        await tester.pumpAndSettle();
+        expect(resourceTimeLogs(), hasLength(3));
+
+        final newestPodcastDate = now.subtract(const Duration(hours: 1));
+        await audioLibrary.addAudioItem(
+          createTestAudioItem(
+            id: 'new-podcast-item',
+            addedDate: now,
+          ).copyWith(originalDate: newestPodcastDate),
+        );
+        await collectionList.addAudioToCollection(
+          'podcast',
+          'new-podcast-item',
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Updated about an hour ago'),
+          findsOneWidget,
+        );
+        expect(resourceTimeLogs(), hasLength(4));
+        expect(
+          resourceTimeLogs().last.message,
+          contains('latestResourceAt=${newestPodcastDate.toIso8601String()}'),
+        );
+      });
+
+      testWidgets('空合集只显示素材数量，不显示更新时间', (tester) async {
+        final empty = createTestCollection(id: 'empty', name: 'Empty');
+
+        await tester.pumpWidget(
+          createTestScreen(
+            const LibraryScreen(),
+            overrides: dedupeOverrides([
+              collectionListProvider.overrideWith(
+                () => TestCollectionList(
+                  CollectionState(
+                    rawCollections: [empty],
+                    audioIdsMap: const {'empty': []},
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('0 items'), findsOneWidget);
+        expect(find.textContaining('Updated'), findsNothing);
       });
 
       testWidgets('中国地区本地合集列表使用已保存的中国封面 URL', (tester) async {
@@ -259,7 +430,7 @@ void main() {
         expect(find.text('Shared'), findsNothing);
       });
 
-      testWidgets('置顶合集使用淡背景色标记', (tester) async {
+      testWidgets('置顶合集右上角显示图钉角标，背景与未置顶一致', (tester) async {
         final c = createTestCollection(
           id: '1',
           name: 'Starred',
@@ -275,17 +446,14 @@ void main() {
               collectionListProvider.overrideWith(
                 () => TestCollectionList(CollectionState(rawCollections: [c])),
               ),
-              listeningPracticeProvider.overrideWith(
-                () => TestListeningPractice(),
-              ),
-              audioEngineProvider.overrideWith(() => TestAudioEngine()),
             ]),
           ),
         );
         await tester.pumpAndSettle();
 
+        expect(find.byType(PinnedBadge), findsOneWidget);
         final card = tester.widget<Card>(find.byType(Card).first);
-        expect(card.color, isNotNull);
+        expect(card.color, isNull);
       });
 
       testWidgets('加载中显示进度指示器', (tester) async {
@@ -299,10 +467,6 @@ void main() {
                 () =>
                     TestCollectionList(const CollectionState(isLoading: true)),
               ),
-              listeningPracticeProvider.overrideWith(
-                () => TestListeningPractice(),
-              ),
-              audioEngineProvider.overrideWith(() => TestAudioEngine()),
             ]),
           ),
         );
@@ -328,13 +492,39 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.byKey(const ValueKey('collection-option-podcast')),
+          find.byKey(const ValueKey('collection-option-discover')),
           findsOneWidget,
         );
-        expect(find.text('New Collection'), findsOneWidget);
-        expect(find.text('Add audio or video'), findsOneWidget);
-        expect(find.text('Subscribe Podcast'), findsOneWidget);
-        expect(find.text('Add with Apple Podcasts or RSS'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('collection-option-cloud')),
+          findsOneWidget,
+        );
+        expect(find.text('Baidu Netdisk'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('collection-option-cloud')));
+        await tester.pumpAndSettle();
+        expect(find.text('Baidu Netdisk'), findsOneWidget);
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+        expect(find.text('New Local Collection'), findsOneWidget);
+        final discoverTile = find.byKey(
+          const ValueKey('collection-option-discover'),
+        );
+        expect(
+          find.descendant(
+            of: discoverTile,
+            matching: find.text('Discover Resources'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: discoverTile,
+            matching: find.text(
+              'Podcasts, TOEFL, IELTS, CET-4/6, Interpreting...',
+            ),
+          ),
+          findsOneWidget,
+        );
 
         await tester.tap(find.byKey(const ValueKey('collection-option-local')));
         await tester.pumpAndSettle();
@@ -368,21 +558,21 @@ void main() {
         expect(enabledButton.onPressed, isNotNull);
       });
 
-      testWidgets('点击「订阅 Podcast」关闭 sheet 并进入统一订阅页', (tester) async {
+      testWidgets('点击「发现资源」关闭 sheet 并进入发现页', (tester) async {
         await tester.pumpWidget(createTestScreen(const LibraryScreen()));
         await tester.pumpAndSettle();
 
         await tester.tap(svgIcon('assets/icon/plus.svg').first);
         await tester.pumpAndSettle();
         await tester.tap(
-          find.byKey(const ValueKey('collection-option-podcast')),
+          find.byKey(const ValueKey('collection-option-discover')),
         );
         await tester.pumpAndSettle();
 
-        // sheet 关闭并跳转到统一的 Podcast 搜索与订阅页（stub）。
-        expect(find.text('Podcast Subscribe'), findsOneWidget);
+        // sheet 关闭并跳转到发现页（stub）。
+        expect(find.text('Discover Page'), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('collection-option-podcast')),
+          find.byKey(const ValueKey('collection-option-discover')),
           findsNothing,
         );
       });
@@ -418,10 +608,6 @@ void main() {
               collectionListProvider.overrideWith(
                 () => TestCollectionList(CollectionState(rawCollections: [c])),
               ),
-              listeningPracticeProvider.overrideWith(
-                () => TestListeningPractice(),
-              ),
-              audioEngineProvider.overrideWith(() => TestAudioEngine()),
             ]),
           ),
         );
@@ -438,8 +624,9 @@ void main() {
         await tester.tap(find.text('Pin to Top'));
         await tester.pumpAndSettle();
 
+        expect(find.byType(PinnedBadge), findsOneWidget);
         final card = tester.widget<Card>(find.byType(Card).first);
-        expect(card.color, isNotNull);
+        expect(card.color, isNull);
       });
 
       testWidgets('删除合集时删除独占音频并保留其他合集引用的音频', (tester) async {
@@ -467,10 +654,6 @@ void main() {
               appSettingsProvider.overrideWith(() => TestAppSettings()),
               audioLibraryProvider.overrideWith(() => audioLib),
               collectionListProvider.overrideWith(() => collectionList),
-              listeningPracticeProvider.overrideWith(
-                () => TestListeningPractice(),
-              ),
-              audioEngineProvider.overrideWith(() => TestAudioEngine()),
             ]),
           ),
         );
@@ -483,9 +666,10 @@ void main() {
         await tester.tap(find.text('Delete'));
         await tester.pumpAndSettle();
 
+        expect(find.text('Delete "test"?'), findsOneWidget);
         expect(
           find.text(
-            "Materials in this collection and their learning records will also be deleted. Materials that are also in other collections won't be affected.",
+            "Learning records and saved sentences and vocabulary will also be deleted. This cannot be undone.",
           ),
           findsOneWidget,
         );
@@ -510,6 +694,104 @@ void main() {
         keepAudioLibraryAlive.close();
       });
 
+      for (final source in [
+        CollectionSource.community,
+        CollectionSource.cloudDrive,
+        CollectionSource.podcast,
+      ]) {
+        testWidgets('${source.name} 合集菜单与确认弹窗统一使用「移除」', (tester) async {
+          final collection = createTestCollection(
+            id: 'c1',
+            name: 'Test Collection',
+          ).copyWith(source: source);
+          await tester.pumpWidget(
+            createTestScreen(
+              const LibraryScreen(),
+              overrides: dedupeOverrides([
+                collectionListProvider.overrideWith(
+                  () => TestCollectionList(
+                    CollectionState(rawCollections: [collection]),
+                  ),
+                ),
+              ]),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const Key('collection_list_menu_hit_area')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Remove'), findsOneWidget);
+          expect(find.text('Delete'), findsNothing);
+
+          // 社区合集移除前需先登录，确认弹窗不在此覆盖。
+          if (source == CollectionSource.community) return;
+          await tester.tap(find.text('Remove'));
+          await tester.pumpAndSettle();
+          expect(find.text('Remove "Test Collection"?'), findsOneWidget);
+          expect(find.widgetWithText(FilledButton, 'Remove'), findsOneWidget);
+        });
+      }
+
+      testWidgets('网盘与播客标题对齐、角标颜色不同，网盘可编辑封面', (tester) async {
+        final drive =
+            createTestCollection(
+              id: 'drive',
+              name: 'English Drive',
+              isPinned: true,
+            ).copyWith(
+              source: CollectionSource.cloudDrive,
+              cloudFolder: (
+                provider: 'baidu',
+                accountId: '1',
+                path: '/English',
+              ),
+            );
+        final podcast = createTestCollection(
+          id: 'podcast',
+          name: 'English Podcast',
+        ).copyWith(source: CollectionSource.podcast);
+        await tester.pumpWidget(
+          createTestScreen(
+            const LibraryScreen(),
+            overrides: dedupeOverrides([
+              collectionListProvider.overrideWith(
+                () => TestCollectionList(
+                  CollectionState(rawCollections: [drive, podcast]),
+                ),
+              ),
+            ]),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(find.text(drive.name)).dx,
+          tester.getTopLeft(find.text(podcast.name)).dx,
+        );
+        Color? badgeColor(String label) {
+          final badge = tester.widget<Container>(
+            find
+                .ancestor(
+                  of: find.text(label),
+                  matching: find.byType(Container),
+                )
+                .first,
+          );
+          return (badge.decoration as BoxDecoration).color;
+        }
+
+        expect(badgeColor('Cloud'), isNot(badgeColor('Podcast')));
+        await tester.tap(
+          find.byKey(const Key('collection_list_menu_hit_area')).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit Collection'), findsOneWidget);
+        expect(find.byTooltip('Add cover'), findsOneWidget);
+      });
+
       testWidgets('Podcast 合集菜单显示重命名和详情，不显示刷新', (tester) async {
         final c =
             createTestCollection(
@@ -529,10 +811,6 @@ void main() {
               collectionListProvider.overrideWith(
                 () => TestCollectionList(CollectionState(rawCollections: [c])),
               ),
-              listeningPracticeProvider.overrideWith(
-                () => TestListeningPractice(),
-              ),
-              audioEngineProvider.overrideWith(() => TestAudioEngine()),
             ]),
           ),
         );
@@ -576,10 +854,6 @@ void main() {
               collectionListProvider.overrideWith(
                 () => TestCollectionList(CollectionState(rawCollections: [c])),
               ),
-              listeningPracticeProvider.overrideWith(
-                () => TestListeningPractice(),
-              ),
-              audioEngineProvider.overrideWith(() => TestAudioEngine()),
             ]),
           ),
         );
@@ -596,6 +870,53 @@ void main() {
 
         expect(find.text('Last refreshed: 2026-06-15 11:52'), findsNothing);
         expect(find.text('Failed · 2026-06-15 11:52'), findsOneWidget);
+      });
+
+      testWidgets('资源库隐藏名称仍是占位的社区订阅，有名称的订阅立即展示', (tester) async {
+        final pending =
+            createTestCollection(
+              id: 'community-pending',
+              name: Collection.syncedCommunityPlaceholderName,
+            ).copyWith(
+              source: CollectionSource.community,
+              remoteId: 'remote-pending',
+              communityContentPending: true,
+            );
+        final failed =
+            createTestCollection(
+              id: 'community-failed',
+              name: 'Failed Community',
+            ).copyWith(
+              source: CollectionSource.community,
+              remoteId: 'remote-failed',
+              communityContentPending: true,
+            );
+
+        await tester.pumpWidget(
+          createTestScreen(
+            const LibraryScreen(),
+            overrides: dedupeOverrides([
+              appSettingsProvider.overrideWith(() => TestAppSettings()),
+              audioLibraryProvider.overrideWith(() => TestAudioLibrary()),
+              collectionListProvider.overrideWith(
+                () => TestCollectionList(
+                  CollectionState(rawCollections: [pending, failed]),
+                ),
+              ),
+              communityContentFailuresProvider.overrideWith(
+                () => _FixedCommunityContentFailures({'community-failed'}),
+              ),
+            ]),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Load failed'), findsOneWidget);
+        expect(
+          find.text(Collection.syncedCommunityPlaceholderName),
+          findsNothing,
+        );
+        expect(find.text('Failed Community'), findsOneWidget);
       });
     });
   });

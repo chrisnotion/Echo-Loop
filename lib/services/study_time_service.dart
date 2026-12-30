@@ -18,17 +18,23 @@ class StudyTimeService {
   final DailyStageStudyRecordDao _stageDao;
   late final StudyStatisticsDao _statisticsDao;
 
+  /// 时长的拥有者端口；为 null 时记入占位拥有者，行为与接入同步前一致。
+  final StudyTimeOwnership? _ownership;
+
   Future<void> _queueTail = Future<void>.value();
   Future<void>? _flushInFlight;
   int _nextEventId = 0;
   final List<_StudyWriteFailure> _failures = <_StudyWriteFailure>[];
   final StreamController<DateTime> _sessionRecordedController =
       StreamController<DateTime>.broadcast();
+  final StreamController<StudyStage> _sessionEndedController =
+      StreamController<StudyStage>.broadcast();
 
   StudyTimeService(
     this._dao,
     this._stageDao, {
     StudyStatisticsDao? statisticsDao,
+    this._ownership,
   }) {
     _statisticsDao = statisticsDao ?? StudyStatisticsDao(_dao.attachedDatabase);
   }
@@ -39,8 +45,24 @@ class StudyTimeService {
   Stream<DateTime> get studySessionRecorded =>
       _sessionRecordedController.stream;
 
+  /// 学习任务结束且本次会话记录过时长时发出该阶段。
+  ///
+  /// 学习过程中的时长只写本机，多端同步在任务结束时批量上传，避免学习中频繁请求。
+  Stream<StudyStage> get studySessionEnded => _sessionEndedController.stream;
+
+  /// 由学习会话计时器在会话结束、最后增量落库后调用。
+  void notifySessionEnded(StudyStage stage) {
+    if (_sessionEndedController.isClosed) return;
+    _sessionEndedController.add(stage);
+  }
+
   /// 释放事件流；随 Provider 销毁或数据库切换时调用。
-  Future<void> dispose() => _sessionRecordedController.close();
+  Future<void> dispose() async {
+    await Future.wait([
+      _sessionRecordedController.close(),
+      _sessionEndedController.close(),
+    ]);
+  }
 
   /// 记录一次学习会话的总学习时长和输入时长。
   ///
@@ -268,7 +290,7 @@ class StudyTimeService {
     final result = Completer<void>();
     final event = _queueTail.then((_) async {
       try {
-        await _statisticsDao.applyDelta(delta);
+        await _statisticsDao.applyDelta(delta, ownership: _ownership);
         result.complete();
       } catch (error, stackTrace) {
         _failures.add(_StudyWriteFailure(eventId, error, stackTrace));
@@ -369,6 +391,14 @@ class StudyTimeService {
 
   /// 获取今日输入词数
   Future<int> getTodayInputWords() => getInputWords(DateTime.now());
+
+  /// 获取当日多设备合计的新词数量；词形清单仍只保存在本机。
+  Future<int> getNewWordCount(DateTime date) async {
+    final record = await _afterWrites(() => _dao.getByDate(date));
+    return record?.newWords ?? 0;
+  }
+
+  Future<int> getTodayNewWordCount() => getNewWordCount(DateTime.now());
 
   // ========== 输出词数 ==========
 

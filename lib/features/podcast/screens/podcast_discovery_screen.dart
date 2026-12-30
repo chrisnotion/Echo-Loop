@@ -23,12 +23,15 @@ import '../../../services/app_logger.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/common/form_input_style.dart';
 import '../../../widgets/common/svg_action_icon.dart';
+import '../../../widgets/app_toast.dart';
 import '../../auth/sign_in_required_dialog.dart';
 import '../providers/featured_podcasts_provider.dart';
 import '../podcast_models.dart';
 import '../podcast_preview_provider.dart';
 import '../podcast_repository.dart';
+import '../podcast_sync_key.dart';
 import '../podcast_search_provider.dart';
+import '../podcast_url_resolver.dart';
 import '../widgets/podcast_subscribe_tile.dart';
 
 class PodcastDiscoveryScreen extends ConsumerStatefulWidget {
@@ -122,14 +125,20 @@ class _PodcastDiscoveryScreenState
     return uri;
   }
 
-  /// 本地已订阅播客：feedUrl → collection，用于判定「去学习」。
-  Map<String, Collection> _subscribedByFeed() {
+  /// 本地已订阅播客：自然键 → 合集，用于判定「去学习」。
+  Map<String, Collection> _subscribedByKey() {
     final state = ref.watch(collectionListProvider);
     return {
       for (final c in state.collections)
-        if (c.isPodcast && c.podcastFeedUrl != null) c.podcastFeedUrl!: c,
+        if (c.isPodcast)
+          if (_lookupKey(c.podcastInputUrl, c.podcastFeedUrl)
+              case final String key)
+            key: c,
     };
   }
+
+  String? _lookupKey(String? input, String? feed) =>
+      PodcastSyncKey.derive(inputUrl: input, feedUrl: feed)?.value ?? feed;
 
   @override
   Widget build(BuildContext context) {
@@ -175,7 +184,10 @@ class _PodcastDiscoveryScreenState
                             size: 20,
                             color: colorScheme.onSurfaceVariant,
                           ),
-                          prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 0),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 36,
+                            minHeight: 0,
+                          ),
                         ),
                         onTapOutside: _dismissKeyboardOnTapOutside,
                         onChanged: _onSearchChanged,
@@ -198,7 +210,7 @@ class _PodcastDiscoveryScreenState
               const SizedBox(height: AppSpacing.s),
               Expanded(
                 child: link != null
-                    ? _buildLinkMode(l10n, link.toString())
+                    ? _buildLinkMode(l10n, link)
                     : _query.isEmpty
                     ? _buildFeatured(l10n)
                     : _buildSearch(l10n, _query),
@@ -211,7 +223,10 @@ class _PodcastDiscoveryScreenState
   }
 
   /// 链接模式：解析链接对应的播客并展示为可点 item（非直接订阅）。
-  Widget _buildLinkMode(AppLocalizations l10n, String url) {
+  Widget _buildLinkMode(AppLocalizations l10n, Uri link) {
+    final url = _query.trim();
+    final applePodcastUrl =
+        PodcastUrlResolver.extractApplePodcastId(link) != null ? url : null;
     final async = ref.watch(podcastPreviewProvider(url));
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -219,7 +234,7 @@ class _PodcastDiscoveryScreenState
           _PodcastListMessage(message: _previewErrorMessage(l10n, error)),
       data: (data) {
         final meta = data.meta;
-        final local = _subscribedByFeed()[meta.feedUrl];
+        final local = _subscribedByKey()[_lookupKey(url, meta.feedUrl)];
         return ListView(
           padding: EdgeInsets.zero,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -237,12 +252,19 @@ class _PodcastDiscoveryScreenState
                   description: meta.description,
                   author: meta.author,
                   feedUrl: meta.feedUrl,
+                  applePodcastUrl: applePodcastUrl,
+                  sourceUrl: url,
                 ),
               ),
               onSubscribe: () => _subscribe(
                 inputUrl: url,
                 id: meta.feedUrl,
-                knownFeedUrl: meta.feedUrl,
+                seed: PodcastSubscriptionSeed(
+                  title: meta.title,
+                  imageUrl: meta.imageUrl,
+                  description: meta.description,
+                  feedUrl: meta.feedUrl,
+                ),
               ),
             ),
           ],
@@ -321,7 +343,7 @@ class _PodcastDiscoveryScreenState
               );
             }
 
-            final subscribed = _subscribedByFeed();
+            final subscribed = _subscribedByKey();
             return RefreshIndicator(
               onRefresh: () => ref
                   .read(featuredPodcastsProvider.notifier)
@@ -359,7 +381,11 @@ class _PodcastDiscoveryScreenState
                     return const SizedBox(height: 12);
                   }
                   final podcast = podcasts[index];
-                  final local = subscribed[podcast.rssUrl];
+                  final local =
+                      subscribed[_lookupKey(
+                        podcast.subscriptionInputUrl,
+                        podcast.rssUrl,
+                      )];
                   return PodcastSubscribeTile(
                     imageUrl: podcast.imageUrl,
                     title: podcast.title,
@@ -378,7 +404,12 @@ class _PodcastDiscoveryScreenState
                     onSubscribe: () => _subscribe(
                       inputUrl: podcast.subscriptionInputUrl,
                       id: podcast.id,
-                      knownFeedUrl: podcast.rssUrl,
+                      seed: PodcastSubscriptionSeed(
+                        title: podcast.title,
+                        imageUrl: podcast.imageUrl,
+                        description: podcast.description,
+                        feedUrl: podcast.rssUrl,
+                      ),
                     ),
                   );
                 },
@@ -398,14 +429,14 @@ class _PodcastDiscoveryScreenState
         if (results.isEmpty) {
           return _PodcastListMessage(message: l10n.podcastSearchEmpty);
         }
-        final subscribed = _subscribedByFeed();
+        final subscribed = _subscribedByKey();
         return ListView.builder(
           padding: EdgeInsets.zero,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           itemCount: results.length,
           itemBuilder: (context, index) {
             final r = results[index];
-            final local = subscribed[r.feedUrl];
+            final local = subscribed[_lookupKey(r.applePodcastUrl, r.feedUrl)];
             return PodcastSubscribeTile(
               imageUrl: r.artworkUrl,
               title: r.title,
@@ -426,7 +457,11 @@ class _PodcastDiscoveryScreenState
                 _subscribe(
                   inputUrl: appleUrl.isNotEmpty ? appleUrl : r.feedUrl,
                   id: r.id,
-                  knownFeedUrl: r.feedUrl,
+                  seed: PodcastSubscriptionSeed(
+                    title: r.title,
+                    imageUrl: r.artworkUrl,
+                    feedUrl: r.feedUrl,
+                  ),
                 );
               },
             );
@@ -438,6 +473,11 @@ class _PodcastDiscoveryScreenState
 
   /// 打开单集预览页（子路由，descriptor 经 extra 传入，§7.17）。
   void _openPreview(PodcastPreviewArg arg) {
+    AppLogger.log(
+      'PodcastPreview',
+      '打开播客预览 hasApplePodcastUrl=${arg.applePodcastUrl?.trim().isNotEmpty ?? false} '
+          'hasFeedUrl=${arg.feedUrl?.trim().isNotEmpty ?? false}',
+    );
     AppRoutes.pushNested<void>(
       context,
       AppRoutes.podcastPreviewSegment,
@@ -447,12 +487,12 @@ class _PodcastDiscoveryScreenState
 
   /// 订阅列表项：登录校验 → createAndFetch，成功后**停留在本页**。
   ///
-  /// collectionListProvider 更新会使 tile 自动翻成「去学习」，故不导航。
-  /// 用 [id] 驱动对应 tile 的 loading，防竞态。
+  /// createAndFetch 返回即已订阅（Feed 在后台补全），collectionListProvider 更新会使 tile
+  /// 自动翻成「已添加」，故不导航。用 [id] 驱动对应 tile 的 loading，防竞态。
   Future<void> _subscribe({
     required String inputUrl,
     required String id,
-    String? knownFeedUrl,
+    required PodcastSubscriptionSeed seed,
   }) async {
     final l10n = AppLocalizations.of(context)!;
     if (_subscribingIds.contains(id)) return;
@@ -469,23 +509,24 @@ class _PodcastDiscoveryScreenState
     try {
       await ref
           .read(podcastRepositoryProvider)
-          .createAndFetch(inputUrl, knownFeedUrl: knownFeedUrl);
+          .createAndFetch(inputUrl, seed: seed);
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.enrollSucceeded)));
-    } on PodcastAlreadySubscribedException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(l10n.podcastAlreadySubscribed(e.collectionName)),
-        ),
+      showAppToast(
+        overlayState: Overlay.of(context, rootOverlay: true),
+        message: l10n.enrollSucceeded,
       );
-    } catch (e) {
+    } on PodcastAlreadySubscribedException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(_formatSubscribeError(l10n, e))));
+      showAppToast(
+        overlayState: Overlay.of(context, rootOverlay: true),
+        message: l10n.podcastAlreadySubscribed(error.collectionName),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showAppToast(
+        overlayState: Overlay.of(context, rootOverlay: true),
+        message: _formatSubscribeError(l10n, error),
+      );
     } finally {
       if (mounted) setState(() => _subscribingIds.remove(id));
     }

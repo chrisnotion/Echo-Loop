@@ -12,18 +12,14 @@ import 'package:echo_loop/models/audio_item.dart';
 import 'package:echo_loop/providers/audio_library_provider.dart';
 import 'package:echo_loop/providers/collection_provider.dart';
 import 'package:echo_loop/providers/tag_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
 import 'package:echo_loop/providers/learning_settings_provider.dart';
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
 import 'package:echo_loop/providers/learning_session/blind_listen_player_provider.dart';
 import 'package:echo_loop/providers/settings_provider.dart';
 import 'package:echo_loop/providers/transcription_task_provider.dart';
-import 'package:echo_loop/providers/local_transcription_task_provider.dart';
-import 'package:echo_loop/features/subscription/models/premium_feature.dart';
 import 'package:echo_loop/features/subscription/models/ai_quota_rejection.dart';
-import 'package:echo_loop/features/subscription/services/free_allowance_policy.dart';
+import 'package:echo_loop/features/subscription/providers/subscription_availability.dart';
 import 'package:echo_loop/services/app_logger.dart';
 import 'package:echo_loop/services/transcription_api_client.dart';
 import 'package:echo_loop/utils/transcript_picker.dart';
@@ -38,6 +34,7 @@ import '../helpers/svg_icon_finder.dart';
 
 import '../helpers/mock_providers.dart';
 import '../helpers/test_app.dart';
+import '../helpers/toast_helpers.dart';
 
 /// 可在字幕管理面板已打开后推送转录任务状态的测试 controller。
 class _ManualTranscriptionTaskManager extends TestTranscriptionTaskManager {
@@ -78,13 +75,6 @@ bool _isOptionSelected(String title) {
       .descendant(of: tile, matching: find.byIcon(Icons.radio_button_checked))
       .evaluate()
       .isNotEmpty;
-}
-
-class _DenyAiAllowancePolicy implements FreeAllowancePolicy {
-  const _DenyAiAllowancePolicy();
-
-  @override
-  bool allows(PremiumFeature feature) => false;
 }
 
 void main() {
@@ -149,8 +139,6 @@ void main() {
           ),
           collectionListProvider.overrideWith(() => TestCollectionList()),
           tagListProvider.overrideWith(() => TestTagList()),
-          listeningPracticeProvider.overrideWith(() => TestListeningPractice()),
-          audioEngineProvider.overrideWith(() => TestAudioEngine()),
           learningProgressProvider.overrideWith(
             () => TestLearningProgressNotifier(
               progressState ?? const LearningProgressState(),
@@ -380,44 +368,11 @@ void main() {
         expect(find.text('Sign in to use AI transcription'), findsNothing);
       });
 
-      testWidgets('免费用户点击 AI 转录时先显示额度提示', (tester) async {
-        SharedPreferences.setMockInitialValues({});
-        final prefs = await SharedPreferences.getInstance();
-        final item = createTestAudioItem(transcriptPath: null);
-        await tester.pumpWidget(
-          buildSheet(
-            item,
-            session: signedInSession(),
-            subscriptionPro: false,
-            extraOverrides: [
-              sharedPreferencesProvider.overrideWithValue(prefs),
-              freeAllowancePolicyProvider.overrideWithValue(
-                const _DenyAiAllowancePolicy(),
-              ),
-            ],
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(FilledButton, 'Start Transcription'),
-        );
-        await tester.pumpAndSettle();
-
-        expect(
-          find.text(
-            "This month's free AI subtitle transcription quota is used up",
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(find.text('Got it'));
-        await tester.pumpAndSettle();
-        expect(find.byType(ManageSubtitlesSheet), findsOneWidget);
-      });
-
       testWidgets('后端转录额度用尽时清状态并显示额度提示', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(480, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
         SharedPreferences.setMockInitialValues({});
         final prefs = await SharedPreferences.getInstance();
         final item = createTestAudioItem(transcriptPath: null);
@@ -426,9 +381,11 @@ void main() {
           buildSheet(
             item,
             session: signedInSession(),
+            subscriptionPro: false,
             extraOverrides: [
               sharedPreferencesProvider.overrideWithValue(prefs),
               transcriptionTaskManagerProvider.overrideWith(() => manager),
+              subscriptionAvailabilityProvider.overrideWithValue(true),
             ],
           ),
         );
@@ -453,6 +410,71 @@ void main() {
         await tester.tap(find.text('Got it'));
         await tester.pumpAndSettle();
         expect(find.byType(ManageSubtitlesSheet), findsOneWidget);
+
+        final localResetAt = DateTime(2030, 12, 15, 8, 30);
+        manager.emit(
+          item.id,
+          TranscriptionQuotaExceeded(
+            rejection: AiQuotaRejection(
+              plan: 'free',
+              resetAt: localResetAt.toUtc(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Not enough AI credits'), findsOneWidget);
+        expect(find.text('Current plan'), findsOneWidget);
+        expect(find.text('Free plan'), findsOneWidget);
+        expect(find.text('Next reset'), findsOneWidget);
+        expect(
+          find.textContaining(RegExp(r'Dec 15.*8:30[ \u00a0\u202f]AM')),
+          findsOneWidget,
+        );
+        expect(find.text('Upgrade Now'), findsOneWidget);
+        expect(find.text('View usage'), findsNothing);
+        await tester.tap(find.text('Got it'));
+        await tester.pumpAndSettle();
+
+        manager.emit(
+          item.id,
+          TranscriptionQuotaExceeded(
+            rejection: AiQuotaRejection(
+              plan: 'plus',
+              resetAt: localResetAt.toUtc(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Plus plan'), findsNothing);
+        expect(find.text('Resumes at'), findsOneWidget);
+        expect(
+          find.text('AI assistance is taking a short break'),
+          findsOneWidget,
+        );
+        expect(find.text('View usage'), findsNothing);
+        expect(find.text('Upgrade Now'), findsNothing);
+        await tester.tap(find.text('Got it'));
+        await tester.pumpAndSettle();
+
+        manager.emit(
+          item.id,
+          TranscriptionQuotaExceeded(
+            rejection: AiQuotaRejection(
+              reason: AiQuotaRejectionReason.featureDisabled,
+              plan: 'plus',
+              resetAt: localResetAt.toUtc(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Plus plan'), findsOneWidget);
+        expect(find.text('Next reset'), findsNothing);
+        expect(find.text('View usage'), findsNothing);
+        expect(find.text('Upgrade Now'), findsNothing);
+        expect(find.widgetWithText(FilledButton, 'Got it'), findsOneWidget);
       });
 
       testWidgets('服务端文件超限时显示本地化的 25MB 提示', (tester) async {
@@ -511,7 +533,7 @@ void main() {
           find.textContaining('Audio too long (max 1 minutes)'),
           findsOneWidget,
         );
-        expect(find.byType(SnackBar), findsNothing);
+        expect(appToastFinder, findsNothing);
 
         await tester.pump(const Duration(seconds: 12));
         await tester.pumpAndSettle();
@@ -696,7 +718,7 @@ void main() {
     });
 
     group('自动合并短句开关', () {
-      testWidgets('AI 选中时显示开关，默认开启，仅本地上传时隐藏', (tester) async {
+      testWidgets('AI 选中时显示开关，默认关闭，仅本地上传时隐藏', (tester) async {
         final item = createTestAudioItem(transcriptPath: null);
         await tester.pumpWidget(buildSheet(item));
         await tester.pumpAndSettle();
@@ -704,18 +726,18 @@ void main() {
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
 
-        // 无字幕默认 AI → 开关显示且默认开启
-        expect(find.text('Auto-merge short sentences'), findsOneWidget);
+        // 无字幕默认 AI → 开关显示且默认关闭
+        expect(find.text('Merge short sentences'), findsOneWidget);
         final sw = tester.widget<Switch>(find.byType(Switch));
-        expect(sw.value, isTrue);
+        expect(sw.value, isFalse);
 
         // 切换到本地上传 → 开关隐藏
         await tester.tap(find.text('Local Upload'));
         await tester.pumpAndSettle();
-        expect(find.text('Auto-merge short sentences'), findsNothing);
+        expect(find.text('Merge short sentences'), findsNothing);
       });
 
-      testWidgets('点击开关可切换为关闭', (tester) async {
+      testWidgets('点击开关可切换为开启', (tester) async {
         final item = createTestAudioItem(transcriptPath: null);
         await tester.pumpWidget(buildSheet(item));
         await tester.pumpAndSettle();
@@ -723,22 +745,22 @@ void main() {
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
 
-        expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
 
         await tester.tap(find.byType(Switch));
         await tester.pumpAndSettle();
 
-        expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
       });
 
-      testWidgets('已保存关闭时，首次打开弹窗默认显示关闭', (tester) async {
+      testWidgets('已保存开启时，首次打开弹窗显示开启', (tester) async {
         final item = createTestAudioItem(transcriptPath: null);
         await tester.pumpWidget(
           buildSheet(
             item,
             appSettingsState: const AppSettingsState(
               locale: Locale('en'),
-              aiTranscriptionAutoMergeEnabled: false,
+              aiTranscriptionAutoMergeEnabled: true,
             ),
           ),
         );
@@ -747,132 +769,8 @@ void main() {
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Auto-merge short sentences'), findsOneWidget);
-        expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-      });
-    });
-
-    group('本地（离线）转录', () {
-      testWidgets('无字幕音频：隐藏本地转录选项', (tester) async {
-        final item = createTestAudioItem(transcriptPath: null);
-        await tester.pumpWidget(buildSheet(item));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('On-Device Transcription'), findsNothing);
-      });
-
-      // 本地转录入口暂时隐藏，保留展开态测试便于后续恢复。
-      testWidgets('选中本地转录：显示语言（英文）与模型档位选择', (tester) async {
-        // 用已有字幕的音频，避免无字幕时的新手引导 coachmark 干扰 pumpAndSettle。
-        SharedPreferences.setMockInitialValues({});
-        final sp = await SharedPreferences.getInstance();
-        final item = createTestAudioItem();
-        await tester.pumpWidget(
-          buildSheet(
-            item,
-            extraOverrides: [sharedPreferencesProvider.overrideWithValue(sp)],
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('On-Device Transcription'));
-        await tester.pumpAndSettle();
-
-        // 语言选择（仅英文）与模型档位选择出现。
-        expect(find.text('Select Language'), findsOneWidget);
-        expect(find.text('English'), findsWidgets);
-        expect(find.text('Recognition model'), findsOneWidget);
-        // 档位选择器显示当前档位（测试环境推荐档位 = 'Test Model'）。
-        expect(find.text('Test Model'), findsOneWidget);
-        // 自动合并短句开关在离线区也出现（与 AI 转录对齐）。
-        expect(find.text('Auto-merge short sentences'), findsOneWidget);
-      }, skip: true);
-
-      // 本地转录入口暂时隐藏，保留语言选择器测试便于后续恢复。
-      testWidgets('选中本地转录：语言胶囊可点击弹出菜单（仅英文一项）', (tester) async {
-        SharedPreferences.setMockInitialValues({});
-        final sp = await SharedPreferences.getInstance();
-        final item = createTestAudioItem();
-        await tester.pumpWidget(
-          buildSheet(
-            item,
-            extraOverrides: [sharedPreferencesProvider.overrideWithValue(sp)],
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('On-Device Transcription'));
-        await tester.pumpAndSettle();
-
-        // 离线语言选择器是可点的 PopupMenuButton（不再是死胶囊）。
-        final langButton = find.byType(PopupMenuButton<String>);
-        expect(langButton, findsOneWidget);
-
-        // 点击弹出菜单，出现单个 English 选项（额外的 English 文本）。
-        final englishBefore = find.text('English').evaluate().length;
-        await tester.tap(langButton);
-        await tester.pumpAndSettle();
-        expect(
-          find.text('English').evaluate().length,
-          greaterThan(englishBefore),
-        );
-      }, skip: true);
-
-      testWidgets('转录进行中：显示保持前台提示', (tester) async {
-        final item = createTestAudioItem();
-        await tester.pumpWidget(
-          buildSheet(
-            item,
-            extraOverrides: [
-              localTranscriptionTaskManagerProvider.overrideWith(
-                () => TestLocalTranscriptionTaskManager({
-                  item.id: const LocalTranscriptionTranscribing(progress: 0.3),
-                }),
-              ),
-            ],
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-
-        // 进度视图渲染时展示保持前台的提示与数字进度百分比。
-        expect(find.textContaining('Keep the app open'), findsOneWidget);
-        expect(find.text('30% done'), findsOneWidget);
-        // 提供取消按钮。
-        expect(find.text('Cancel'), findsOneWidget);
-      });
-
-      testWidgets('转录进行中：点取消回到选项界面', (tester) async {
-        final item = createTestAudioItem();
-        await tester.pumpWidget(
-          buildSheet(
-            item,
-            extraOverrides: [
-              localTranscriptionTaskManagerProvider.overrideWith(
-                () => TestLocalTranscriptionTaskManager({
-                  item.id: const LocalTranscriptionTranscribing(progress: 0.3),
-                }),
-              ),
-            ],
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Cancel'));
-        await tester.pumpAndSettle();
-
-        // 取消后状态回 Idle，进度视图消失；本地转录入口保持隐藏。
-        expect(find.textContaining('Keep the app open'), findsNothing);
-        expect(find.text('On-Device Transcription'), findsNothing);
+        expect(find.text('Merge short sentences'), findsOneWidget);
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
       });
     });
 

@@ -3,6 +3,36 @@ import 'package:echo_loop/analytics/posthog_event_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('允许上报两种 AI 提醒曝光', () {
+    expect(
+      PostHogEventPolicy.shouldCapture(Events.aiPaceReminderShown),
+      isTrue,
+    );
+    expect(
+      PostHogEventPolicy.shouldCapture(Events.aiPauseReminderShown),
+      isTrue,
+    );
+  });
+
+  test('允许上报英语水平测评的开始与结束', () {
+    for (final event in [
+      Events.levelAssessmentStarted,
+      Events.levelAssessmentFinished,
+    ]) {
+      expect(PostHogEventPolicy.shouldCapture(event), isTrue, reason: event);
+    }
+  });
+
+  test('允许上报取消续费问卷的展示、提交与跳过', () {
+    for (final event in [
+      Events.cancellationSurveyShown,
+      Events.cancellationSurveySubmitted,
+      Events.cancellationSurveyDismissed,
+    ]) {
+      expect(PostHogEventPolicy.shouldCapture(event), isTrue, reason: event);
+    }
+  });
+
   group('PostHogEventPolicy', () {
     test('只允许核心漏斗和新增关键结果事件', () {
       expect(PostHogEventPolicy.shouldCapture(Events.learningStart), isTrue);

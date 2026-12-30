@@ -4,17 +4,20 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:echo_loop/models/audio_item.dart';
 import 'package:echo_loop/models/sentence.dart';
+import 'package:echo_loop/models/sentence_playback_ranges.dart';
 import 'package:echo_loop/models/sentence_playback_result.dart';
 import 'package:echo_loop/models/word_highlight_binding.dart';
 import 'package:echo_loop/providers/learning_session/intensive_listen_playback_driver.dart';
 import 'package:echo_loop/providers/media_engine/media_engine_provider.dart';
 import 'package:echo_loop/providers/media_engine/media_sense_group_range_playback.dart';
+import 'package:echo_loop/services/app_logger.dart';
 import 'package:echo_loop/services/media_session_router.dart';
 import 'package:echo_loop/utils/app_data_dir.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/shared/fake_media_player_backend.dart';
+import '../../helpers/shared/now_playing_artwork.dart';
 import '../../helpers/mock_providers.dart';
 
 class _FirstPauseGateBackend extends FakeMediaPlayerBackend {
@@ -63,6 +66,7 @@ void main() {
   var backendFactoryCalls = 0;
 
   setUp(() async {
+    disableNowPlayingArtwork();
     backendFactoryCalls = 0;
     appDir = await Directory.systemTemp.createTemp('echo-loop-media-engine-');
     appDataDirectoryOverride = appDir;
@@ -508,6 +512,30 @@ void main() {
     expect(backend.pauseCalls, 3);
   });
 
+  test('playRange 被取消时，返回日志记录取消时刻的位置，而不是取消之后的实时位置', () async {
+    final engine = container.read(mediaEngineProvider.notifier);
+    await engine.loadMedia(item(), 1.0);
+    AppLogger.instance.clear();
+
+    final playing = engine.playRange(
+      const Duration(seconds: 1),
+      const Duration(seconds: 6),
+      speed: 1.0,
+    );
+    await Future<void>.delayed(Duration.zero);
+    backend.emitPosition(const Duration(seconds: 3));
+    unawaited(engine.cancelActiveRange(reason: 'test-next-sentence'));
+    // 取消后、返回前播放器仍在走动（或被下一句 seek 改写），实时位置已是 7 秒。
+    backend.emitPosition(const Duration(seconds: 7));
+
+    expect(await playing, SentencePlaybackResult.cancelled);
+    final returnLog = AppLogger.instance.entries
+        .map((entry) => entry.toString())
+        .firstWhere((line) => line.contains('[MediaEngine Range] return:'));
+    expect(returnLog, contains('position=3000ms'));
+    expect(returnLog, contains('positionSource=cancel'));
+  });
+
   test('旧 playToEnd 返回后不能暂停页面退出后重新加载的媒体', () async {
     final engine = container.read(mediaEngineProvider.notifier);
     await engine.loadMedia(item(), 1.0);
@@ -690,6 +718,29 @@ void main() {
     expect(backend.pauseCalls, 2);
   });
 
+  test('意群指定速度优先于会话速度，且不影响之后的会话播放', () async {
+    final engine = container.read(mediaEngineProvider.notifier);
+    await engine.loadMedia(item(), 1.0);
+    final playback = MediaSenseGroupRangePlayback(
+      engine: engine,
+      playbackSpeed: () => 1.25,
+    );
+    const start = Duration(seconds: 2);
+    const end = Duration(seconds: 4);
+
+    final group = playback.play('media-test', start, end, speed: 0.6);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.rateCalls.last, 0.6);
+    await playback.cancel();
+    await group;
+
+    final sentence = playback.play('media-test', start, end);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.rateCalls.last, 1.25);
+    await playback.cancel();
+    await sentence;
+  });
+
   test('媒体意群未开始播放时取消不会暂停主句 range', () async {
     final engine = container.read(mediaEngineProvider.notifier);
     await engine.loadMedia(item(), 1.0);
@@ -824,6 +875,62 @@ void main() {
     driver.unbindLockScreen();
     await Future<void>.delayed(Duration.zero);
     expect(backend.stopKeepAliveCalls, 1);
+  });
+
+  test('MediaSentencePlaybackDriver 默认构造时按原句区间 seek 并设置终点', () async {
+    final engine = container.read(mediaEngineProvider.notifier);
+    await engine.loadMedia(item(), 1.0);
+    final driver = MediaSentencePlaybackDriver(engine);
+    final playbackSessionId = driver.newSession();
+
+    final playing = driver.playSentence(
+      Sentence(
+        index: 0,
+        text: 'hello',
+        startTime: const Duration(seconds: 2),
+        endTime: const Duration(seconds: 5),
+      ),
+      playbackSessionId,
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(backend.seekCalls.last, const Duration(seconds: 2));
+    expect(backend.playbackEndCalls, contains(const Duration(seconds: 5)));
+    backend.emitPosition(const Duration(seconds: 5));
+    await playing;
+  });
+
+  test('MediaSentencePlaybackDriver 注入播放范围后第一句从句首播到中点', () async {
+    final engine = container.read(mediaEngineProvider.notifier);
+    await engine.loadMedia(item(), 1.0);
+    final sentences = [
+      Sentence(
+        index: 0,
+        text: 'hello',
+        startTime: const Duration(seconds: 2),
+        endTime: const Duration(seconds: 5),
+      ),
+      Sentence(
+        index: 1,
+        text: 'world',
+        startTime: const Duration(seconds: 7),
+        endTime: const Duration(seconds: 8),
+      ),
+    ];
+    final driver = MediaSentencePlaybackDriver(
+      engine,
+      ranges: SentencePlaybackRanges.build(sentences: sentences),
+    );
+    final playbackSessionId = driver.newSession();
+
+    // 第一句：起点为自身 start 2 秒，终点为与第二句的中点 6 秒。
+    final playing = driver.playSentence(sentences[0], playbackSessionId);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(backend.seekCalls.last, const Duration(seconds: 2));
+    expect(backend.playbackEndCalls, contains(const Duration(seconds: 6)));
+    backend.emitPosition(const Duration(seconds: 6));
+    await playing;
   });
 
   test('MediaSentencePlaybackDriver在播放中即时更新并保留新速度', () async {

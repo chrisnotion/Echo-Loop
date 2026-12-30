@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:echo_loop/features/auth/providers/auth_providers.dart';
 import 'package:echo_loop/features/rating_prompt/data/rating_prompt_task_completion_store.dart';
 import 'package:echo_loop/features/onboarding_survey/providers/onboarding_survey_provider.dart';
 import 'package:echo_loop/features/rating_prompt/rating_prompt_providers.dart';
@@ -20,8 +21,6 @@ import 'package:echo_loop/models/media_load_result.dart';
 import 'package:echo_loop/models/sentence.dart';
 import 'package:echo_loop/screens/intensive_listen_player_screen.dart';
 import 'package:echo_loop/providers/practice_media_split_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
 import 'package:echo_loop/providers/learning_session/intensive_listen_player_provider.dart';
@@ -190,6 +189,19 @@ class _RecordingCompletionStore extends RatingPromptTaskCompletionStore {
   }
 }
 
+/// 记录完成弹窗前后对页面学习计时的暂停与恢复调用。
+class _StudySessionRecordingPlayer extends TestIntensiveListenPlayer {
+  _StudySessionRecordingPlayer(super.initialState, super.testSentences);
+
+  final List<String> studySessionEvents = [];
+
+  @override
+  void pauseStudySession() => studySessionEvents.add('pause');
+
+  @override
+  void resumeStudySession() => studySessionEvents.add('resume');
+}
+
 void main() {
   /// 创建测试用的精听状态
   IntensiveListenState createPlayerState({
@@ -283,18 +295,13 @@ void main() {
 
     return ProviderScope(
       overrides: dedupeOverrides([
+        isAuthenticatedProvider.overrideWithValue(true),
         analyticsOverride(),
         ...studyTimeOverrides(),
         ...learningSettingsOverrides(
           unclearAutoSaveReminderShown: unclearReminderShown,
           showPlaybackSpeedButton: showPlaybackSpeedButton,
         ),
-        listeningPracticeProvider.overrideWith(
-          () => TestListeningPractice(
-            ListeningPracticeState(sentences: sentences),
-          ),
-        ),
-        audioEngineProvider.overrideWith(() => TestAudioEngine()),
         learningProgressProvider.overrideWith(
           () => TestLearningProgressNotifier(),
         ),
@@ -1026,6 +1033,62 @@ void main() {
         tester.takeException();
       }
       expect(store.records, hasLength(1));
+    });
+
+    testWidgets('完成弹窗出现时暂停学习计时，关闭弹窗继续学习时恢复，点完成不再恢复', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      Future<_StudySessionRecordingPlayer> openCompletionDialog() async {
+        late _StudySessionRecordingPlayer player;
+        await tester.pumpWidget(
+          createTestWidget(
+            playerState: createPlayerState(
+              currentSentenceIndex: 4,
+              totalSentences: 5,
+            ),
+            sessionState: const LearningSessionState(isFreePlay: true),
+            startAtHome: true,
+            playerFactory: (state, sentences) =>
+                player = _StudySessionRecordingPlayer(state, sentences),
+            extraOverrides: [
+              ratingPromptTaskCompletionStoreProvider.overrideWithValue(
+                _RecordingCompletionStore(prefs),
+              ),
+              sharedPreferencesProvider.overrideWithValue(prefs),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open player'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.check_circle_rounded));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.byType(Dialog), findsOneWidget);
+        expect(player.studySessionEvents, ['pause']);
+        return player;
+      }
+
+      final dismissed = await openCompletionDialog();
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(IconButton),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(dismissed.studySessionEvents, ['pause', 'resume']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      final completed = await openCompletionDialog();
+      await tester.tap(find.text('Done'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        // 测试环境收尾阶段的 pop 会抛出 GoError，与本断言无关。
+        tester.takeException();
+      }
+      expect(completed.studySessionEvents, ['pause']);
     });
 
     testWidgets('最后一句时下一句按钮变为完成图标且可点击', (tester) async {

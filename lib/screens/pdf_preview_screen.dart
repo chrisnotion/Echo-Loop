@@ -31,7 +31,9 @@ import '../services/pdf_export/study_pdf_export_service.dart';
 import '../services/pdf_export/study_pdf_loader.dart';
 import '../widgets/common/anchored_bubble.dart';
 import '../utils/route_entrance_transition.dart';
+import '../utils/system_share.dart';
 import '../widgets/pdf/pdf_bytes_preview.dart';
+import '../widgets/app_toast.dart';
 
 /// 预览区构造器（测试注入缝：`PdfPreview` 走 method channel，widget 测试
 /// 中会 MissingPluginException，注入替身即可绕开）
@@ -257,12 +259,10 @@ class _PdfPreviewScreenState extends ConsumerState<PdfPreviewScreen> {
       );
       if (!saved) return; // 用户取消
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.exportSuccess)));
+      showMessageToast(context, l10n.exportSuccess);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.pdfExportFailed('$e'))));
+      showMessageToast(context, l10n.pdfExportFailed('$e'));
     }
   }
 
@@ -290,8 +290,7 @@ class _PdfPreviewScreenState extends ConsumerState<PdfPreviewScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.pdfExportFailed('$e'))));
+      showMessageToast(context, l10n.pdfExportFailed('$e'));
     }
   }
 
@@ -313,17 +312,18 @@ class _PdfPreviewScreenState extends ConsumerState<PdfPreviewScreen> {
             tooltip: l10n.download,
             onPressed: hasBytes ? () => unawaited(_download()) : null,
           ),
-          IconButton(
-            // Android 保留 Material 分享图标，其余平台用 share.svg
-            icon: Platform.isAndroid
-                ? const Icon(Icons.share_outlined, size: 21)
-                : const SvgActionIcon(
-                    assetName: 'assets/icon/share.svg',
-                    size: 21,
-                  ),
-            tooltip: l10n.pdfShare,
-            onPressed: hasBytes ? () => unawaited(_share()) : null,
-          ),
+          if (isSystemFileShareSupported)
+            IconButton(
+              // Android 保留 Material 分享图标，其余平台用 share.svg
+              icon: Platform.isAndroid
+                  ? const Icon(Icons.share_outlined, size: 21)
+                  : const SvgActionIcon(
+                      assetName: 'assets/icon/share.svg',
+                      size: 21,
+                    ),
+              tooltip: l10n.pdfShare,
+              onPressed: hasBytes ? () => unawaited(_share()) : null,
+            ),
           _buildOptionsMenu(l10n),
           const SizedBox(width: 4),
         ],

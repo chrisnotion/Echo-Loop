@@ -22,6 +22,7 @@
         android:label="@string/app_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -66,6 +67,20 @@
                 <data
                     android:scheme="echo-loop"
                     android:host="paddle-success" />
+            </intent-filter>
+        </activity>
+        <!-- 网页 OAuth 登录回调；host 限定为 auth-callback，避免与支付回跳冲突。 -->
+        <activity
+            android:name="com.linusu.flutter_web_auth_2.CallbackActivity"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="echo-loop"
+                    android:host="auth-callback" />
             </intent-filter>
         </activity>
         <receiver

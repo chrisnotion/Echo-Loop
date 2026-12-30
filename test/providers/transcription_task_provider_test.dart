@@ -18,6 +18,7 @@ import 'package:echo_loop/database/app_database.dart' as db;
 import 'package:echo_loop/database/providers.dart';
 import 'package:echo_loop/features/audio_import/audio_finalization_service.dart';
 import 'package:echo_loop/features/subscription/models/ai_quota_rejection.dart';
+import 'package:echo_loop/features/subscription/providers/subscription_identity.dart';
 import 'package:echo_loop/features/subscription/providers/subscription_controller.dart'
     show entitlementQuotaDivergenceHandlerProvider;
 import 'package:echo_loop/features/audio_import/audio_import_models.dart';
@@ -123,6 +124,7 @@ ProviderContainer _createContainer({
   TranscriptionAudioExtractor? audioExtractor,
   List<AudioItem>? audioItems,
   void Function(String context)? quotaDivergenceHandler,
+  String? userId,
 }) {
   final overrides = <Override>[
     transcriptionApiClientProvider.overrideWithValue(mockApi),
@@ -134,6 +136,10 @@ ProviderContainer _createContainer({
       quotaDivergenceHandler ?? (_) {},
     ),
     analyticsOverride(),
+    if (userId != null)
+      subscriptionIdentityProvider.overrideWithValue(
+        SubscriptionIdentity(userId: userId),
+      ),
   ];
   if (finalizationService != null) {
     overrides.add(
@@ -220,6 +226,37 @@ void main() {
     await database.close();
   });
 
+  /// 构造带响应体的 DioException（模拟服务端非 2xx）
+  DioException dioError(int statusCode, [Map<String, Object?>? data]) {
+    final request = RequestOptions();
+    return DioException.badResponse(
+      statusCode: statusCode,
+      requestOptions: request,
+      response: Response<Map<String, Object?>>(
+        requestOptions: request,
+        statusCode: statusCode,
+        data: data ?? {'error': 'Transcript not found'},
+      ),
+    );
+  }
+
+  /// 桩：上传前拉取已有字幕（不带 jobId）。默认 404 = 服务端没有字幕，走完整流程。
+  void stubPrefetch({TranscriptResult? transcript, Object? error}) {
+    when(
+      () => mockApi.getTranscript(
+        any(),
+        any(),
+        accessToken: any(named: 'accessToken'),
+        mergeSentences: any(named: 'mergeSentences'),
+      ),
+    ).thenAnswer((_) async {
+      if (transcript != null) return transcript;
+      throw error ?? dioError(404);
+    });
+  }
+
+  setUp(stubPrefetch);
+
   /// 桩：音频已存在 + 字幕缓存命中（返回「Hello world」），用于直达保存流程。
   void stubCachedTranscript({TranscriptResult? transcript}) {
     when(
@@ -238,6 +275,7 @@ void main() {
     );
     when(
       () => mockApi.submitTranscription(
+        durationSeconds: any(named: 'durationSeconds'),
         sha256: any(named: 'sha256'),
         fileName: any(named: 'fileName'),
         objectName: any(named: 'objectName'),
@@ -266,7 +304,320 @@ void main() {
     );
   }
 
+  group('上传前先拉取已有字幕', () {
+    const prefetched = TranscriptResult(
+      sentences: [
+        TranscriptSentence(
+          text: 'Cached hello',
+          startTime: Duration.zero,
+          endTime: Duration(seconds: 1),
+        ),
+      ],
+      fullText: 'Cached hello',
+    );
+
+    void verifyNoUploadOrSubmit() {
+      verifyNever(
+        () => mockApi.getUploadUrl(
+          sha256: any(named: 'sha256'),
+          mimeType: any(named: 'mimeType'),
+          fileSize: any(named: 'fileSize'),
+          accessToken: any(named: 'accessToken'),
+        ),
+      );
+      verifyNever(
+        () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
+          sha256: any(named: 'sha256'),
+          fileName: any(named: 'fileName'),
+          objectName: any(named: 'objectName'),
+          publicUrl: any(named: 'publicUrl'),
+          mimeType: any(named: 'mimeType'),
+          fileSize: any(named: 'fileSize'),
+          language: any(named: 'language'),
+          accessToken: any(named: 'accessToken'),
+          mergeSentences: any(named: 'mergeSentences'),
+        ),
+      );
+    }
+
+    test('命中：直接保存字幕，不抽音轨、不上传、不提交', () async {
+      final audioItem = _testAudioItem(
+        audioSha256: 'final-sha',
+        originalAudioSha256: 'source-sha',
+      );
+      await _seedAudioRows(database, [audioItem]);
+      stubPrefetch(transcript: prefetched);
+      final container = _createContainer(
+        mockApi: mockApi,
+        mockFileOps: mockFileOps,
+        database: database,
+        mockAutoAlignService: mockAutoAlignService,
+        audioItems: [audioItem],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(
+        transcriptionTaskManagerProvider.notifier,
+      );
+
+      await notifier.startTranscription(
+        audioItem,
+        'en',
+        accessToken: 'token',
+        autoMergeShortSentences: false,
+      );
+
+      // 用稳定的源文件指纹作缓存 key，透传合并短句开关
+      verify(
+        () => mockApi.getTranscript(
+          'source-sha',
+          'en',
+          accessToken: 'token',
+          mergeSentences: false,
+        ),
+      ).called(1);
+      verifyNoUploadOrSubmit();
+      verifyNever(() => mockFileOps.getFileSize(any()));
+      expect(
+        await database.audioItemDao.getTranscriptSrt(audioItem.id),
+        generateSrtContent(prefetched.sentences),
+      );
+      expect(
+        notifier.getTaskState(audioItem.id),
+        isNot(isA<TranscriptionFailed>()),
+      );
+    });
+
+    test('视频命中：不抽音轨', () async {
+      final audioItem = _testAudioItem(
+        audioPath: 'audios/test.mp4',
+        audioSha256: 'video-sha',
+      );
+      expect(audioItem.isVideo, isTrue);
+      await _seedAudioRows(database, [audioItem]);
+      stubPrefetch(transcript: prefetched);
+      final extractor = _FakeAudioExtractor(output: '/tmp/extracted.m4a');
+      final container = _createContainer(
+        mockApi: mockApi,
+        mockFileOps: mockFileOps,
+        database: database,
+        mockAutoAlignService: mockAutoAlignService,
+        audioExtractor: extractor,
+        audioItems: [audioItem],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(transcriptionTaskManagerProvider.notifier)
+          .startTranscription(audioItem, 'en', accessToken: 'token');
+
+      expect(extractor.calls, 0);
+      verifyNoUploadOrSubmit();
+    });
+
+    test('命中但字幕为空：提示无人声，不上传', () async {
+      final audioItem = _testAudioItem(audioSha256: 'abc123');
+      await _seedAudioRows(database, [audioItem]);
+      stubPrefetch(
+        transcript: const TranscriptResult(sentences: [], fullText: ''),
+      );
+      final container = _createContainer(
+        mockApi: mockApi,
+        mockFileOps: mockFileOps,
+        database: database,
+        audioItems: [audioItem],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(
+        transcriptionTaskManagerProvider.notifier,
+      );
+
+      await notifier.startTranscription(audioItem, 'en', accessToken: 'token');
+
+      expect(
+        notifier.getTaskState(audioItem.id),
+        isA<TranscriptionEmptyResult>(),
+      );
+      verifyNoUploadOrSubmit();
+    });
+
+    for (final (label, error) in [
+      ('404（没有已有字幕）', dioError(404)),
+      ('5xx（服务端异常）', dioError(500)),
+      (
+        '网络错误',
+        DioException.connectionError(
+          requestOptions: RequestOptions(),
+          reason: 'offline',
+        ),
+      ),
+    ]) {
+      test('$label：继续走上传 + 提交流程', () async {
+        final audioItem = _testAudioItem(audioSha256: 'abc123');
+        await _seedAudioRows(database, [audioItem]);
+        stubPrefetch(error: error);
+        stubCachedTranscript();
+        when(() => mockFileOps.getFileSize(any()))
+            .thenAnswer((_) async => 1024);
+        final container = _createContainer(
+          mockApi: mockApi,
+          mockFileOps: mockFileOps,
+          database: database,
+          mockAutoAlignService: mockAutoAlignService,
+          audioItems: [audioItem],
+        );
+        addTearDown(container.dispose);
+
+        await container
+            .read(transcriptionTaskManagerProvider.notifier)
+            .startTranscription(audioItem, 'en', accessToken: 'token');
+
+        verify(
+          () => mockApi.getUploadUrl(
+            sha256: 'abc123',
+            mimeType: any(named: 'mimeType'),
+            fileSize: 1024,
+            accessToken: 'token',
+          ),
+        ).called(1);
+        expect(
+          await database.audioItemDao.getTranscriptSrt(audioItem.id),
+          isNotNull,
+        );
+      });
+    }
+
+    test('额度不足（402）：进入额度提示，不上传', () async {
+      final audioItem = _testAudioItem(audioSha256: 'abc123');
+      await _seedAudioRows(database, [audioItem]);
+      stubPrefetch(
+        error: dioError(402, {
+          'code': 'quota_exceeded',
+          'quota': {
+            'service': 'cached_transcription',
+            'unit': 'credits',
+            'plan': 'plus',
+            'resetAt': '2026-12-15T08:00:00.000Z',
+          },
+        }),
+      );
+      final container = _createContainer(
+        mockApi: mockApi,
+        mockFileOps: mockFileOps,
+        database: database,
+        audioItems: [audioItem],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(
+        transcriptionTaskManagerProvider.notifier,
+      );
+
+      await notifier.startTranscription(audioItem, 'en', accessToken: 'token');
+
+      expect(
+        notifier.getTaskState(audioItem.id),
+        isA<TranscriptionQuotaExceeded>(),
+      );
+      verifyNoUploadOrSubmit();
+    });
+
+    test('登录失效（401）：直接失败，不上传', () async {
+      final audioItem = _testAudioItem(audioSha256: 'abc123');
+      await _seedAudioRows(database, [audioItem]);
+      stubPrefetch(error: dioError(401, {'error': 'Unauthorized'}));
+      final container = _createContainer(
+        mockApi: mockApi,
+        mockFileOps: mockFileOps,
+        database: database,
+        audioItems: [audioItem],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(
+        transcriptionTaskManagerProvider.notifier,
+      );
+
+      await notifier.startTranscription(audioItem, 'en', accessToken: 'token');
+
+      expect(notifier.getTaskState(audioItem.id), isA<TranscriptionFailed>());
+      verifyNoUploadOrSubmit();
+    });
+  });
+
   group('TranscriptionTaskManager', () {
+    test('本地静音校准后同步首尾词时间再保存', () async {
+      final audioItem = _testAudioItem(audioSha256: 'abc123');
+      await _seedAudioRows(database, [audioItem]);
+      const originalSentence = TranscriptSentence(
+        text: 'Hello world',
+        startTime: Duration(milliseconds: 200),
+        endTime: Duration(milliseconds: 800),
+        startWordIndex: 0,
+        endWordIndex: 1,
+      );
+      const calibratedSentences = [
+        TranscriptSentence(
+          text: 'Hello world',
+          startTime: Duration(milliseconds: 100),
+          endTime: Duration(milliseconds: 900),
+          startWordIndex: 0,
+          endWordIndex: 1,
+        ),
+      ];
+      stubCachedTranscript(
+        transcript: const TranscriptResult(
+          sentences: [originalSentence],
+          words: [
+            WordTimestamp(
+              word: 'Hello',
+              startTime: Duration(milliseconds: 250),
+              endTime: Duration(milliseconds: 500),
+            ),
+            WordTimestamp(
+              word: 'world',
+              startTime: Duration(milliseconds: 520),
+              endTime: Duration(milliseconds: 760),
+            ),
+          ],
+          fullText: 'Hello world',
+        ),
+      );
+      when(() => mockFileOps.getFileSize(any())).thenAnswer((_) async => 1024);
+      when(
+        () => mockAutoAlignService.alignIfPossible(
+          audioPath: any(named: 'audioPath'),
+          sentences: any(named: 'sentences'),
+          words: any(named: 'words'),
+        ),
+      ).thenAnswer((_) async => calibratedSentences);
+
+      final container = _createContainer(
+        mockApi: mockApi,
+        mockFileOps: mockFileOps,
+        database: database,
+        mockAutoAlignService: mockAutoAlignService,
+        audioItems: [audioItem],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(
+        transcriptionTaskManagerProvider.notifier,
+      );
+
+      await notifier.startTranscription(audioItem, 'en', accessToken: 'token');
+
+      expect(
+        await database.audioItemDao.getTranscriptSrt(audioItem.id),
+        generateSrtContent(calibratedSentences),
+      );
+      final encodedWords = await database.audioItemDao.getWordTimestamps(
+        audioItem.id,
+      );
+      final savedWords = decodeWordTimestamps(encodedWords!);
+      expect(savedWords![0].startTime, calibratedSentences[0].startTime);
+      expect(savedWords[0].endTime, const Duration(milliseconds: 500));
+      expect(savedWords[1].startTime, const Duration(milliseconds: 520));
+      expect(savedWords[1].endTime, calibratedSentences[0].endTime);
+    });
+
     test('getTaskState 对未知 audioId 返回 Idle', () {
       final container = _createContainer(
         mockApi: mockApi,
@@ -434,6 +785,7 @@ void main() {
 
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -528,6 +880,7 @@ void main() {
     });
 
     test('后端 402（本月额度用尽）→ 进入 TranscriptionQuotaExceeded 状态', () async {
+      SharedPreferences.setMockInitialValues({});
       final audioItem = _testAudioItem(audioSha256: 'abc123');
 
       when(() => mockFileOps.computeSha256(any()))
@@ -550,6 +903,7 @@ void main() {
       // 提交时后端判定额度超限 → 402
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: 120,
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -584,6 +938,7 @@ void main() {
         database: database,
         audioItems: [audioItem],
         quotaDivergenceHandler: quotaSignals.add,
+        userId: 'transcription-user',
       );
       await _seedAudioRows(database, [audioItem]);
       final notifier = container.read(
@@ -604,6 +959,22 @@ void main() {
       );
       // E7：402 触发权益分歧收敛信号。
       expect(quotaSignals, ['transcription']);
+
+      await notifier.startTranscription(audioItem, 'en', accessToken: 'token');
+
+      verify(
+        () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
+          sha256: any(named: 'sha256'),
+          fileName: any(named: 'fileName'),
+          objectName: any(named: 'objectName'),
+          publicUrl: any(named: 'publicUrl'),
+          mimeType: any(named: 'mimeType'),
+          fileSize: any(named: 'fileSize'),
+          language: any(named: 'language'),
+          accessToken: any(named: 'accessToken'),
+        ),
+      ).called(2);
       container.dispose();
     });
 
@@ -631,6 +1002,7 @@ void main() {
         ).thenAnswer((_) async => const UploadUrlResponse(audioExists: true));
         when(
           () => mockApi.submitTranscription(
+            durationSeconds: any(named: 'durationSeconds'),
             sha256: any(named: 'sha256'),
             fileName: any(named: 'fileName'),
             objectName: any(named: 'objectName'),
@@ -703,6 +1075,7 @@ void main() {
       );
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -743,6 +1116,7 @@ void main() {
 
       verify(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: 'abc123',
           fileName: 'Original Lecture.mp3',
           objectName: 'user-audio/abc123.m4a',
@@ -780,6 +1154,7 @@ void main() {
       );
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -828,6 +1203,7 @@ void main() {
       ).called(1);
       verify(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: 'source-sha',
           fileName: 'Test Audio',
           objectName: 'user-audio/source-sha.mp3',
@@ -849,7 +1225,7 @@ void main() {
       container.dispose();
     });
 
-    test('音频已缓存但字幕未缓存 — 跳过上传，创建 job', () async {
+    Future<void> verifyJobTranscript({required bool quotaExceeded}) async {
       final audioItem = _testAudioItem(audioSha256: 'abc123');
 
       when(() => mockFileOps.computeSha256(any()))
@@ -875,6 +1251,7 @@ void main() {
       // 字幕未缓存，返回 jobId
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -903,9 +1280,30 @@ void main() {
           'abc123',
           'en',
           accessToken: any(named: 'accessToken'),
+          jobId: 'job-123',
         ),
-      ).thenAnswer(
-        (_) async => TranscriptResult(
+      ).thenAnswer((_) async {
+        if (quotaExceeded) {
+          final request = RequestOptions();
+          throw DioException.badResponse(
+            statusCode: 429,
+            requestOptions: request,
+            response: Response<Map<String, Object?>>(
+              requestOptions: request,
+              statusCode: 429,
+              data: {
+                'code': 'quota_exceeded',
+                'quota': {
+                  'service': 'cached_transcription',
+                  'unit': 'credits',
+                  'plan': 'plus',
+                  'resetAt': '2026-12-15T08:00:00.000Z',
+                },
+              },
+            ),
+          );
+        }
+        return TranscriptResult(
           sentences: [
             TranscriptSentence(
               text: 'Test',
@@ -914,8 +1312,8 @@ void main() {
             ),
           ],
           fullText: 'Test',
-        ),
-      );
+        );
+      });
 
       final container = _createContainer(
         mockApi: mockApi,
@@ -959,11 +1357,16 @@ void main() {
       // 最终完成
       expect(
         notifier.getTaskState('test-audio-1'),
-        isA<TranscriptionCompleted>(),
+        quotaExceeded
+            ? isA<TranscriptionQuotaExceeded>()
+            : isA<TranscriptionCompleted>(),
       );
 
       container.dispose();
-    });
+    }
+
+    test('轮询成功后携带 jobId 取字幕', () => verifyJobTranscript(quotaExceeded: false));
+    test('取字幕收到缓存额度拒绝时停止轮询', () => verifyJobTranscript(quotaExceeded: true));
 
     test('用户自己的 AI 字幕会尝试自动校准', () async {
       final audioItem = _testAudioItem(audioSha256: 'abc123');
@@ -986,6 +1389,7 @@ void main() {
       );
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -1074,6 +1478,7 @@ void main() {
       );
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -1258,6 +1663,7 @@ void main() {
       );
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -1340,6 +1746,7 @@ void main() {
       // 返回 cached=false 但无 jobId
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -1471,6 +1878,7 @@ void main() {
 
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -1887,6 +2295,7 @@ void main() {
       ).thenAnswer((_) async {});
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -1954,6 +2363,7 @@ void main() {
       ).called(1);
       verify(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: 'video-sha',
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -2021,6 +2431,7 @@ void main() {
       ).thenAnswer((_) async {});
       when(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: any(named: 'sha256'),
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),
@@ -2073,6 +2484,7 @@ void main() {
       ).called(1);
       verify(
         () => mockApi.submitTranscription(
+          durationSeconds: any(named: 'durationSeconds'),
           sha256: 'video-sha',
           fileName: any(named: 'fileName'),
           objectName: any(named: 'objectName'),

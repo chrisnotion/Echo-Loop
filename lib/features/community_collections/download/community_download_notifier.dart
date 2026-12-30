@@ -3,18 +3,15 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
-import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../database/app_database.dart' as db;
 import '../../../database/providers.dart';
 import '../../../features/user_region/user_region_providers.dart';
-import '../../../l10n/app_localizations.dart';
 import '../../../models/word_timestamp.dart';
 import '../../../providers/audio_library_provider.dart';
 import '../../../providers/collection_provider.dart';
-import '../../../providers/listening_practice/listening_practice_provider.dart';
 import '../../../providers/download_clock_provider.dart';
 import '../../../providers/download_provider.dart';
 import '../../../providers/transcript_change_sync_provider.dart';
@@ -24,6 +21,8 @@ import '../../../services/subtitle_parser.dart';
 import '../../../utils/app_data_dir.dart';
 import '../../../utils/srt_generator.dart';
 import '../../../utils/transcript_stats.dart';
+import '../../../widgets/app_toast.dart';
+import '../../user_sync/providers/favorite_sync_providers.dart';
 import '../data/community_collection_api.dart';
 import '../data/community_file_lifecycle.dart';
 import '../models/community_asset_url.dart';
@@ -31,10 +30,6 @@ import '../models/community_collection_models.dart';
 import 'download_progress.dart';
 
 part 'community_download_notifier.g.dart';
-
-/// 用于在任何页面推送下载失败提示的全局 key。
-final GlobalKey<ScaffoldMessengerState> communityDownloadScaffoldMessengerKey =
-    GlobalKey<ScaffoldMessengerState>();
 
 /// 社区合集媒体和字幕下载调度器。
 ///
@@ -92,6 +87,10 @@ class CommunityDownload extends _$CommunityDownload {
         return StartResult.notCommunity;
       }
 
+      final collection = await database.collectionDao.getByRemoteId(
+        collectionId,
+      );
+      if (collection == null) return StartResult.notCommunity;
       final sessionId = ++_sessionCounter;
       AppLogger.log(
         'CommunityDownload',
@@ -115,7 +114,7 @@ class CommunityDownload extends _$CommunityDownload {
       active.future = _runDownload(
         sessionId,
         item,
-        collectionId,
+        collection,
         active.token,
         displayName,
       );
@@ -136,7 +135,7 @@ class CommunityDownload extends _$CommunityDownload {
     await active.future;
   }
 
-  /// 拉取最新字幕并清理依赖旧句子索引的学习状态。
+  /// 拉取最新字幕并替换本地字幕；收藏与学习断点与编辑字幕保存一样按时间换算到新字幕，不清空。
   Future<SubtitleUpdateResult> updateTranscript({
     required String audioItemId,
   }) async {
@@ -154,21 +153,26 @@ class CommunityDownload extends _$CommunityDownload {
     final subtitle = await ref
         .read(communityCollectionApiProvider)
         .getFileDetail(collectionId, remoteId);
-    await _persistFileMetadata(
-      database,
-      audioItemId: audioItemId,
-      file: subtitle.file,
-    );
-    await ref.read(audioLibraryProvider.notifier).loadLibrary();
-    await ref.read(collectionListProvider.notifier).loadCollections();
+    if (!ref.mounted) return SubtitleUpdateResult.notFound;
+    final current = await database.collectionDao.getById(collection.id);
+    if (current == null ||
+        current.deletedAt != null ||
+        current.syncOwnerUserId != collection.syncOwnerUserId) {
+      return SubtitleUpdateResult.notFound;
+    }
     final srt = _toSrt(subtitle.subtitle);
     if (srt.isEmpty) throw CommunitySubtitleUnavailable(remoteId);
     final stats = await getTranscriptStatsFromSrt(srt);
     final newSentences = await SubtitleParser.parseSubtitleString(srt);
     final transcriptSync = ref.read(transcriptChangeSyncProvider);
-    // 换字幕与学习数据同步放在同一事务：同步失败时连同字幕一起回滚，旧字幕仍在，
+    // 元数据、换字幕与学习数据同步放在同一事务：任一步失败都整体回滚，旧字幕与旧元数据仍在，
     // 收藏与学习断点不会停在与新字幕不匹配的状态。
     await database.transaction(() async {
+      await _persistFileMetadata(
+        database,
+        audioItemId: audioItemId,
+        file: subtitle.file,
+      );
       // 替换前记下旧句子，供学习断点按时间换算到新字幕。
       final oldSentences = await SubtitleParser.parseSubtitleString(
         await database.audioItemDao.getTranscriptSrt(audioItemId) ?? '',
@@ -195,19 +199,26 @@ class CommunityDownload extends _$CommunityDownload {
         newSentences: newSentences,
       );
     });
+    // 事务提交后统一刷新一次音频库与合集列表。
     await ref.read(audioLibraryProvider.notifier).loadLibrary();
-    await _reloadCurrentSessionIfNeeded(audioItemId);
+    await ref.read(collectionListProvider.notifier).loadCollections();
+    AppLogger.log(
+      'CommunitySubtitle',
+      'event=updated audioItemId=$audioItemId remoteFileId=$remoteId '
+          'sentences=${newSentences.length}',
+    );
     return SubtitleUpdateResult.updated;
   }
 
   Future<bool> _runDownload(
     int sessionId,
     db.AudioItem item,
-    String collectionId,
+    db.Collection subscription,
     CancelToken cancelToken,
     String displayName,
   ) async {
     File? tempFile;
+    final collectionId = subscription.remoteId!;
     try {
       final remoteAudioId = item.remoteAudioId;
       if (remoteAudioId == null) {
@@ -223,7 +234,7 @@ class CommunityDownload extends _$CommunityDownload {
               cancelToken: cancelToken,
             );
       } on CommunityFileNotFound {
-        await _markFileUnavailable(item.id, collectionId);
+        await _markFileUnavailable(item.id, subscription.id);
         throw CommunityFileUnavailable(remoteAudioId);
       }
       final file = detail.file;
@@ -237,10 +248,12 @@ class CommunityDownload extends _$CommunityDownload {
       final subtitle = detail.subtitle;
       if (_isStale(item.id, sessionId)) return false;
       final database = ref.read(appDatabaseProvider);
-      final localCollection = await database.collectionDao.getByRemoteId(
-        collectionId,
+      final localCollection = await database.collectionDao.getById(
+        subscription.id,
       );
-      if (localCollection == null) {
+      if (localCollection == null ||
+          localCollection.deletedAt != null ||
+          localCollection.syncOwnerUserId != subscription.syncOwnerUserId) {
         throw StateError('Community collection was removed during download');
       }
       await _persistFileMetadata(database, audioItemId: item.id, file: file);
@@ -291,9 +304,34 @@ class CommunityDownload extends _$CommunityDownload {
               wordCount: Value((await getTranscriptStatsFromSrt(srt)).$2),
               updatedAt: Value(DateTime.now()),
             );
-      await (database.update(
-        database.audioItems,
-      )..where((table) => table.id.equals(item.id))).write(companion);
+      final favorites = ref.read(favoriteSyncRepositoryProvider);
+      final committed = await database.transaction(() async {
+        if (_isStale(item.id, sessionId)) return false;
+        final membership =
+            await (database.select(database.collectionAudioItems)..where(
+                  (row) =>
+                      row.collectionId.equals(localCollection.id) &
+                      row.audioItemId.equals(item.id),
+                ))
+                .get();
+        if (membership.isEmpty) return false;
+        await (database.update(
+          database.audioItems,
+        )..where((row) => row.id.equals(item.id))).write(companion);
+        // 其它设备同步来的收藏可能没有来源句文字，字幕到达后立即补全，不等下一轮同步。
+        await favorites.backfillTexts();
+        return true;
+      });
+      if (!committed) {
+        final referenced = await (database.select(
+          database.audioItems,
+        )..where((row) => row.audioPath.equals(relativePath))).get();
+        if (referenced.isEmpty && await finalFile.exists()) {
+          await finalFile.delete();
+        }
+        if (!_isStale(item.id, sessionId)) _remove(item.id);
+        return false;
+      }
       await ref.read(audioLibraryProvider.notifier).loadLibrary();
       if (_isStale(item.id, sessionId)) return false;
       _remove(item.id);
@@ -314,14 +352,11 @@ class CommunityDownload extends _$CommunityDownload {
             error: error,
           ),
         );
-        final messenger = communityDownloadScaffoldMessengerKey.currentState;
-        final l10n = _pickL10n();
-        if (messenger != null && l10n != null) {
-          final message = error is CommunityFileUnavailable
+        showRootToast(
+          (l10n) => error is CommunityFileUnavailable
               ? l10n.communityFileUnavailable
-              : l10n.downloadFailed(displayName);
-          messenger.showSnackBar(SnackBar(content: Text(message)));
-        }
+              : l10n.downloadFailed(displayName),
+        );
       }
       return false;
     } finally {
@@ -357,12 +392,10 @@ class CommunityDownload extends _$CommunityDownload {
 
   Future<void> _markFileUnavailable(
     String audioItemId,
-    String remoteCollectionId,
+    String localCollectionId,
   ) async {
     final database = ref.read(appDatabaseProvider);
-    final collection = await database.collectionDao.getByRemoteId(
-      remoteCollectionId,
-    );
+    final collection = await database.collectionDao.getById(localCollectionId);
     if (collection == null) return;
     await ref
         .read(communityFileLifecycleServiceProvider)
@@ -398,7 +431,7 @@ class CommunityDownload extends _$CommunityDownload {
 
   /// 该 session 是否已不再是条目的当前任务（已取消、已完成或被新任务替换）。
   bool _isStale(String audioItemId, int sessionId) =>
-      _active[audioItemId]?.sessionId != sessionId;
+      !ref.mounted || _active[audioItemId]?.sessionId != sessionId;
 
   void _put(String audioItemId, DownloadProgress value) {
     state = {...state, audioItemId: value};
@@ -430,29 +463,6 @@ class CommunityDownload extends _$CommunityDownload {
         .toLowerCase();
     if (extension.isNotEmpty && extension.length <= 5) return extension;
     return type == CommunityMediaType.video ? 'mp4' : 'm4a';
-  }
-
-  Future<void> _reloadCurrentSessionIfNeeded(String audioItemId) async {
-    try {
-      if (!ref.exists(listeningPracticeProvider)) return;
-      final current = ref.read(listeningPracticeProvider).currentAudioItem;
-      if (current?.id != audioItemId) return;
-      final updated = ref
-          .read(audioLibraryProvider.notifier)
-          .getItemById(audioItemId);
-      if (updated != null) {
-        await ref
-            .read(listeningPracticeProvider.notifier)
-            .loadAudio(updated, forceTranscriptReload: true);
-      }
-    } catch (error) {
-      AppLogger.log('CommunitySubtitle', 'session reload failed: $error');
-    }
-  }
-
-  AppLocalizations? _pickL10n() {
-    final context = communityDownloadScaffoldMessengerKey.currentContext;
-    return context == null ? null : AppLocalizations.of(context);
   }
 }
 

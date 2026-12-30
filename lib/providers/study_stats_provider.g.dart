@@ -43,7 +43,7 @@ final class StudyStatsNotifierProvider
 }
 
 String _$studyStatsNotifierHash() =>
-    r'10eff22265d975cc3c259eb7cf54d92e838e27ee';
+    r'71b780ff43d0b231f2e95f44b788128a60be0602';
 
 /// 学习统计 Provider
 ///

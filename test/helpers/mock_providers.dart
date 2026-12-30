@@ -1,10 +1,12 @@
 /// Mock Provider 集合
 ///
 /// 用 Riverpod overrideWith 模式创建测试用 Notifier，
-/// 避免真实 I/O（SharedPreferences、文件系统、just_audio）。
+/// 避免真实 I/O（SharedPreferences、文件系统、播放器）。
 ///
 /// 公共 Notifier/DAO 替身已抽到 shared/，本文件仅保留 widget test 特化部分。
 library;
+
+import 'dart:typed_data';
 
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,27 +17,24 @@ import 'package:echo_loop/analytics/consent_manager.dart';
 import 'package:echo_loop/features/subscription/models/entitlement.dart';
 import 'package:echo_loop/features/subscription/providers/subscription_controller.dart';
 import 'package:echo_loop/features/subscription/state/entitlement_state.dart';
-import 'package:echo_loop/features/usage/usage_counters.dart';
 import 'package:echo_loop/features/usage/usage_event.dart';
 import 'package:echo_loop/features/usage/usage_providers.dart';
 import 'package:echo_loop/features/usage/usage_tracker.dart';
-import 'package:echo_loop/models/audio_engine_state.dart';
 import 'package:echo_loop/models/audio_item.dart';
 import 'package:echo_loop/models/speech_practice_models.dart';
 import 'package:echo_loop/providers/app_update_provider.dart';
 import 'package:echo_loop/providers/dictionary/dictionary_registry.dart';
 import 'package:echo_loop/services/dictionary_service.dart';
 import 'package:echo_loop/providers/notification_permission_provider.dart';
-import 'package:echo_loop/providers/offline_asr_settings_provider.dart';
 import 'package:echo_loop/providers/retell_recording_controller_provider.dart';
 import 'package:echo_loop/providers/speech/speech_recording_controller.dart';
-import 'package:echo_loop/providers/local_transcription_task_provider.dart';
 import 'package:echo_loop/providers/transcription_task_provider.dart';
 import 'package:echo_loop/database/providers.dart';
 import 'package:echo_loop/models/app_update_info.dart';
 import 'package:echo_loop/providers/learning_settings_provider.dart';
 import 'package:echo_loop/services/notification_permission_service.dart';
 import 'package:echo_loop/services/study_time_service.dart';
+import 'package:echo_loop/services/speech_vad_pipeline.dart';
 import 'package:echo_loop/services/transcription_api_client.dart';
 import 'package:echo_loop/database/daos/sentence_ai_cache_dao.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -45,6 +44,7 @@ import 'shared/fake_notifiers.dart';
 import 'shared/fake_daos.dart';
 export 'shared/fake_notifiers.dart';
 export 'shared/fake_daos.dart';
+export 'shared/fake_playback_engine.dart';
 export 'shared/test_fixtures.dart';
 
 // ========== 向后兼容的 Test* 别名 ==========
@@ -65,10 +65,6 @@ class TestCollectionList extends FakeCollectionList {
 
 class TestTagList extends FakeTagList {
   TestTagList([super.initialState = const TagState()]);
-}
-
-class TestListeningPractice extends FakeListeningPractice {
-  TestListeningPractice([super.initialState = const ListeningPracticeState()]);
 }
 
 class TestLearningProgressNotifier extends FakeLearningProgressNotifier {
@@ -107,38 +103,7 @@ class TestReviewDifficultPractice extends FakeReviewDifficultPractice {
   ]);
 }
 
-class TestAudioEngine extends FakeAudioEngine {
-  TestAudioEngine({
-    super.initialState = const AudioEngineState(),
-    super.isPlaying = false,
-  });
-}
-
-class TestForegroundAudioEngine extends FakeForegroundAudioEngine {
-  TestForegroundAudioEngine({
-    super.initialState = const AudioEngineState(),
-    super.isPlaying = false,
-  });
-}
-
 class TestDailyStudyTime extends FakeDailyStudyTime {}
-
-class TestOfflineAsrSettings extends FakeOfflineAsrSettings {
-  TestOfflineAsrSettings([OfflineAsrSettingsState? initialState])
-    : super(
-        initialState ??
-            OfflineAsrSettingsState(
-              enabled: true,
-              backend: AsrBackend.platform,
-              engineReady: true,
-              recommendedModel: const AsrModelInfo(
-                id: 'test-model',
-                displayName: 'Test Model',
-                type: AsrModelType.moonshine,
-              ),
-            ),
-      );
-}
 
 class TestStudyTimeService extends FakeStudyTimeService {}
 
@@ -248,16 +213,10 @@ Override usageOverride() {
 
 class _NoOpUsageTracker implements UsageTracker {
   @override
-  UsageCounters loadCounters() => const UsageCounters();
-
-  @override
   Future<void> record(
     UsageEvent event, {
     Map<String, Object>? analyticsParams,
   }) async {}
-
-  @override
-  Future<void> resetForTests() async {}
 }
 
 // ========== 通知权限 ==========
@@ -298,13 +257,14 @@ DictionaryService _unmatchedDictionaryService() {
 List<Override> learningSettingsOverrides({
   bool autoSkipRetell = false,
   bool autoShowAiExplanation = true,
-  bool autoShowAiAnalysis = true,
+  bool autoShowAiAnalysis = false,
   bool autoShowAiTranslation = true,
   bool autoShowAiSenseGroups = false,
   bool autoPlayRetellRecordingAfterCompletion = false,
-  bool listenAndRepeatRatingEnabled = true,
-  bool retellRatingEnabled = true,
   bool retellAutoPlaybackPromptShown = false,
+  bool autoPlayListenAndRepeatRecording = false,
+  // 默认视为已询问过，避免无关用例在录音完成后停在首次询问弹窗。
+  bool listenAndRepeatAutoPlaybackPromptShown = true,
   bool pdfExportReminderShown = false,
   bool unclearAutoSaveReminderShown = false,
   bool podcastTranscriptReminderShown = false,
@@ -321,9 +281,10 @@ List<Override> learningSettingsOverrides({
         autoShowAiSenseGroups: autoShowAiSenseGroups,
         autoPlayRetellRecordingAfterCompletion:
             autoPlayRetellRecordingAfterCompletion,
-        listenAndRepeatRatingEnabled: listenAndRepeatRatingEnabled,
-        retellRatingEnabled: retellRatingEnabled,
         retellAutoPlaybackPromptShown: retellAutoPlaybackPromptShown,
+        autoPlayListenAndRepeatRecording: autoPlayListenAndRepeatRecording,
+        listenAndRepeatAutoPlaybackPromptShown:
+            listenAndRepeatAutoPlaybackPromptShown,
         pdfExportReminderShown: pdfExportReminderShown,
         unclearAutoSaveReminderShown: unclearAutoSaveReminderShown,
         podcastTranscriptReminderShown: podcastTranscriptReminderShown,
@@ -368,35 +329,7 @@ class TestTranscriptionTaskManager extends TranscriptionTaskManager {
     AudioItem audioItem,
     String language, {
     required String accessToken,
-    bool autoMergeShortSentences = true,
-  }) async {}
-
-  @override
-  void cancelTranscription(String audioId) {
-    state = Map.of(state)..remove(audioId);
-  }
-
-  @override
-  void clearState(String audioId) {
-    state = Map.of(state)..remove(audioId);
-  }
-}
-
-/// 测试用 LocalTranscriptionTaskManager — build 返回注入的固定状态，
-/// 副作用方法置空，便于渲染进度/终态视图。
-class TestLocalTranscriptionTaskManager extends LocalTranscriptionTaskManager {
-  final Map<String, LocalTranscriptionState> _initialState;
-
-  TestLocalTranscriptionTaskManager([this._initialState = const {}]);
-
-  @override
-  Map<String, LocalTranscriptionState> build() => Map.of(_initialState);
-
-  @override
-  Future<void> startLocalTranscription(
-    AudioItem audioItem, {
-    required AsrModelInfo model,
-    bool autoMergeShortSentences = true,
+    bool autoMergeShortSentences = false,
   }) async {}
 
   @override
@@ -571,33 +504,7 @@ List<Override> studyTimeOverrides({
     retellRecordingControllerProvider.overrideWith(
       TestRetellRecordingController.new,
     ),
-    offlineAsrOverride(),
   ];
-}
-
-// ========== offlineAsrOverride ==========
-
-/// 返回 offlineAsrSettingsProvider 的 override（默认开启且就绪）
-Override offlineAsrOverride({
-  bool enabled = true,
-  AsrBackend backend = AsrBackend.platform,
-  bool engineReady = true,
-}) {
-  const testModel = AsrModelInfo(
-    id: 'test-model',
-    displayName: 'Test Model',
-    type: AsrModelType.moonshine,
-  );
-  return offlineAsrSettingsProvider.overrideWith(
-    () => FakeOfflineAsrSettings(
-      OfflineAsrSettingsState(
-        enabled: enabled,
-        backend: backend,
-        engineReady: engineReady,
-        recommendedModel: testModel,
-      ),
-    ),
-  );
 }
 
 // ============================================================
@@ -626,5 +533,23 @@ List<Override> dedupeOverrides(Iterable<Override> overrides) {
   for (final override in overrides) {
     byOrigin[override.origin] = override;
   }
+  byOrigin[speechVadPipelineFactoryProvider] = speechVadPipelineFactoryProvider
+      .overrideWithValue((promptId) => _FakeSpeechVadPipeline(promptId));
   return byOrigin.values.toList();
+}
+
+class _FakeSpeechVadPipeline extends SpeechVadPipeline {
+  _FakeSpeechVadPipeline(String promptId) : super(promptId: promptId);
+
+  @override
+  Stream<SpeechPracticeEvent> get events => const Stream.empty();
+
+  @override
+  Future<void> start() async {}
+
+  @override
+  void addPcm(Uint8List bytes) {}
+
+  @override
+  Future<void> dispose() async {}
 }

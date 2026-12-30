@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +19,11 @@ class _RecordingStudyTimeService extends StudyTimeService {
   final List<Duration> recordedStudy = <Duration>[];
   final List<Duration> recordedInput = <Duration>[];
   final List<StudyStage> recordedStages = <StudyStage>[];
+  final List<StudyStage> endedStages = <StudyStage>[];
   bool failNextRecord = false;
+
+  @override
+  void notifySessionEnded(StudyStage stage) => endedStages.add(stage);
 
   @override
   Future<void> recordSessionDurations({
@@ -43,7 +49,9 @@ void main() {
 
   setUp(() {
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    db = AppDatabase(NativeDatabase.memory(setup: configureAppDatabaseConnection));
+    db = AppDatabase(
+      NativeDatabase.memory(setup: configureAppDatabaseConnection),
+    );
     activityGate = StudyActivityGate();
   });
 
@@ -72,6 +80,37 @@ void main() {
         expect(service.recordedStages, [StudyStage.savedSentencesReview]);
         timer.dispose();
         async.flushMicrotasks();
+      });
+    });
+  });
+
+  test('学习任务结束且记录过时长时通知一次，未计时的会话不通知', () {
+    fakeAsync((async) {
+      withClock(async.getClock(DateTime(2026, 9, 8)), () {
+        final service = _RecordingStudyTimeService(db);
+        final studied = StudySessionTimer(
+          studyTimeService: service,
+          stage: StudyStage.retell,
+          activityGate: activityGate,
+        );
+        studied.start();
+        async.elapse(const Duration(milliseconds: 1100));
+        studied.stop();
+        async.flushMicrotasks();
+        studied.dispose();
+        async.flushMicrotasks();
+        expect(service.endedStages, [StudyStage.retell]);
+
+        final idle = StudySessionTimer(
+          studyTimeService: service,
+          stage: StudyStage.blindListen,
+          activityGate: activityGate,
+        );
+        idle.stop();
+        async.flushMicrotasks();
+        idle.dispose();
+        async.flushMicrotasks();
+        expect(service.endedStages, [StudyStage.retell]);
       });
     });
   });
@@ -300,6 +339,63 @@ void main() {
     });
   });
 
+  test('允许后台播放时，后台只在媒体实际播放期间累计学习时长，不计入输入时长', () {
+    fakeAsync((async) {
+      withClock(async.getClock(DateTime(2026, 9, 8)), () {
+        final service = _RecordingStudyTimeService(db);
+        var isMediaPlaying = true;
+        final timer = StudySessionTimer(
+          studyTimeService: service,
+          stage: StudyStage.intensiveListen,
+          activityGate: activityGate,
+          allowBackgroundPlayback: true,
+          idleTimeout: const Duration(minutes: 2),
+          isMediaPlaying: () => isMediaPlaying,
+        );
+
+        timer.start();
+        async.elapse(const Duration(seconds: 1));
+        // 桌面窗口被遮挡或手机切到后台，自动播放仍在继续。
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        async.elapse(const Duration(seconds: 3));
+        expect(timer.isRunning, isTrue);
+        expect(timer.elapsed, const Duration(seconds: 4));
+
+        // 句间停顿：后台没有手势，播放停下立即暂停，不保留空闲窗口。
+        isMediaPlaying = false;
+        timer.markActivity();
+        async.elapse(const Duration(seconds: 5));
+        async.flushMicrotasks();
+        expect(timer.isRunning, isFalse);
+        expect(timer.elapsed, const Duration(seconds: 4));
+
+        // 下一句开始播放，继续累计。
+        isMediaPlaying = true;
+        timer.markActivity();
+        async.elapse(const Duration(seconds: 2));
+        expect(timer.elapsed, const Duration(seconds: 6));
+
+        // 回到前台后播放结束且不再有活动，空闲超时后暂停。
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        isMediaPlaying = false;
+        async.elapse(const Duration(minutes: 3));
+        async.flushMicrotasks();
+        expect(timer.isRunning, isFalse);
+        expect(timer.elapsed, const Duration(minutes: 2, seconds: 6));
+        expect(timer.inputElapsed, Duration.zero);
+
+        final dispose = timer.dispose();
+        async.flushMicrotasks();
+        var disposeCompleted = false;
+        dispose.then((_) => disposeCompleted = true);
+        async.flushMicrotasks();
+        expect(disposeCompleted, isTrue);
+      });
+    });
+  });
+
   test('播放暂停后仍可统计用户思考时间，但不增加输入时长', () async {
     final timer = StudySessionTimer(
       studyTimeService: StudyTimeService(
@@ -407,6 +503,68 @@ void main() {
         dispose.then((_) => disposeCompleted = true);
         async.flushMicrotasks();
         expect(disposeCompleted, isTrue);
+      });
+    });
+  });
+
+  test('页面仍有自动进行中的活动时不进入空闲，活动结束超过空闲时长后才暂停', () {
+    fakeAsync((async) {
+      withClock(async.getClock(DateTime(2026, 9, 8)), () {
+        final service = _RecordingStudyTimeService(db);
+        var hasOngoingActivity = true;
+        final timer = StudySessionTimer(
+          studyTimeService: service,
+          stage: StudyStage.intensiveListen,
+          activityGate: activityGate,
+          idleTimeout: const Duration(seconds: 2),
+          hasOngoingActivity: () => hasOngoingActivity,
+        );
+
+        timer.start();
+        async.elapse(const Duration(seconds: 10));
+        expect(timer.isRunning, isTrue);
+        expect(timer.elapsed, const Duration(seconds: 10));
+
+        // 自动流程停下（例如进入等待用户）后，从最后一次活动起算空闲时长。
+        hasOngoingActivity = false;
+        timer.markActivity();
+        async.elapse(const Duration(seconds: 3));
+        async.flushMicrotasks();
+        expect(timer.isRunning, isFalse);
+        expect(timer.elapsed, const Duration(seconds: 12));
+
+        unawaited(timer.dispose());
+        async.flushMicrotasks();
+      });
+    });
+  });
+
+  test('空闲时长从最后一次活动起算，连续活动不会提前暂停', () {
+    fakeAsync((async) {
+      withClock(async.getClock(DateTime(2026, 9, 8)), () {
+        final service = _RecordingStudyTimeService(db);
+        final timer = StudySessionTimer(
+          studyTimeService: service,
+          stage: StudyStage.intensiveListen,
+          activityGate: activityGate,
+          idleTimeout: const Duration(seconds: 2),
+        );
+
+        timer.start();
+        for (var i = 0; i < 10; i++) {
+          async.elapse(const Duration(milliseconds: 1500));
+          timer.markActivity();
+        }
+        expect(timer.isRunning, isTrue);
+        async.elapse(const Duration(milliseconds: 1900));
+        expect(timer.isRunning, isTrue);
+        async.elapse(const Duration(milliseconds: 200));
+        async.flushMicrotasks();
+        expect(timer.isRunning, isFalse);
+        expect(timer.elapsed, const Duration(seconds: 17));
+
+        unawaited(timer.dispose());
+        async.flushMicrotasks();
       });
     });
   });

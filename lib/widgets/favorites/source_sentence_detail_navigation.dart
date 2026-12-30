@@ -11,19 +11,21 @@ import '../../database/providers.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/audio_item.dart';
 import '../../models/word_highlight_binding.dart';
-import '../../providers/audio_engine/audio_engine_provider.dart';
 import '../../providers/media_engine/media_engine_provider.dart';
+import '../../providers/short_audio_player_provider.dart';
 import '../../router/app_router.dart';
 import '../../screens/sentence_detail_screen.dart';
 import '../../services/pronunciation/local_audio_range_player.dart';
 import '../app_toast.dart';
+import '../cloud_access_gate.dart';
 import 'favorite_sentence_video_session.dart';
 
 /// 打开收藏入口对应的来源句讲解页。
 ///
-/// 收藏列表、收藏词汇复习、查词详情与来源句卡片共用本函数。视频材料由
-/// [FavoriteSentenceVideoSession] 把画面加载进媒体引擎后再进入讲解页，音频材料
-/// 保持原有的音频讲解路径。
+/// 收藏列表、收藏词汇复习、查词详情与来源句卡片共用本函数。网盘材料先经过
+/// [ensureCloudAccess] 的授权门禁。已下载的视频材料由 [FavoriteSentenceVideoSession]
+/// 把画面加载进媒体引擎后再进入讲解页；音频材料和尚未下载的视频走音频讲解路径，
+/// 由讲解页自动下载。
 Future<void> openFavoriteSentenceDetail({
   required BuildContext context,
   required WidgetRef ref,
@@ -45,8 +47,9 @@ Future<void> openFavoriteSentenceDetail({
   }
   final location = (startTimeMs: sentenceStartMs, endTimeMs: sentenceEndMs);
   if (!context.mounted) return;
+  if (!await ensureCloudAccess(context, ref, audio) || !context.mounted) return;
 
-  if (!audio.isVideo) {
+  if (!audio.isVideo || !audio.isAudioReady) {
     AppRoutes.pushNested(
       context,
       AppRoutes.sentenceDetailSegment,
@@ -56,7 +59,7 @@ Future<void> openFavoriteSentenceDetail({
         sentenceText: sentenceText,
         startTimeMs: location.startTimeMs,
         endTimeMs: location.endTimeMs,
-        wordHighlightSource: audioEngineWordHighlightSource(ref, audioItemId),
+        wordHighlightSource: shortAudioWordHighlightSource(ref, audioItemId),
       ),
     );
     return;
@@ -81,7 +84,6 @@ Future<void> _openVideoSentenceDetail({
 }) async {
   final session = FavoriteSentenceVideoSession(
     engine: ref.read(mediaEngineProvider.notifier),
-    audioEngine: ref.read(audioEngineProvider.notifier),
     audioItemDao: ref.read(audioItemDaoProvider),
   );
   try {
@@ -120,18 +122,18 @@ Future<void> _openVideoSentenceDetail({
   }
 }
 
-/// 收藏详情页的句子试听由全局音频引擎播放，因此显式绑定该引擎的时间轴。
-WordHighlightSource audioEngineWordHighlightSource(
+/// 音频来源句的讲解页由共享短音频播放器出声，逐词高亮跟随同一条时间轴。
+WordHighlightSource shortAudioWordHighlightSource(
   WidgetRef ref,
   String audioItemId,
 ) {
-  final engine = ref.read(audioEngineProvider.notifier);
+  final player = ref.read(shortAudioPlayerProvider);
   return WordHighlightSource(
     audioItemId: audioItemId,
-    positionStream: engine.absolutePositionStream,
-    currentPosition: engine.absoluteCurrentPosition,
-    playbackStatus: engine.wordHighlightPlaybackStatus,
-    playbackStatusStream: engine.wordHighlightPlaybackStatusStream,
+    positionStream: player.positionStream,
+    currentPosition: player.currentPosition,
+    playbackStatus: player.wordHighlightPlaybackStatus,
+    playbackStatusStream: player.wordHighlightPlaybackStatusStream,
   );
 }
 

@@ -1,3 +1,4 @@
+import 'dart:ui' show Locale;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -5,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:echo_loop/config/regional_service_endpoints.dart';
 import 'package:echo_loop/features/remote_config/remote_config.dart';
+import 'package:echo_loop/features/remote_config/study_tab_banner.dart';
 import 'package:echo_loop/features/remote_config/remote_config_providers.dart';
 import 'package:echo_loop/features/remote_config/remote_config_service.dart';
 import 'package:echo_loop/features/remote_config/remote_config_store.dart';
@@ -16,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../helpers/mock_providers.dart';
 
 class _MockDio extends Mock implements Dio {}
@@ -100,6 +103,77 @@ RemoteConfig _config(String countryCode) => RemoteConfig(
 );
 
 void main() {
+  test('学习页横幅保留相对路径、缺省和下线语义', () {
+    expect(RemoteConfig.fromJson({'version': 1}).studyTabBanners, isEmpty);
+    expect(
+      RemoteConfig.fromJson({'studyTabBanners': []}).toJson(),
+      containsPair('studyTabBanners', []),
+    );
+    Map<String, Object?> payload(String path) => {
+      'studyTabBanners': [
+        {
+          'id': 'join-community-v1',
+          'forceShow': true,
+          'translations': {
+            'zh-CN': {'title': '加入社区', 'path': '/zh-CN/social'},
+            'zh-TW': {'title': '加入社群', 'path': '/zh-CN/social'},
+            'en': {'title': 'Join Community', 'path': path},
+          },
+        },
+      ],
+    };
+    final active = RemoteConfig.fromJson(
+      payload('/en/social?source=study#join'),
+    );
+    expect(
+      RemoteConfig.fromJson(active.toJson()).studyTabBanners.single.en.path,
+      '/en/social?source=study#join',
+    );
+    final banner = active.studyTabBanners.single;
+    expect(
+      banner
+          .translationFor(const Locale('zh', 'CN'), const Locale('zh', 'TW'))
+          .title,
+      '加入社群',
+    );
+    expect(
+      banner
+          .translationFor(const Locale('zh', 'CN'), const Locale('zh', 'CN'))
+          .title,
+      '加入社区',
+    );
+    expect(
+      banner.translationFor(const Locale('en'), const Locale('zh', 'TW')).title,
+      'Join Community',
+    );
+    for (final path in ['//external.example', '/https://external.example']) {
+      final invalid = RemoteConfig.fromJson(payload(path));
+      expect(invalid.studyTabBanners, isEmpty);
+    }
+  });
+
+  test('动作横幅无需路径且可从缓存恢复，未知动作和无路径横幅被忽略', () {
+    RemoteConfig parse(String? action) => RemoteConfig.fromJson({
+      'studyTabBanners': [
+        {
+          'id': 'offer',
+          'action': ?action,
+          'translations': {
+            for (final locale in ['zh-CN', 'zh-TW', 'en'])
+              locale: {'title': 'Offer'},
+          },
+        },
+      ],
+    });
+    final restored = RemoteConfig.fromJson(parse('open_paywall').toJson());
+    expect(
+      restored.studyTabBanners.single.action,
+      StudyTabBannerAction.openPaywall,
+    );
+    expect(parse('unknown').studyTabBanners, isEmpty);
+    expect(parse(null).studyTabBanners, isEmpty);
+  });
+
   Response<Object?> response(Object? data) => Response<Object?>(
     requestOptions: RequestOptions(path: '/api/v1/client/config'),
     statusCode: 200,
@@ -121,6 +195,8 @@ void main() {
           'showStoreWebCheckoutFallback': {'enabled': true},
           'aiChatAssistant': {'enabled': false},
           'inAppReview': {'enabled': true},
+          'userSync': {'enabled': true},
+          'levelAssessment': {'enabled': true},
         },
         'limits': {
           'transcription': {
@@ -141,11 +217,28 @@ void main() {
       );
       expect(config.isEnabled(RemoteFeature.aiChatAssistant), isFalse);
       expect(config.isEnabled(RemoteFeature.inAppReview), isTrue);
+      expect(config.isEnabled(RemoteFeature.userSync), isTrue);
+      expect(config.isEnabled(RemoteFeature.levelAssessment), isTrue);
       expect(
-        RemoteConfig.fromJson(
-          config.toJson(),
-        ).isEnabled(RemoteFeature.inAppReview),
+        RemoteConfig.fromJson(config.toJson())
+            .isEnabled(RemoteFeature.levelAssessment),
         isTrue,
+      );
+      // 后端未提供测评接口时保持关闭。
+      expect(
+        RemoteConfig.defaults.isEnabled(RemoteFeature.levelAssessment),
+        isFalse,
+      );
+      expect(
+        RemoteConfig.fromJson(config.toJson())
+            .isEnabled(RemoteFeature.inAppReview),
+        isTrue,
+      );
+      // 后端未声明同步开关（尚未部署同步接口）时保持关闭。
+      expect(
+        RemoteConfig.fromJson({'version': 1, 'features': <String, Object?>{}})
+            .isEnabled(RemoteFeature.userSync),
+        isFalse,
       );
       expect(
         RemoteConfig.fromJson({
@@ -604,44 +697,41 @@ void main() {
       expect(router.apiRegion, ServiceEndpointRegion.china);
     });
 
-    test(
-      'selected API failure preserves the cached config without crossing regions',
-      () async {
-        SharedPreferences.setMockInitialValues({});
-        final prefs = await SharedPreferences.getInstance();
-        final store = RemoteConfigStore(prefs);
-        await store.write(_config('US'), now: DateTime(2026, 1));
-        final router = RuntimeEndpointRouter(
-          endpoints: const RegionalServiceEndpoints(
-            globalApiBaseUrl: 'https://global-api.example',
-            chinaApiBaseUrl: 'https://china-api.example',
-            globalStaticCdnBaseUrl: 'https://global-cdn.example',
-            chinaStaticCdnBaseUrl: 'https://china-cdn.example',
-          ),
-        )..updateFromUserRegion(isChinaUser: true);
-        final adapter = _QueueAdapter([
-          _QueuedResponse(statusCode: 503, body: {'error': 'unavailable'}),
-        ]);
-        final dio = createBackendDio(
-          baseUrl: 'https://global-api.example',
-          endpointRouter: router,
-        )..httpClientAdapter = adapter;
-        addTearDown(dio.close);
-        final service = RemoteConfigService(
-          dio: dio,
-          store: store,
-          now: () => DateTime(2026, 1, 1, 0, 3),
-        );
+    test('selected API failure preserves the cached config without crossing regions', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = RemoteConfigStore(prefs);
+      await store.write(_config('US'), now: DateTime(2026, 1));
+      final router = RuntimeEndpointRouter(
+        endpoints: const RegionalServiceEndpoints(
+          globalApiBaseUrl: 'https://global-api.example',
+          chinaApiBaseUrl: 'https://china-api.example',
+          globalStaticCdnBaseUrl: 'https://global-cdn.example',
+          chinaStaticCdnBaseUrl: 'https://china-cdn.example',
+        ),
+      )..updateFromUserRegion(isChinaUser: true);
+      final adapter = _QueueAdapter([
+        _QueuedResponse(statusCode: 503, body: {'error': 'unavailable'}),
+      ]);
+      final dio = createBackendDio(
+        baseUrl: 'https://global-api.example',
+        endpointRouter: router,
+      )..httpClientAdapter = adapter;
+      addTearDown(dio.close);
+      final service = RemoteConfigService(
+        dio: dio,
+        store: store,
+        now: () => DateTime(2026, 1, 1, 0, 3),
+      );
 
-        final config = await service.load();
+      final config = await service.load();
 
-        expect(adapter.requestUris, hasLength(1));
-        expect(adapter.requestUris.single.host, 'china-api.example');
-        expect(router.apiRegion, ServiceEndpointRegion.china);
-        expect(config.context.countryCode, 'US');
-        expect(store.readCached(allowExpired: true)?.context.countryCode, 'US');
-      },
-    );
+      expect(adapter.requestUris, hasLength(1));
+      expect(adapter.requestUris.single.host, 'china-api.example');
+      expect(router.apiRegion, ServiceEndpointRegion.china);
+      expect(config.context.countryCode, 'US');
+      expect(store.readCached(allowExpired: true)?.context.countryCode, 'US');
+    });
   });
 
   group('RemoteConfigController', () {

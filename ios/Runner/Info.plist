@@ -90,39 +90,17 @@
 	<key>NSCameraUsageDescription</key>
 	<string>This app needs camera access only when you choose to take a photo for your profile avatar.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>This app needs access to your photo library to select audio files.</string>
+	<string>This app needs access to your photo library to import videos and choose profile and collection images.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save your daily check-in card to your photo library when you choose to save it.</string>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>This app needs access to your music library to select audio files.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>This app needs microphone access so you can record your spoken English practice.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>This app needs speech recognition access to compare your spoken English with the target sentence.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>This app does not use your location for any feature.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
-		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>top.echo-loop.backup</string>
-			<key>UTTypeDescription</key>
-			<string>Echo Loop Backup</string>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.zip-archive</string>
-				<string>public.data</string>
-			</array>
-			<key>UTTypeTagSpecification</key>
-			<dict>
-				<key>public.filename-extension</key>
-				<array>
-					<string>elbak</string>
-				</array>
-				<key>public.mime-type</key>
-				<string>application/zip</string>
-			</dict>
-		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
 			<string>top.echo-loop.subrip-subtitle</string>
@@ -188,16 +166,6 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Echo Loop Backup</string>
-			<key>LSHandlerRank</key>
-			<string>Alternate</string>
-			<key>LSItemContentTypes</key>
-			<array>
-				<string>top.echo-loop.backup</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeName</key>
 			<string>SubRip Subtitle</string>
 			<key>LSHandlerRank</key>
 			<string>Alternate</string>
@@ -237,10 +205,13 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>remote-notification</string>
 	</array>
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
 	<key>FirebaseAutomaticScreenReportingEnabled</key>
 	<false/>
-	<!-- PostHog 配置：API Key/Host 通过 plist 暴露，由 AppDelegate 读取后手动 setup。
+	<!-- PostHog 配置：Project Token/Host 通过 plist 暴露，由 AppDelegate 读取后手动 setup。
 	     AUTO_INIT=false 关闭 posthog_flutter 插件 register() 阶段的自动 init，
 	     原因：插件 initPlugin 不支持 sessionReplay 配置项，会先用默认配置初始化 SDK，
 	     之后 Dart 端 Posthog().setup(sessionReplay:true) 因 SDK 已初始化而被忽略，
@@ -250,7 +221,7 @@
 	     注册，不丢首次 Application Opened / Backgrounded 事件。 -->
 	<key>com.posthog.posthog.AUTO_INIT</key>
 	<false/>
-	<key>com.posthog.posthog.API_KEY</key>
+	<key>com.posthog.posthog.PROJECT_TOKEN</key>
 	<string>phc_s2ZWTJV3n57Tcz16OYZailIJroIUJhWEXmHMothJ5MZ</string>
 	<key>com.posthog.posthog.POSTHOG_HOST</key>
 	<string>https://us.i.posthog.com</string>

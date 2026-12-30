@@ -10,7 +10,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// 例句行内含发音按钮（消费 ttsControllerProvider），需 ProviderScope 包裹。
+// 例句行内含发音按钮，需 ProviderScope 包裹。
 Widget _wrap(Widget child, {Locale locale = const Locale('en')}) =>
     ProviderScope(
       child: MaterialApp(
@@ -108,10 +108,7 @@ void main() {
       ),
     );
     // 高亮升级按钮 + premium 图标（locale 无关）
-    expect(
-      find.text("This month's free AI word analysis quota is used up"),
-      findsOneWidget,
-    );
+    expect(find.text("Not enough AI credits"), findsOneWidget);
     expect(find.byType(FilledButton), findsOneWidget);
     expect(find.byIcon(Icons.workspace_premium), findsOneWidget);
     await tester.tap(find.byType(FilledButton));

@@ -20,77 +20,71 @@ abstract class SpeechPermissionService {
   /// 当前平台是否支持录音流程（Web / Linux 上 false）。
   bool get isSupported;
 
-  /// 读取麦克风 + 平台语音识别的当前权限状态。
+  /// 读取麦克风权限状态。
   Future<SpeechPracticePermissionState> getStatus();
 
   /// 请求权限。
   ///
-  /// - `onlyMic = true`：仅请求麦克风（用于关闭 ASR 或 Echo Loop 离线后端场景）。
-  /// - `onlyMic = false`：同时请求麦克风 + 语音识别（iOS 平台 ASR 场景）。
-  Future<SpeechPracticePermissionState> request({required bool onlyMic});
+  Future<SpeechPracticePermissionState> request();
 
   /// 跳转到本应用在系统设置中的"应用详情/隐私"页。
   Future<void> openAppSettings();
 }
 
-/// 默认实现：iOS / Android 走 [permission_handler]；macOS 走仓库自建的
-/// [SpeechPracticePlatform] 原生桥。
+/// 默认实现：iOS / Android 走 [permission_handler]，桌面端走录音后端。
 ///
-/// 为何 macOS 单独处理：`permission_handler_apple` 包 pubspec 只声明 iOS 平台，
-/// macOS engine 不会注册其插件，所有方法调用都会抛 `MissingPluginException`。
-/// 仓库已有 `MacSpeechPracticeHandler` 直接调 `AVAudioSession` /
-/// `SFSpeechRecognizer`，权限读取/请求/状态映射逻辑完整，复用即可。
+/// `permission_handler` 没有 macOS 实现，Windows 实现也不查询麦克风，因此桌面端
+/// 由录音后端查询和请求。录音后端查不出「已拒绝」，此时 [getStatus] 返回
+/// notDetermined，[request] 才返回 denied。
 class PermissionHandlerSpeechPermissionService
     implements SpeechPermissionService {
-  const PermissionHandlerSpeechPermissionService();
+  const PermissionHandlerSpeechPermissionService(this._recordingBackend);
+
+  final SpeechPracticeBackend _recordingBackend;
+
+  static bool get _isDesktop => Platform.isMacOS || Platform.isWindows;
 
   @override
-  bool get isSupported =>
-      !kIsWeb && (Platform.isIOS || Platform.isMacOS || Platform.isAndroid);
+  bool get isSupported => !kIsWeb && _recordingBackend.isSupported;
 
   @override
   Future<SpeechPracticePermissionState> getStatus() async {
-    if (Platform.isMacOS) {
-      return _macStatus();
+    if (_isDesktop) {
+      return _desktopStatus();
     }
     final mic = await _safeStatus(ph.Permission.microphone, 'microphone');
-    final speech = await _safeStatus(ph.Permission.speech, 'speech');
-    AppLogger.log(
-      'SpeechPerm',
-      '● getStatus: mic=${mic.name} speech=${speech.name}',
+    AppLogger.log('SpeechPerm', '● getStatus: mic=${mic.name}');
+    return SpeechPracticePermissionState(
+      microphone: mic,
+      speech: SpeechPracticePermissionStatus.granted,
     );
-    return SpeechPracticePermissionState(microphone: mic, speech: speech);
   }
 
   @override
-  Future<SpeechPracticePermissionState> request({required bool onlyMic}) async {
-    AppLogger.log('SpeechPerm', '┌ request onlyMic=$onlyMic');
-    if (Platform.isMacOS) {
-      return _macRequest(onlyMic: onlyMic);
+  Future<SpeechPracticePermissionState> request() async {
+    AppLogger.log('SpeechPerm', '┌ request microphone');
+    if (_isDesktop) {
+      return _desktopRequest();
     }
     final mic = await _safeRequest(ph.Permission.microphone, 'microphone');
-    final speech = onlyMic
-        ? SpeechPracticePermissionStatus.granted
-        : await _safeRequest(ph.Permission.speech, 'speech');
-    AppLogger.log(
-      'SpeechPerm',
-      '└ request done: mic=${mic.name} speech=${speech.name}',
+    AppLogger.log('SpeechPerm', '└ request done: mic=${mic.name}');
+    return SpeechPracticePermissionState(
+      microphone: mic,
+      speech: SpeechPracticePermissionStatus.granted,
     );
-    return SpeechPracticePermissionState(microphone: mic, speech: speech);
   }
 
   @override
   Future<void> openAppSettings() async {
-    if (Platform.isMacOS) {
+    if (_isDesktop) {
+      final uri = Platform.isWindows
+          ? 'ms-settings:privacy-microphone'
+          : 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone';
       try {
-        final ok = await launchUrl(
-          Uri.parse(
-            'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
-          ),
-        );
-        AppLogger.log('SpeechPerm', '● openAppSettings macOS launchUrl ok=$ok');
+        final ok = await launchUrl(Uri.parse(uri));
+        AppLogger.log('SpeechPerm', '● openAppSettings desktop ok=$ok');
       } catch (e) {
-        AppLogger.log('SpeechPerm', '⚠ openAppSettings macOS error: $e');
+        AppLogger.log('SpeechPerm', '⚠ openAppSettings desktop error: $e');
       }
       return;
     }
@@ -102,20 +96,20 @@ class PermissionHandlerSpeechPermissionService
     }
   }
 
-  // ---------- macOS：复用项目自建的 SpeechPracticePlatform 原生桥 ----------
+  // ---------- 桌面端：复用录音后端 ----------
 
-  Future<SpeechPracticePermissionState> _macStatus() async {
+  Future<SpeechPracticePermissionState> _desktopStatus() async {
     try {
-      final state = await SpeechPracticePlatform.instance.getPermissionStatus();
+      final state = await _recordingBackend.getPermissionStatus();
       AppLogger.log(
         'SpeechPerm',
-        '● macOS native getStatus: mic=${state.microphone.name} speech=${state.speech.name}',
+        '● desktop getStatus: mic=${state.microphone.name}',
       );
       return state;
     } catch (e) {
       AppLogger.log(
         'SpeechPerm',
-        '⚠ macOS native getStatus failed: $e → notDetermined',
+        '⚠ desktop getStatus failed: $e → notDetermined',
       );
       // 查询失败保守视为 notDetermined，让 dialog 走「需要授权」路径
       // 用户点 Grant 时再次尝试触发系统弹窗
@@ -123,24 +117,20 @@ class PermissionHandlerSpeechPermissionService
     }
   }
 
-  Future<SpeechPracticePermissionState> _macRequest({
-    required bool onlyMic,
-  }) async {
+  Future<SpeechPracticePermissionState> _desktopRequest() async {
     try {
-      final state = await SpeechPracticePlatform.instance.requestPermissions(
-        onlyMic: onlyMic,
-      );
+      final state = await _recordingBackend.requestPermissions();
       AppLogger.log(
         'SpeechPerm',
-        '└ macOS native request: mic=${state.microphone.name} speech=${state.speech.name}',
+        '└ desktop request: mic=${state.microphone.name}',
       );
       return state;
     } catch (e) {
-      AppLogger.log('SpeechPerm', '⚠ macOS native request failed: $e → denied');
+      AppLogger.log('SpeechPerm', '⚠ desktop request failed: $e → denied');
       // 请求失败视为 denied，dialog 切到「前往设置」入口让用户手动开启
       return const SpeechPracticePermissionState(
         microphone: SpeechPracticePermissionStatus.denied,
-        speech: SpeechPracticePermissionStatus.denied,
+        speech: SpeechPracticePermissionStatus.granted,
       );
     }
   }
@@ -207,5 +197,7 @@ class PermissionHandlerSpeechPermissionService
 
 /// Riverpod provider — 测试中通过 `overrideWith` 注入 fake。
 final speechPermissionServiceProvider = Provider<SpeechPermissionService>(
-  (ref) => const PermissionHandlerSpeechPermissionService(),
+  (ref) => PermissionHandlerSpeechPermissionService(
+    ref.watch(speechPracticeBackendProvider),
+  ),
 );

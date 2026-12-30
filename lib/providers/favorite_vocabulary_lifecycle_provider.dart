@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/daos/saved_word_dao.dart';
 import '../database/providers.dart';
 import '../features/memory_scheduler/config/memory_profiles.dart';
 import '../features/memory_scheduler/domain/memory_namespaces.dart';
@@ -10,6 +11,8 @@ import '../features/memory_scheduler/domain/memory_schedule.dart';
 import '../features/memory_scheduler/domain/memory_scheduler_commands.dart';
 import '../features/memory_scheduler/domain/memory_subject_ref.dart';
 import '../features/memory_scheduler/providers/memory_scheduler_providers.dart';
+import '../features/user_sync/application/favorite_sync_outbox.dart';
+import '../features/user_sync/providers/favorite_sync_providers.dart';
 import '../services/app_logger.dart';
 import 'learning_session/favorite_review_due_count_provider.dart';
 
@@ -25,6 +28,9 @@ class FavoriteVocabularyLifecycle {
   static const _logTag = 'FavoriteVocabularyLifecycle';
 
   final Ref _ref;
+
+  /// 收藏变化后的同步出站；与本机写入处于同一事务中。
+  FavoriteSyncOutbox get _outbox => _ref.read(favoriteSyncOutboxProvider);
 
   /// 保存单词收藏，并在同一事务中创建或恢复其记忆调度。
   Future<void> saveWord({
@@ -60,6 +66,7 @@ class FavoriteVocabularyLifecycle {
           operation: 'save',
           entity: 'word',
         );
+        await _outbox.wordChanged(word);
       },
     );
     _invalidateDueCount();
@@ -105,9 +112,89 @@ class FavoriteVocabularyLifecycle {
           operation: 'save',
           entity: 'sense_group',
         );
+        await _outbox.senseGroupChanged(phraseText);
       },
     );
     _invalidateDueCount();
+  }
+
+  /// 更新单词或词组的显示文本，并在同一事务中同步出站。
+  ///
+  /// 收藏已不存在、已取消或文本未变时不写入。
+  Future<void> updateWordDisplayText(String word, String displayText) async {
+    String? subjectId;
+    String? skipReason;
+    var stage = 'content_lookup';
+    final changed = await _transactionWithLog(
+      operation: 'update_display_text',
+      entity: 'word',
+      subjectId: () => subjectId,
+      stage: () => stage,
+      action: () async {
+        final dao = _ref.read(savedWordDaoProvider);
+        final item = await dao.getByWord(word);
+        subjectId = item?.memorySubjectId;
+        if (item == null || item.deletedAt != null) {
+          skipReason = 'not_active';
+          return false;
+        }
+        if (item.effectiveDisplayText == displayText) {
+          skipReason = 'unchanged';
+          return false;
+        }
+        stage = 'content_update';
+        await dao.updateDisplayText(word, displayText);
+        await _outbox.wordChanged(word);
+        return true;
+      },
+    );
+    if (!changed) {
+      _log(
+        'event=operation_skipped operation=update_display_text entity=word '
+        'reason=${skipReason ?? 'no_change'} subjectId=${_subjectIdForLog(subjectId)}',
+      );
+    }
+  }
+
+  /// 更新意群的显示文本，并在同一事务中同步出站。
+  ///
+  /// 收藏已不存在、已取消或文本未变时不写入。
+  Future<void> updateSenseGroupDisplayText(
+    String phraseText,
+    String displayText,
+  ) async {
+    String? subjectId;
+    String? skipReason;
+    var stage = 'content_lookup';
+    final changed = await _transactionWithLog(
+      operation: 'update_display_text',
+      entity: 'sense_group',
+      subjectId: () => subjectId,
+      stage: () => stage,
+      action: () async {
+        final dao = _ref.read(savedSenseGroupDaoProvider);
+        final item = await dao.getByPhraseText(phraseText);
+        subjectId = item?.memorySubjectId;
+        if (item == null || item.deletedAt != null) {
+          skipReason = 'not_active';
+          return false;
+        }
+        if (item.displayText == displayText) {
+          skipReason = 'unchanged';
+          return false;
+        }
+        stage = 'content_update';
+        await dao.updateDisplayText(phraseText, displayText);
+        await _outbox.senseGroupChanged(phraseText);
+        return true;
+      },
+    );
+    if (!changed) {
+      _log(
+        'event=operation_skipped operation=update_display_text entity=sense_group '
+        'reason=${skipReason ?? 'no_change'} subjectId=${_subjectIdForLog(subjectId)}',
+      );
+    }
   }
 
   /// 软删除单词，并归档其仍 active 的记忆调度。
@@ -139,6 +226,7 @@ class FavoriteVocabularyLifecycle {
           setStage: (value) => stage = value,
           removeContent: () => dao.removeWord(word),
         );
+        await _outbox.wordChanged(word);
         return true;
       },
     );
@@ -180,6 +268,7 @@ class FavoriteVocabularyLifecycle {
           setStage: (value) => stage = value,
           removeContent: () => dao.removeSenseGroup(phraseText),
         );
+        await _outbox.senseGroupChanged(phraseText);
         return true;
       },
     );
@@ -221,6 +310,7 @@ class FavoriteVocabularyLifecycle {
           setStage: (value) => stage = value,
           restoreContent: () => dao.restoreWord(word),
         );
+        await _outbox.wordChanged(word);
         return true;
       },
     );
@@ -262,6 +352,7 @@ class FavoriteVocabularyLifecycle {
           setStage: (value) => stage = value,
           restoreContent: () => dao.restoreSenseGroup(phraseText),
         );
+        await _outbox.senseGroupChanged(phraseText);
         return true;
       },
     );

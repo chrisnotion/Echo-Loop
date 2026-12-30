@@ -1,29 +1,35 @@
 /// 收藏页面
 ///
 /// 聚合两类核心资产：收藏句子（按音频分组）和收藏单词（按时间倒序）。
-/// 通过 SegmentedButton 在句子/单词视图间切换。
+/// 通过顶部分段控件在句子/单词视图间切换。
 library;
 
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:echo_loop/widgets/common/svg_action_icon.dart';
 
 import '../analytics/models/event_names.dart';
+import '../features/media_readiness/media_readiness_provider.dart';
 import '../features/usage/usage_event.dart';
 import '../features/usage/usage_providers.dart';
+import '../features/user_sync/domain/favorite_sync_model.dart';
+import '../features/user_sync/widgets/user_sync_entry.dart';
 import '../database/app_database.dart';
 import '../database/daos/bookmark_dao.dart';
+import '../database/daos/saved_word_dao.dart';
 import '../database/providers.dart';
 import '../l10n/app_localizations.dart';
 import '../models/dict_entry.dart';
 import '../providers/short_audio_player_provider.dart';
-import '../providers/tts/tts_controller_provider.dart';
 import '../providers/pronunciation/pronunciation_providers.dart';
+import '../widgets/review/favorite_auto_advance_prompt.dart';
 import '../widgets/tts/speak_button.dart';
 import '../providers/learning_session/bookmark_review_provider.dart';
 import '../providers/learning_session/favorite_vocabulary_review_provider.dart';
@@ -37,8 +43,13 @@ import '../providers/dictionary/visible_sources_provider.dart';
 import '../services/app_logger.dart';
 import '../services/dictionary/ai_dictionary_source.dart';
 import '../services/pronunciation/local_audio_clip_player.dart';
+import '../features/auth/sign_in_required_dialog.dart';
+import '../features/auth/providers/auth_providers.dart';
 import '../services/pronunciation/local_audio_range_player.dart';
 import '../services/pronunciation/source_sentence_player.dart';
+import '../services/pronunciation/sentence_audio_identity.dart';
+import '../services/pronunciation/word_audio_identity.dart';
+import '../services/pronunciation/word_audio_repository.dart';
 import '../router/app_router.dart';
 import '../theme/app_theme.dart';
 import '../models/favorites_export/favorites_export_options.dart';
@@ -47,11 +58,15 @@ import '../widgets/favorites/sentence_recycle_bin_sheet.dart';
 import '../widgets/favorites/source_sentence_detail_navigation.dart';
 import '../widgets/favorites/vocabulary_recycle_bin_sheet.dart';
 import '../widgets/bookmark_review/bookmark_review_settings_sheet.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/common/app_popup_menu.dart';
 import '../widgets/common/prewarm_visibility.dart';
+import '../widgets/common/sentence_context_menu.dart';
+import '../widgets/dialogs/text_input_dialog.dart';
 import '../widgets/dictionary/source_switcher.dart';
 import '../widgets/dictionary/dictionary_panel_host.dart';
 import '../widgets/guide_flow.dart';
+import '../widgets/media_readiness_toast.dart';
 
 /// 判断 tile 是否真实位于最近滚动视口内；`cacheExtent` 保留的离屏 widget 不预热。
 bool _isInScrollableViewport(BuildContext context) {
@@ -69,67 +84,94 @@ bool _isInScrollableViewport(BuildContext context) {
   return (Offset.zero & viewportBox.size).overlaps(rect);
 }
 
+String _favoritePrewarmCacheKey(String text) {
+  const locale = 'en-US';
+  if (WordAudioRepository.supportsSpeakWordText(text)) {
+    return 'words/${wordAudioFileName(text) ?? speakWordMp3FileName(text)}';
+  }
+  return 'sentences/$locale/${speakSentenceFileName(text)}';
+}
+
 /// 收藏页面视图模式
 enum _FavoritesView { sentences, words }
 
-/// 收藏页分段控件中的标题与数量 badge。
-class _FavoritesSegmentLabel extends StatelessWidget {
-  final String title;
-  final int? count;
-  final Key badgeKey;
+/// 收藏页「句子 / 词汇」切换：浅灰轨道上用白色浮起块标出选中项。
+///
+/// 外观与通用的 `AppSlidingSegmentedControl` 一致；这里两段等宽，并支持数量与新手引导。
+class _FavoritesSegmentedControl extends StatelessWidget {
+  static const double _height = 44;
+  static const double _trackPadding = 4;
+  static const Duration _switchDuration = Duration(milliseconds: 200);
 
-  const _FavoritesSegmentLabel({
-    required this.title,
-    required this.count,
-    required this.badgeKey,
+  final _FavoritesView selected;
+  final Widget sentences;
+  final Widget words;
+
+  const _FavoritesSegmentedControl({
+    super.key,
+    required this.selected,
+    required this.sentences,
+    required this.words,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final textStyle = theme.textTheme.bodyMedium?.copyWith(
-      fontWeight: FontWeight.w600,
-    );
-    final countValue = count;
-    final showCount = countValue != null && countValue > 0;
-    if (!showCount) return Text(title, style: textStyle);
+    final trackColor = AppTheme.settingsExpandedBackground(theme.brightness);
+    // 深色下纯白太刺眼，选中块在轨道色上提亮一级即可。
+    final thumbColor = theme.brightness == Brightness.light
+        ? theme.colorScheme.surface
+        : Color.alphaBlend(Colors.white.withValues(alpha: 0.12), trackColor);
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(title, style: textStyle),
-        const SizedBox(width: 6),
-        Container(
-          key: badgeKey,
-          constraints: const BoxConstraints(
-            minWidth: 20,
-            minHeight: 20,
-            maxHeight: 20,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          decoration: BoxDecoration(
-            color: colorScheme.onSurfaceVariant.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Center(
-            child: Text(
-              '$countValue',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurfaceVariant,
+    return Container(
+      height: _height,
+      padding: const EdgeInsets.all(_trackPadding),
+      decoration: BoxDecoration(
+        color: trackColor,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedAlign(
+            duration: _switchDuration,
+            curve: Curves.easeOutCubic,
+            alignment: selected == _FavoritesView.sentences
+                ? Alignment.centerLeft
+                : Alignment.centerRight,
+            child: FractionallySizedBox(
+              widthFactor: 0.5,
+              heightFactor: 1,
+              child: DecoratedBox(
+                key: const Key('favorites-segment-thumb'),
+                decoration: BoxDecoration(
+                  color: thumbColor,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 6,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: sentences),
+              Expanded(child: words),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// 收藏页单个分段；使用固定等宽布局，避免标题和 badge 触发 intrinsic 错位。
+/// 收藏页单个分段；选中项使用主题色，与底部复习按钮呼应，未选中时整段弱化。
 class _FavoritesSegment extends StatelessWidget {
   final Key segmentKey;
   final GuideStep? guideStep;
@@ -137,7 +179,7 @@ class _FavoritesSegment extends StatelessWidget {
   final IconData icon;
   final String title;
   final int? count;
-  final Key badgeKey;
+  final Key countKey;
   final VoidCallback onTap;
 
   const _FavoritesSegment({
@@ -147,7 +189,7 @@ class _FavoritesSegment extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.count,
-    required this.badgeKey,
+    required this.countKey,
     required this.onTap,
   });
 
@@ -155,43 +197,56 @@ class _FavoritesSegment extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    // 图标作为辅助信息使用次要色，避免与标题争夺视觉焦点。
-    final foregroundColor = colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
+    final foregroundColor = selected
+        ? colorScheme.primary
+        : colorScheme.onSurfaceVariant;
+    final countValue = count;
 
-    final segment = Material(
+    final segment = InkWell(
       key: segmentKey,
-      color: selected ? colorScheme.secondaryContainer : Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          height: 42,
-          child: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 18, color: foregroundColor),
-                const SizedBox(width: 8),
-                _FavoritesSegmentLabel(
-                  title: title,
-                  count: count,
-                  badgeKey: badgeKey,
-                ),
-              ],
+      onTap: onTap,
+      // 选中态由滑动浮起块表达，不再叠加水波纹和按压高亮。
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
+      hoverColor: Colors.transparent,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 18, color: foregroundColor),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: foregroundColor,
+              ),
             ),
           ),
-        ),
+          if (countValue != null && countValue > 0) ...[
+            const SizedBox(width: 6),
+            Text(
+              '$countValue',
+              key: countKey,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 13,
+                color: foregroundColor,
+              ),
+            ),
+          ],
+        ],
       ),
     );
 
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: selected,
-        inMutuallyExclusiveGroup: true,
-        child: guideStep == null
-            ? segment
-            : GuideTarget(step: guideStep!, child: segment),
-      ),
+    return Semantics(
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      child: guideStep == null
+          ? segment
+          : GuideTarget(step: guideStep!, child: segment),
     );
   }
 }
@@ -200,31 +255,70 @@ class _FavoritesSegment extends StatelessWidget {
 enum _FavoritesMoreAction { recycleBin, reviewSettings, export }
 
 Future<AudioPlaybackResult> _playSourceSentence(
+  BuildContext context,
   WidgetRef ref, {
   required String key,
   required String? audioItemId,
   required String? sentenceText,
   required int? sentenceStartMs,
   required int? sentenceEndMs,
-}) {
+}) async {
+  final l10n = AppLocalizations.of(context);
+  if (!ref.read(isAuthenticatedProvider)) {
+    if (l10n != null) {
+      unawaited(
+        ensureSignedInForAction(
+          context: context,
+          ref: ref,
+          title: l10n.pronunciationSignInRequiredTitle,
+          message: l10n.pronunciationSignInRequiredMessage,
+        ),
+      );
+    }
+    return AudioPlaybackResult.cancelled;
+  }
   AppLogger.log(
     'FavoritesPlayback',
     'source request key=$key text="$sentenceText" audio=$audioItemId',
   );
+  // 原声下载后就能播放，此时只提示下载，不用语音朗读代替；
+  // 没有记录原声区间，或素材已删除、下架等无法取得原声时才由播放器回退朗读。
+  if (audioItemId != null &&
+      SourceSentencePlayer.hasOriginalRange(sentenceStartMs, sentenceEndMs) &&
+      ref.read(mediaReadinessProvider(audioItemId)).isAwaitingDownload) {
+    showMediaReadinessToast(context, ref, audioItemId);
+    return AudioPlaybackResult.cancelled;
+  }
   final player = SourceSentencePlayer(
     audioItemDao: ref.read(audioItemDaoProvider),
     audioClipPlayer: ref.read(shortAudioPlayerProvider),
     speak: (text, playbackKey) => ref
-        .read(ttsControllerProvider.notifier)
+        .read(textPlaybackProvider.notifier)
         .speakWithResult(text, key: playbackKey),
   );
-  return player.play(
+  final result = await player.play(
     audioItemId: audioItemId,
     sentenceText: sentenceText,
     sentenceStartMs: sentenceStartMs,
     sentenceEndMs: sentenceEndMs,
     playbackKey: key,
   );
+  if (result == AudioPlaybackResult.failed && context.mounted && l10n != null) {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.playbackFailedTitle),
+        content: Text(l10n.playbackFailedMessage),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.cancel),
+          ),
+        ],
+      ),
+    );
+  }
+  return result;
 }
 
 /// 收藏页面
@@ -316,7 +410,6 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
     final isMainTabActive = MainTabVisibilityScope.isVisible(context, 2);
 
     // 获取收藏数量
@@ -364,7 +457,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
       child: Scaffold(
         appBar: AppBar(
           actionsPadding: const EdgeInsets.only(right: AppSpacing.s),
-          title: Text(l10n.favorites),
+          title: UserSyncShortcutTitle(title: l10n.favorites),
           actions: [
             IconButton(
               key: const Key('favorites-statistics'),
@@ -424,56 +517,35 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
         ),
         body: Column(
           children: [
-            // SegmentedButton 切换
+            // 句子 / 词汇切换
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.m,
                 vertical: AppSpacing.s,
               ),
-              child: DecoratedBox(
+              child: _FavoritesSegmentedControl(
                 key: const Key('favorites-segmented-control-shell'),
-                decoration: ShapeDecoration(
-                  color: theme.colorScheme.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(21),
-                    side: BorderSide(
-                      color: theme.colorScheme.outlineVariant.withValues(
-                        alpha: 0.8,
-                      ),
-                    ),
-                  ),
+                selected: _currentView,
+                sentences: _FavoritesSegment(
+                  guideStep: stepSentencesList,
+                  segmentKey: const Key('favorites-sentences-segment'),
+                  selected: _currentView == _FavoritesView.sentences,
+                  // 图标与学习页的收藏复习入口一致。
+                  icon: CupertinoIcons.text_bubble_fill,
+                  title: l10n.favoritesSentences,
+                  count: sentenceCount,
+                  countKey: const Key('favorites-sentences-count'),
+                  onTap: () => _selectFavoritesView(_FavoritesView.sentences),
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(21),
-                  child: SizedBox(
-                    height: 42,
-                    child: Row(
-                      children: [
-                        _FavoritesSegment(
-                          guideStep: stepSentencesList,
-                          segmentKey: const Key('favorites-sentences-segment'),
-                          selected: _currentView == _FavoritesView.sentences,
-                          icon: Icons.subject,
-                          title: l10n.favoritesSentences,
-                          count: sentenceCount,
-                          badgeKey: const Key('favorites-sentences-count'),
-                          onTap: () =>
-                              _selectFavoritesView(_FavoritesView.sentences),
-                        ),
-                        _FavoritesSegment(
-                          guideStep: stepWordsList,
-                          segmentKey: const Key('favorites-vocabulary-segment'),
-                          selected: _currentView == _FavoritesView.words,
-                          icon: Icons.menu_book_outlined,
-                          title: l10n.favoritesVocabulary,
-                          count: vocabCount,
-                          badgeKey: const Key('favorites-vocabulary-count'),
-                          onTap: () =>
-                              _selectFavoritesView(_FavoritesView.words),
-                        ),
-                      ],
-                    ),
-                  ),
+                words: _FavoritesSegment(
+                  guideStep: stepWordsList,
+                  segmentKey: const Key('favorites-vocabulary-segment'),
+                  selected: _currentView == _FavoritesView.words,
+                  icon: CupertinoIcons.book_fill,
+                  title: l10n.favoritesVocabulary,
+                  count: vocabCount,
+                  countKey: const Key('favorites-vocabulary-count'),
+                  onTap: () => _selectFavoritesView(_FavoritesView.words),
                 ),
               ),
             ),
@@ -623,6 +695,8 @@ class _FloatingSentenceReviewButton extends ConsumerWidget {
                 EventParams.totalSentencesCount: validBookmarks.length,
               },
             );
+        await maybePromptFavoriteAutoAdvance(context: context, ref: ref);
+        if (!context.mounted) return;
         final sw = Stopwatch()..start();
         final provider = ref.read(bookmarkReviewProvider.notifier);
         debugPrint(
@@ -682,6 +756,8 @@ class _FloatingFlashcardButton extends ConsumerWidget {
               UsageEvent.flashcardButtonTapped,
               analyticsParams: {EventParams.totalCards: totalCount},
             );
+        await maybePromptFavoriteAutoAdvance(context: context, ref: ref);
+        if (!context.mounted) return;
         await ref.read(favoriteVocabularyReviewProvider.notifier).initialize();
         if (!context.mounted) return;
         await context.push<void>(AppRoutes.favoriteVocabularyReview);
@@ -884,7 +960,7 @@ class _BookmarkSentenceTileState extends ConsumerState<_BookmarkSentenceTile> {
       final end = Duration(
         milliseconds: (widget.bookmark.endTime * 1000).round(),
       );
-      await LocalAudioRangePlayer(
+      final result = await LocalAudioRangePlayer(
         audioItemDao: ref.read(audioItemDaoProvider),
         audioClipPlayer: player,
       ).play(
@@ -893,9 +969,14 @@ class _BookmarkSentenceTileState extends ConsumerState<_BookmarkSentenceTile> {
         end: end,
         playbackKey: key,
       );
-    } catch (_) {
-      // 忽略播放错误（音频文件不存在等）
+      if (result != AudioPlaybackResult.failed) return;
+    } catch (error) {
+      AppLogger.log(
+        'FavoritesPlayback',
+        'sentence playback failed audio=${widget.audioId}: $error',
+      );
     }
+    if (mounted) showMediaReadinessToast(context, ref, widget.audioId);
   }
 
   /// 跳转到句子详情页（单句精听）；视频材料会先加载画面再进入讲解页。
@@ -917,6 +998,7 @@ class _BookmarkSentenceTileState extends ConsumerState<_BookmarkSentenceTile> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final bm = widget.bookmark;
+    final hasText = bm.sentenceText.trim().isNotEmpty;
 
     // 提前捕获统一生命周期服务，避免 Dismissible 销毁 widget 后 ref 失效。
     final sentenceLifecycle = ref.read(favoriteSentenceLifecycleProvider);
@@ -934,10 +1016,14 @@ class _BookmarkSentenceTileState extends ConsumerState<_BookmarkSentenceTile> {
         unawaited(sentenceLifecycle.removeBookmark(bm));
       },
       child: _FavoriteSourceSentenceTile(
-        sentenceText: bm.sentenceText,
+        // 同步来的播客与网盘收藏不带文字，素材未下载时既无文字也无法试听：
+        // 显示说明，点击正文与箭头一样打开讲解页并下载。
+        sentenceText: hasText
+            ? bm.sentenceText
+            : AppLocalizations.of(context)!.favoriteSentenceTextPending,
         displayNumber: widget.displayNumber,
         displayNumberKey: ValueKey('saved-sentence-number-${bm.id}'),
-        onPlay: _playSentence,
+        onPlay: hasText ? _playSentence : _openDetail,
         onOpenDetail: _openDetail,
       ),
     );
@@ -1072,23 +1158,10 @@ class _WordsViewState extends ConsumerState<_WordsView> {
   /// 上次触发查询的单词列表，用于去重
   List<String> _lastWordKeys = [];
 
-  /// 统一 TTS 控制器（build 时缓存，供 dispose 取消预热——dispose 内不可用 ref，§7.14）。
-  TtsController? _ttsController;
+  /// 预热控制器（build 时缓存，dispose 内不能再读 ref）。
+  TextPlaybackController? _textPlaybackController;
   bool _isScrolling = false;
   int _scrollSession = 0;
-  bool _hasWarmedCurrentEngine = false;
-
-  void _scheduleEngineWarmup() {
-    if (!widget.isActive || _hasWarmedCurrentEngine) return;
-    _hasWarmedCurrentEngine = true;
-    final controller = _ttsController;
-    if (controller == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.isActive) {
-        controller.warmUpCurrentEngine();
-      }
-    });
-  }
 
   bool _handleScroll(ScrollNotification notification) {
     if (!widget.isActive) return false;
@@ -1099,7 +1172,7 @@ class _WordsViewState extends ConsumerState<_WordsView> {
         'FavoritesTts',
         'scroll start session=$startedSession: cancel prewarm',
       );
-      _ttsController?.cancelTextsPrewarm(owner: this);
+      _textPlaybackController?.cancelTextPrewarm(owner: this);
       // 让已创建的 tile 收到 isScrolling=true 并清除提交标记；滚动停止后
       // 才能对当前视口重新提交预热。通知在布局期派发，延后重建避免 frame 异常。
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1145,18 +1218,16 @@ class _WordsViewState extends ConsumerState<_WordsView> {
   @override
   void didUpdateWidget(_WordsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 切离词汇 tab（IndexedStack 不销毁本视图）→ 停在途预热；重置签名使重新
-    // 激活时可再次触发（届时已缓存的命中即跳过，未完成的续上）。
+    // 切离词汇 tab（IndexedStack 不销毁本视图）时取消在途预热。
     if (oldWidget.isActive && !widget.isActive) {
-      _ttsController?.cancelTextsPrewarm(owner: this);
-      _hasWarmedCurrentEngine = false;
+      _textPlaybackController?.cancelTextPrewarm(owner: this);
     }
   }
 
   @override
   void dispose() {
-    // 离开收藏页即停在途预热，避免继续占用 CPU 合成用不到的发音。
-    _ttsController?.cancelTextsPrewarm(owner: this);
+    // 离开收藏页即停止在途 CDN 查询。
+    _textPlaybackController?.cancelTextPrewarm(owner: this);
     super.dispose();
   }
 
@@ -1212,11 +1283,9 @@ class _WordsViewState extends ConsumerState<_WordsView> {
       for (final p in phrases) _VocabularyPhrase(p),
     ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-    // Tile 负责提交自己的预热；父视图保留同一控制器，以便切 tab 或离页时
-    // 取消尚未完成的增量预热队列。
+    // Tile 负责提交 CDN 预热；父视图缓存控制器以便切 tab 或离页时取消任务。
     if (widget.isActive) {
-      _ttsController = ref.read(ttsControllerProvider.notifier);
-      _scheduleEngineWarmup();
+      _textPlaybackController = ref.read(textPlaybackProvider.notifier);
     }
 
     return NotificationListener<ScrollNotification>(
@@ -1372,6 +1441,107 @@ class _FavoriteAiLookupButton extends StatelessWidget {
   }
 }
 
+/// 收藏词汇卡片的长按（桌面端右键）菜单：复制、编辑显示文本、取消收藏。
+class _VocabularyContextMenuRegion extends StatelessWidget {
+  const _VocabularyContextMenuRegion({
+    required this.text,
+    required this.onEdit,
+    required this.onUnsave,
+    required this.child,
+  });
+
+  /// 当前显示文本：用于复制，也是编辑的初始内容。
+  final String text;
+
+  /// 保存编辑后的显示文本。
+  final Future<void> Function(String) onEdit;
+
+  /// 与左滑取消收藏共用的操作。
+  final VoidCallback onUnsave;
+  final Widget child;
+
+  /// 弹出编辑框；长度上限与同步一致，避免保存后无法同步。
+  Future<void> _editText(BuildContext context) async {
+    final l10n = AppLocalizations.of(context)!;
+    final edited = await showTextInputDialog(
+      context: context,
+      title: l10n.favoritesEditVocabulary,
+      labelText: l10n.favoritesEditVocabularyLabel,
+      initialValue: text,
+      confirmLabel: l10n.save,
+      cancelLabel: l10n.cancel,
+      validator: (value) {
+        if (value.isEmpty) return l10n.favoritesEditVocabularyEmpty;
+        if (value.length > favoriteFieldLabelMaxLength) {
+          return l10n.favoritesEditVocabularyTooLong(
+            favoriteFieldLabelMaxLength,
+          );
+        }
+        return null;
+      },
+    );
+    if (!context.mounted || edited == null || edited == text) return;
+    // 保存期间该词汇可能被移出列表，提示须显示在根 Overlay。
+    final overlay = Overlay.of(context, rootOverlay: true);
+    try {
+      await onEdit(edited);
+    } catch (error, stackTrace) {
+      // 只记录错误类型，数据库异常的内容可能含用户文本。
+      AppLogger.log(
+        'FavoritesScreen',
+        'event=edit_display_text_failed errorType=${error.runtimeType}\n'
+            '$stackTrace',
+      );
+      showAppToast(
+        overlayState: overlay,
+        message: l10n.sentenceMenuActionFailed,
+        icon: Icons.error_outline,
+      );
+    }
+  }
+
+  Future<void> _showContextMenu(BuildContext context, Offset position) async {
+    final l10n = AppLocalizations.of(context)!;
+    final action = await showSentenceContextMenu(
+      context: context,
+      position: position,
+      isBookmarked: true,
+      canToggleBookmark: true,
+      canExplain: false,
+      includeExplain: false,
+      includeEdit: true,
+      bookmarkLabel: l10n.favoritesUnsaveVocabulary,
+    );
+    // 菜单打开期间该词汇可能已被同步移除，此时不再执行操作。
+    if (!context.mounted) return;
+    switch (action) {
+      case SentenceContextAction.copy:
+        await Clipboard.setData(ClipboardData(text: text));
+        if (!context.mounted) return;
+        showAppToast(
+          overlayState: Overlay.of(context, rootOverlay: true),
+          message: l10n.copied,
+        );
+      case SentenceContextAction.edit:
+        await _editText(context);
+      case SentenceContextAction.toggleBookmark:
+        onUnsave();
+      case SentenceContextAction.explain:
+      case null:
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onLongPressStart: (details) =>
+        unawaited(_showContextMenu(context, details.globalPosition)),
+    onSecondaryTapDown: (details) =>
+        unawaited(_showContextMenu(context, details.globalPosition)),
+    child: child,
+  );
+}
+
 class _SavedPhraseTile extends ConsumerStatefulWidget {
   final SavedSenseGroup savedPhrase;
 
@@ -1403,7 +1573,7 @@ class _SavedPhraseTileState extends ConsumerState<_SavedPhraseTile> {
   String? _audioName;
   bool _sourceAudioResolved = false;
   bool _hasSubmittedPrewarm = false;
-  int _lastPrewarmConfigurationVersion = -1;
+  String? _lastPrewarmGateLog;
 
   @override
   void initState() {
@@ -1416,7 +1586,9 @@ class _SavedPhraseTileState extends ConsumerState<_SavedPhraseTile> {
   @override
   void didUpdateWidget(_SavedPhraseTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ((oldWidget.isActive && !widget.isActive) ||
+    // 显示文本变化后需为新文本重新预热发音。
+    if (oldWidget.savedPhrase.displayText != widget.savedPhrase.displayText ||
+        (oldWidget.isActive && !widget.isActive) ||
         (!oldWidget.isScrolling && widget.isScrolling)) {
       _hasSubmittedPrewarm = false;
     }
@@ -1428,27 +1600,55 @@ class _SavedPhraseTileState extends ConsumerState<_SavedPhraseTile> {
 
   /// Tile 被列表创建后才提交意群预热；增量接口负责跨 tile 去重与后台排队。
   void _schedulePrewarm() {
-    final configurationVersion = ref.read(
-      ttsControllerProvider.select((state) => state.configurationVersion),
-    );
-    if (!widget.isActive ||
-        widget.isScrolling ||
-        (_hasSubmittedPrewarm &&
-            _lastPrewarmConfigurationVersion == configurationVersion)) {
+    if (!widget.isActive || widget.isScrolling || _hasSubmittedPrewarm) {
+      final reason = !widget.isActive
+          ? 'inactive'
+          : widget.isScrolling
+          ? 'scrolling'
+          : 'already-submitted';
+      if (_lastPrewarmGateLog != reason) {
+        AppLogger.log(
+          'FavoritesTts',
+          '意群 tile 预热暂缓：id=${widget.savedPhrase.id} reason=$reason',
+        );
+        _lastPrewarmGateLog = reason;
+      }
       return;
     }
     _hasSubmittedPrewarm = true;
-    _lastPrewarmConfigurationVersion = configurationVersion;
+    _lastPrewarmGateLog = null;
     final text = widget.savedPhrase.displayText;
+    final cacheKey = _favoritePrewarmCacheKey(text);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          widget.isActive &&
-          !widget.isScrolling &&
-          _isInScrollableViewport(context)) {
-        ref.read(ttsControllerProvider.notifier).prewarmTextsIncremental([
-          text,
-        ], owner: widget.prewarmOwner);
+      if (!mounted) {
+        AppLogger.log(
+          'FavoritesTts',
+          '意群 tile 预热跳过：id=${widget.savedPhrase.id} key=$cacheKey reason=unmounted',
+        );
+        return;
       }
+      final isInViewport = _isInScrollableViewport(context);
+      if (!widget.isActive || widget.isScrolling || !isInViewport) {
+        _hasSubmittedPrewarm = false;
+        final reason = !widget.isActive
+            ? 'inactive'
+            : widget.isScrolling
+            ? 'scrolling'
+            : 'outside-viewport';
+        AppLogger.log(
+          'FavoritesTts',
+          '意群 tile 预热跳过：id=${widget.savedPhrase.id} '
+              'key=$cacheKey reason=$reason',
+        );
+        return;
+      }
+      AppLogger.log(
+        'FavoritesTts',
+        '意群 tile 提交预热：id=${widget.savedPhrase.id} key=$cacheKey',
+      );
+      ref
+          .read(textPlaybackProvider.notifier)
+          .prewarmText(text, owner: widget.prewarmOwner);
     });
   }
 
@@ -1465,12 +1665,26 @@ class _SavedPhraseTileState extends ConsumerState<_SavedPhraseTile> {
     }
   }
 
+  Future<void> _updateDisplayText(String displayText) => ref
+      .read(savedSenseGroupListProvider.notifier)
+      .updateDisplayText(widget.savedPhrase.phraseText, displayText);
+
+  /// 取消收藏该意群；左滑与长按菜单共用。
+  void _unsave() {
+    unawaited(
+      ref
+          .read(savedSenseGroupListProvider.notifier)
+          .removeSenseGroup(widget.savedPhrase.phraseText),
+    );
+  }
+
   /// 以意群类型打开 AI 查词面板；来源句随查询传入，便于面板内再次收藏时保留出处。
   void _lookupWithAi() {
     final phrase = widget.savedPhrase;
     DictionaryPanelHost.of(context).show(
       DictionaryPanelQuery(
         word: phrase.displayText,
+        bookmarkKey: phrase.phraseText,
         preferredSourceId: AiDictionarySource.sourceId,
         bookmarkKind: DictionaryBookmarkKind.senseGroup,
         audioItemId: phrase.audioItemId,
@@ -1512,11 +1726,8 @@ class _SavedPhraseTileState extends ConsumerState<_SavedPhraseTile> {
       await player.stop();
       return;
     }
-    if (ref.read(ttsControllerProvider).speakingKey == key) {
-      await ref.read(ttsControllerProvider.notifier).stop();
-      return;
-    }
     await _playSourceSentence(
+      context,
       ref,
       key: key,
       audioItemId: phrase.audioItemId,
@@ -1529,9 +1740,6 @@ class _SavedPhraseTileState extends ConsumerState<_SavedPhraseTile> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(
-      ttsControllerProvider.select((state) => state.configurationVersion),
-    );
     _schedulePrewarm();
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
@@ -1549,107 +1757,114 @@ class _SavedPhraseTileState extends ConsumerState<_SavedPhraseTile> {
         color: theme.colorScheme.error,
         child: Icon(Icons.bookmark_remove, color: theme.colorScheme.onError),
       ),
-      onDismissed: (_) {
-        ref
-            .read(savedSenseGroupListProvider.notifier)
-            .removeSenseGroup(phrase.phraseText);
-      },
-      child: Card(
-        margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: ExpansionTile(
-          controller: widget.expansionController,
-          childrenPadding: EdgeInsets.zero,
-          dense: true,
-          minTileHeight: 40,
-          iconColor: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-          collapsedIconColor: theme.colorScheme.onSurfaceVariant.withValues(
-            alpha: 0.4,
+      onDismissed: (_) => _unsave(),
+      child: _VocabularyContextMenuRegion(
+        text: phrase.displayText,
+        onEdit: _updateDisplayText,
+        onUnsave: _unsave,
+        child: Card(
+          margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
-          tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
-          onExpansionChanged: (expanded) {
-            setState(() => _isExpanded = expanded);
-          },
-          // 收起态仅预览一行来源句子，超长内容省略以保持列表紧凑。
-          title: Text(
-            phrase.displayText,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.2,
+          child: ExpansionTile(
+            controller: widget.expansionController,
+            childrenPadding: EdgeInsets.zero,
+            dense: true,
+            minTileHeight: 40,
+            iconColor: theme.colorScheme.onSurfaceVariant.withValues(
+              alpha: 0.5,
             ),
-          ),
-          subtitle: !_isExpanded && phrase.sentenceText != null
-              ? Text(
-                  phrase.sentenceText!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                )
-              : null,
-          // 展开状态：来源句子 + 来源音频
-          children: [
-            SizedBox(
-              key: const Key('favorite-phrase-expanded-content'),
-              width: double.infinity,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.m,
-                  0,
-                  AppSpacing.m,
-                  AppSpacing.s,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 词组和意群没有音标，播放入口与单词卡保持左对齐。
-                    _FavoritePronunciationRow(
-                      rowKey: const Key('favorite-phrase-pronunciation-row'),
-                      buttonKey: const Key('favorite_phrase_speak'),
-                      text: phrase.displayText,
-                      speakKey: 'favorite-phrase:${phrase.id}',
-                      trailing: aiLookupEnabled
-                          ? _FavoriteAiLookupButton(
-                              buttonKey: const Key('favorite_phrase_ai_lookup'),
-                              onPressed: _lookupWithAi,
-                            )
-                          : null,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    // 来源句复用收藏句行：正文试听，箭头打开讲解。
-                    if (phrase.sentenceText != null) ...[
-                      _FavoriteSourceSentenceTile(
-                        key: const Key('favorite-phrase-source-sentence'),
-                        sentenceText: phrase.sentenceText!,
-                        onPlay: _playSentence,
-                        onOpenDetail: _audioName != null
-                            ? () => unawaited(_openSourceSentenceDetail())
-                            : null,
-                      ),
-                    ],
-
-                    // 来源音频
-                    if (_audioName != null && phrase.audioItemId != null) ...[
-                      const SizedBox(height: AppSpacing.s),
-                      _SourceAudioReference(
-                        key: const Key('favorite-source-audio-reference'),
-                        label: l10n.bookmarkReviewFromAudio(_audioName!),
-                        onTap: () => context.push(
-                          AppRoutes.audioLearningPlan(phrase.audioItemId!),
-                        ),
-                      ),
-                    ] else if (phrase.sentenceText != null &&
-                        _sourceAudioResolved) ...[
-                      const SizedBox(height: AppSpacing.s),
-                      const _MissingSourceAudioReference(),
-                    ],
-                  ],
-                ),
+            collapsedIconColor: theme.colorScheme.onSurfaceVariant.withValues(
+              alpha: 0.4,
+            ),
+            tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
+            onExpansionChanged: (expanded) {
+              setState(() => _isExpanded = expanded);
+            },
+            // 收起态仅预览一行来源句子，超长内容省略以保持列表紧凑。
+            title: Text(
+              phrase.displayText,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
               ),
             ),
-          ],
+            subtitle: !_isExpanded && phrase.sentenceText != null
+                ? Text(
+                    phrase.sentenceText!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                : null,
+            // 展开状态：来源句子 + 来源音频
+            children: [
+              SizedBox(
+                key: const Key('favorite-phrase-expanded-content'),
+                width: double.infinity,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.m,
+                    0,
+                    AppSpacing.m,
+                    AppSpacing.s,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 词组和意群没有音标，播放入口与单词卡保持左对齐。
+                      _FavoritePronunciationRow(
+                        rowKey: const Key('favorite-phrase-pronunciation-row'),
+                        buttonKey: const Key('favorite_phrase_speak'),
+                        text: phrase.displayText,
+                        speakKey: 'favorite-phrase:${phrase.id}',
+                        trailing: aiLookupEnabled
+                            ? _FavoriteAiLookupButton(
+                                buttonKey: const Key(
+                                  'favorite_phrase_ai_lookup',
+                                ),
+                                onPressed: _lookupWithAi,
+                              )
+                            : null,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      // 来源句复用收藏句行：正文试听，箭头打开讲解。
+                      if (phrase.sentenceText != null) ...[
+                        _FavoriteSourceSentenceTile(
+                          key: const Key('favorite-phrase-source-sentence'),
+                          sentenceText: phrase.sentenceText!,
+                          onPlay: _playSentence,
+                          onOpenDetail: _audioName != null
+                              ? () => unawaited(_openSourceSentenceDetail())
+                              : null,
+                        ),
+                      ],
+
+                      // 来源音频
+                      if (_audioName != null && phrase.audioItemId != null) ...[
+                        const SizedBox(height: AppSpacing.s),
+                        _SourceAudioReference(
+                          key: const Key('favorite-source-audio-reference'),
+                          label: l10n.bookmarkReviewFromAudio(_audioName!),
+                          onTap: () => context.push(
+                            AppRoutes.audioLearningPlan(phrase.audioItemId!),
+                          ),
+                        ),
+                      ] else if (phrase.sentenceText != null &&
+                          _sourceAudioResolved) ...[
+                        const SizedBox(height: AppSpacing.s),
+                        const _MissingSourceAudioReference(),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1694,7 +1909,7 @@ class _SavedWordTileState extends ConsumerState<_SavedWordTile> {
   String? _audioName;
   bool _sourceAudioResolved = false;
   bool _hasSubmittedPrewarm = false;
-  int _lastPrewarmConfigurationVersion = -1;
+  String? _lastPrewarmGateLog;
 
   @override
   void initState() {
@@ -1707,7 +1922,10 @@ class _SavedWordTileState extends ConsumerState<_SavedWordTile> {
   @override
   void didUpdateWidget(_SavedWordTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ((oldWidget.isActive && !widget.isActive) ||
+    // 显示文本变化后需为新文本重新预热发音。
+    if (oldWidget.savedWord.effectiveDisplayText !=
+            widget.savedWord.effectiveDisplayText ||
+        (oldWidget.isActive && !widget.isActive) ||
         (!oldWidget.isScrolling && widget.isScrolling)) {
       _hasSubmittedPrewarm = false;
     }
@@ -1719,28 +1937,55 @@ class _SavedWordTileState extends ConsumerState<_SavedWordTile> {
 
   /// Tile 被列表创建后才预热；CDN 单词音频命中时无需再生成同词的 TTS 缓存。
   void _schedulePrewarm() {
-    final configurationVersion = ref.read(
-      ttsControllerProvider.select((state) => state.configurationVersion),
-    );
-    if (!widget.isActive ||
-        widget.isScrolling ||
-        (_hasSubmittedPrewarm &&
-            _lastPrewarmConfigurationVersion == configurationVersion)) {
+    if (!widget.isActive || widget.isScrolling || _hasSubmittedPrewarm) {
+      final reason = !widget.isActive
+          ? 'inactive'
+          : widget.isScrolling
+          ? 'scrolling'
+          : 'already-submitted';
+      if (_lastPrewarmGateLog != reason) {
+        AppLogger.log(
+          'FavoritesTts',
+          '单词 tile 预热暂缓：id=${widget.savedWord.id} reason=$reason',
+        );
+        _lastPrewarmGateLog = reason;
+      }
       return;
     }
     _hasSubmittedPrewarm = true;
-    _lastPrewarmConfigurationVersion = configurationVersion;
-    final word = widget.savedWord.word;
+    _lastPrewarmGateLog = null;
+    final word = widget.savedWord.effectiveDisplayText;
+    final cacheKey = _favoritePrewarmCacheKey(word);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          !widget.isActive ||
-          widget.isScrolling ||
-          !_isInScrollableViewport(context)) {
+      if (!mounted) {
+        AppLogger.log(
+          'FavoritesTts',
+          '单词 tile 预热跳过：id=${widget.savedWord.id} key=$cacheKey reason=unmounted',
+        );
         return;
       }
+      final isInViewport = _isInScrollableViewport(context);
+      if (!widget.isActive || widget.isScrolling || !isInViewport) {
+        _hasSubmittedPrewarm = false;
+        final reason = !widget.isActive
+            ? 'inactive'
+            : widget.isScrolling
+            ? 'scrolling'
+            : 'outside-viewport';
+        AppLogger.log(
+          'FavoritesTts',
+          '单词 tile 预热跳过：id=${widget.savedWord.id} '
+              'key=$cacheKey reason=$reason',
+        );
+        return;
+      }
+      AppLogger.log(
+        'FavoritesTts',
+        '单词 tile 提交预热：id=${widget.savedWord.id} key=$cacheKey',
+      );
       ref
           .read(textPlaybackProvider.notifier)
-          .prewarmWord(word, owner: widget.prewarmOwner);
+          .prewarmText(word, owner: widget.prewarmOwner);
     });
   }
 
@@ -1774,12 +2019,26 @@ class _SavedWordTileState extends ConsumerState<_SavedWordTile> {
     );
   }
 
+  Future<void> _updateDisplayText(String displayText) => ref
+      .read(savedWordListProvider.notifier)
+      .updateDisplayText(widget.savedWord.word, displayText);
+
+  /// 取消收藏该单词；左滑与长按菜单共用。
+  void _unsave() {
+    unawaited(
+      ref
+          .read(savedWordListProvider.notifier)
+          .removeWord(widget.savedWord.word),
+    );
+  }
+
   /// 以单词类型打开 AI 查词面板；来源句随查询传入，便于面板内再次收藏时保留出处。
   void _lookupWithAi() {
     final word = widget.savedWord;
     DictionaryPanelHost.of(context).show(
       DictionaryPanelQuery(
-        word: word.word,
+        word: word.effectiveDisplayText,
+        bookmarkKey: word.word,
         preferredSourceId: AiDictionarySource.sourceId,
         audioItemId: word.audioItemId,
         sentenceText: word.sentenceText,
@@ -1801,11 +2060,8 @@ class _SavedWordTileState extends ConsumerState<_SavedWordTile> {
       await player.stop();
       return;
     }
-    if (ref.read(ttsControllerProvider).speakingKey == key) {
-      await ref.read(ttsControllerProvider.notifier).stop();
-      return;
-    }
     await _playSourceSentence(
+      context,
       ref,
       key: key,
       audioItemId: word.audioItemId,
@@ -1818,9 +2074,6 @@ class _SavedWordTileState extends ConsumerState<_SavedWordTile> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(
-      ttsControllerProvider.select((state) => state.configurationVersion),
-    );
     _schedulePrewarm();
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
@@ -1838,134 +2091,141 @@ class _SavedWordTileState extends ConsumerState<_SavedWordTile> {
         color: theme.colorScheme.error,
         child: Icon(Icons.bookmark_remove, color: theme.colorScheme.onError),
       ),
-      onDismissed: (_) {
-        ref.read(savedWordListProvider.notifier).removeWord(word.word);
-      },
-      child: Card(
-        margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: ExpansionTile(
-          controller: widget.expansionController,
-          childrenPadding: EdgeInsets.zero,
-          dense: true,
-          minTileHeight: 40,
-          iconColor: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-          collapsedIconColor: theme.colorScheme.onSurfaceVariant.withValues(
-            alpha: 0.4,
+      onDismissed: (_) => _unsave(),
+      child: _VocabularyContextMenuRegion(
+        text: word.effectiveDisplayText,
+        onEdit: _updateDisplayText,
+        onUnsave: _unsave,
+        child: Card(
+          margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
-          tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
-          onExpansionChanged: (expanded) {
-            setState(() => _isExpanded = expanded);
-          },
-          // 收起状态：单词 + 收藏图标 + 音标 + 简释
-          title: Text(
-            word.word,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.2,
+          child: ExpansionTile(
+            controller: widget.expansionController,
+            childrenPadding: EdgeInsets.zero,
+            dense: true,
+            minTileHeight: 40,
+            iconColor: theme.colorScheme.onSurfaceVariant.withValues(
+              alpha: 0.5,
             ),
-          ),
-          subtitle: !_isExpanded && previewText != null
-              ? Text(
-                  previewText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                )
-              : null,
-          // 展开状态：完整释义（仅多行时）+ 柯林斯星级 + 考试标签 + 来源句子
-          children: [
-            SizedBox(
-              key: const Key('favorite-word-expanded-content'),
-              width: double.infinity,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.m,
-                  0,
-                  AppSpacing.m,
-                  AppSpacing.s,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 播放入口不依赖在线词典命中，固定跟随音标左侧排列。
-                    _FavoritePronunciationRow(
-                      rowKey: const Key('favorite-word-pronunciation-row'),
-                      buttonKey: const Key('favorite_speak'),
-                      text: word.word,
-                      phonetic: widget.dictEntry?.phonetic,
-                      trailing: aiLookupEnabled
-                          ? _FavoriteAiLookupButton(
-                              buttonKey: const Key('favorite_word_ai_lookup'),
-                              onPressed: _lookupWithAi,
-                            )
-                          : null,
-                    ),
-                    // 完整释义仅在在线词典精确命中时展示。
-                    if (widget.dictEntry != null) ...[
-                      if (widget.dictEntry!.translation != null) ...[
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          widget.dictEntry!.translation!,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            height: 1.6,
-                            color: theme.colorScheme.onSurface,
-                          ),
-                        ),
-                      ],
-                    ],
-
-                    // 柯林斯星级 + 考试标签
-                    if (widget.dictEntry != null &&
-                        (widget.dictEntry!.collins > 0 ||
-                            widget.dictEntry!.examTags.isNotEmpty)) ...[
-                      const SizedBox(height: AppSpacing.s),
-                      _buildMetaTags(theme, widget.dictEntry!),
-                    ],
-
-                    // 来源句复用收藏句行：正文试听，箭头打开讲解。
-                    if (word.sentenceText != null) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      Divider(
-                        height: 1,
-                        color: theme.colorScheme.outlineVariant.withValues(
-                          alpha: 0.7,
-                        ),
-                      ),
-                      const SizedBox(height: 0),
-                      _FavoriteSourceSentenceTile(
-                        key: const Key('favorite-word-source-sentence'),
-                        sentenceText: word.sentenceText!,
-                        onPlay: _playSentence,
-                        onOpenDetail: _audioName != null
-                            ? () => unawaited(_openSourceSentenceDetail())
-                            : null,
-                      ),
-                    ],
-
-                    // 源音频引用
-                    if (_audioName != null && word.audioItemId != null) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      _SourceAudioReference(
-                        key: const Key('favorite-source-audio-reference'),
-                        label: l10n.bookmarkReviewFromAudio(_audioName!),
-                        onTap: () => context.push(
-                          AppRoutes.audioLearningPlan(word.audioItemId!),
-                        ),
-                      ),
-                    ] else if (word.sentenceText != null &&
-                        _sourceAudioResolved) ...[
-                      const SizedBox(height: AppSpacing.s),
-                      const _MissingSourceAudioReference(),
-                    ],
-                  ],
-                ),
+            collapsedIconColor: theme.colorScheme.onSurfaceVariant.withValues(
+              alpha: 0.4,
+            ),
+            tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
+            onExpansionChanged: (expanded) {
+              setState(() => _isExpanded = expanded);
+            },
+            // 收起状态：单词 + 收藏图标 + 音标 + 简释
+            title: Text(
+              word.effectiveDisplayText,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
               ),
             ),
-          ],
+            subtitle: !_isExpanded && previewText != null
+                ? Text(
+                    previewText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                : null,
+            // 展开状态：完整释义（仅多行时）+ 柯林斯星级 + 考试标签 + 来源句子
+            children: [
+              SizedBox(
+                key: const Key('favorite-word-expanded-content'),
+                width: double.infinity,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.m,
+                    0,
+                    AppSpacing.m,
+                    AppSpacing.s,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 播放入口不依赖在线词典命中，固定跟随音标左侧排列。
+                      _FavoritePronunciationRow(
+                        rowKey: const Key('favorite-word-pronunciation-row'),
+                        buttonKey: const Key('favorite_speak'),
+                        text: word.effectiveDisplayText,
+                        phonetic: widget.dictEntry?.phonetic,
+                        trailing: aiLookupEnabled
+                            ? _FavoriteAiLookupButton(
+                                buttonKey: const Key('favorite_word_ai_lookup'),
+                                onPressed: _lookupWithAi,
+                              )
+                            : null,
+                      ),
+                      // 完整释义仅在在线词典精确命中时展示。
+                      if (widget.dictEntry != null) ...[
+                        if (widget.dictEntry!.translation != null) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            widget.dictEntry!.translation!,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              height: 1.6,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
+                        ],
+                      ],
+
+                      // 柯林斯星级 + 考试标签
+                      if (widget.dictEntry != null &&
+                          (widget.dictEntry!.collins > 0 ||
+                              widget.dictEntry!.examTags.isNotEmpty)) ...[
+                        const SizedBox(height: AppSpacing.s),
+                        _buildMetaTags(theme, widget.dictEntry!),
+                      ],
+
+                      // 来源句复用收藏句行：正文试听，箭头打开讲解。
+                      if (word.sentenceText != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Divider(
+                          height: 1,
+                          color: theme.colorScheme.outlineVariant.withValues(
+                            alpha: 0.7,
+                          ),
+                        ),
+                        const SizedBox(height: 0),
+                        _FavoriteSourceSentenceTile(
+                          key: const Key('favorite-word-source-sentence'),
+                          sentenceText: word.sentenceText!,
+                          onPlay: _playSentence,
+                          onOpenDetail: _audioName != null
+                              ? () => unawaited(_openSourceSentenceDetail())
+                              : null,
+                        ),
+                      ],
+
+                      // 源音频引用
+                      if (_audioName != null && word.audioItemId != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        _SourceAudioReference(
+                          key: const Key('favorite-source-audio-reference'),
+                          label: l10n.bookmarkReviewFromAudio(_audioName!),
+                          onTap: () => context.push(
+                            AppRoutes.audioLearningPlan(word.audioItemId!),
+                          ),
+                        ),
+                      ] else if (word.sentenceText != null &&
+                          _sourceAudioResolved) ...[
+                        const SizedBox(height: AppSpacing.s),
+                        const _MissingSourceAudioReference(),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2141,7 +2401,9 @@ Widget _buildEmptyState(BuildContext context, {required bool isSentences}) {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
-            isSentences ? Icons.subject : Icons.menu_book_outlined,
+            isSentences
+                ? CupertinoIcons.text_bubble_fill
+                : CupertinoIcons.book_fill,
             size: 56,
             color: theme.colorScheme.outline.withValues(alpha: 0.5),
           ),

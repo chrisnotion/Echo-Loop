@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -23,12 +24,12 @@ import 'package:echo_loop/features/subscription/models/premium_feature.dart';
 import 'package:echo_loop/features/subscription/models/ai_quota_rejection.dart';
 import 'package:echo_loop/features/subscription/providers/subscription_availability.dart';
 import 'package:echo_loop/l10n/app_localizations.dart';
+import 'package:echo_loop/models/audio_item.dart' show TranscriptSource;
 import 'package:echo_loop/models/sense_group_result.dart';
 import 'package:echo_loop/models/sense_group_range_playback.dart';
 import 'package:echo_loop/models/sentence.dart';
 import 'package:echo_loop/models/sentence_ai_result.dart';
 import 'package:echo_loop/providers/audio_sentences_provider.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/learning_settings_provider.dart';
 import 'package:echo_loop/providers/sentence_ai_provider.dart';
 import 'package:echo_loop/router/app_router.dart';
@@ -53,10 +54,6 @@ class _QuotaSentenceAiNotifier extends SentenceAiNotifier {
 
   final AiQuotaRejectionReason reason;
 
-  final translationRespectLocalQuotaResetValues = <bool>[];
-  final analysisRespectLocalQuotaResetValues = <bool>[];
-  final senseGroupRespectLocalQuotaResetValues = <bool>[];
-
   @override
   Stream<SentenceTranslation> getTranslationStream(
     String text, {
@@ -65,9 +62,7 @@ class _QuotaSentenceAiNotifier extends SentenceAiNotifier {
     String? next,
     String? accessToken,
     CancelToken? cancelToken,
-    bool respectLocalQuotaReset = false,
   }) async* {
-    translationRespectLocalQuotaResetValues.add(respectLocalQuotaReset);
     throw AiFeatureQuotaExceededException(
       feature: PremiumFeature.aiTranslation,
       reason: reason,
@@ -80,9 +75,7 @@ class _QuotaSentenceAiNotifier extends SentenceAiNotifier {
     required String targetLanguage,
     String? accessToken,
     CancelToken? cancelToken,
-    bool respectLocalQuotaReset = false,
   }) async* {
-    analysisRespectLocalQuotaResetValues.add(respectLocalQuotaReset);
     throw AiFeatureQuotaExceededException(
       feature: PremiumFeature.aiAnalysis,
       reason: reason,
@@ -94,9 +87,7 @@ class _QuotaSentenceAiNotifier extends SentenceAiNotifier {
     String text, {
     String? accessToken,
     CancelToken? cancelToken,
-    bool respectLocalQuotaReset = false,
   }) async* {
-    senseGroupRespectLocalQuotaResetValues.add(respectLocalQuotaReset);
     throw AiFeatureQuotaExceededException(
       feature: PremiumFeature.aiSenseGroup,
       reason: reason,
@@ -144,7 +135,6 @@ class _RecordingSentenceAiNotifier extends SentenceAiNotifier {
     String? next,
     String? accessToken,
     CancelToken? cancelToken,
-    bool respectLocalQuotaReset = false,
   }) async* {
     translationRequests.add((previous: previous, next: next));
     yield const SentenceTranslation(translation: 'cached-chain translation');
@@ -156,7 +146,6 @@ class _RecordingSentenceAiNotifier extends SentenceAiNotifier {
     required String targetLanguage,
     String? accessToken,
     CancelToken? cancelToken,
-    bool respectLocalQuotaReset = false,
   }) async* {
     analysisRequests++;
     yield const SentenceAnalysis(
@@ -169,7 +158,6 @@ class _RecordingSentenceAiNotifier extends SentenceAiNotifier {
     String text, {
     String? accessToken,
     CancelToken? cancelToken,
-    bool respectLocalQuotaReset = false,
   }) async* {
     senseGroupRequests++;
     yield const SenseGroupResult(
@@ -190,7 +178,6 @@ class _TwoGroupSentenceAiNotifier extends _RecordingSentenceAiNotifier {
     String text, {
     String? accessToken,
     CancelToken? cancelToken,
-    bool respectLocalQuotaReset = false,
   }) async* {
     yield const SenseGroupResult(
       medium: ['Hello', 'world'],
@@ -214,7 +201,12 @@ class _NoopSenseGroupRangePlayback implements SenseGroupRangePlayback {
   Future<void> cancel() async {}
 
   @override
-  Future<void> play(String audioItemId, Duration start, Duration end) async {}
+  Future<void> play(
+    String audioItemId,
+    Duration start,
+    Duration end, {
+    double? speed,
+  }) async {}
 }
 
 /// 记录取消次数；[play] 返回的 Future 由测试决定何时完成，用于模拟意群试听进行中。
@@ -224,7 +216,12 @@ class _UnavailableSenseGroupRangePlayback implements SenseGroupRangePlayback {
   Future<void> cancel() async {}
 
   @override
-  Future<void> play(String audioItemId, Duration start, Duration end) {
+  Future<void> play(
+    String audioItemId,
+    Duration start,
+    Duration end, {
+    double? speed,
+  }) {
     throw StateError('audio_not_loaded:$audioItemId');
   }
 }
@@ -232,6 +229,7 @@ class _UnavailableSenseGroupRangePlayback implements SenseGroupRangePlayback {
 class _RecordingSenseGroupRangePlayback implements SenseGroupRangePlayback {
   int cancelCount = 0;
   int playCount = 0;
+  final List<double?> speeds = [];
   final Completer<void> _playCompleter = Completer<void>();
 
   @override
@@ -240,22 +238,15 @@ class _RecordingSenseGroupRangePlayback implements SenseGroupRangePlayback {
   }
 
   @override
-  Future<void> play(String audioItemId, Duration start, Duration end) {
-    playCount++;
-    return _playCompleter.future;
-  }
-}
-
-/// 讲解页测试不验证真实音频播放，避免触碰未初始化的后台音频 handler。
-class _NoopAudioEngine extends TestAudioEngine {
-  @override
-  Future<void> playRangeOnce(
+  Future<void> play(
+    String audioItemId,
     Duration start,
-    Duration end,
-    int sessionId, {
-    void Function()? onClipReady,
-  }) async {
-    onClipReady?.call();
+    Duration end, {
+    double? speed,
+  }) {
+    playCount++;
+    speeds.add(speed);
+    return _playCompleter.future;
   }
 }
 
@@ -309,6 +300,14 @@ Session testSession() {
   );
 }
 
+/// 材料行与字幕都不存在的 DAO。
+_MockAudioItemDao _emptyAudioItemDao() {
+  final dao = _MockAudioItemDao();
+  when(() => dao.getById(any())).thenAnswer((_) async => null);
+  when(() => dao.getTranscriptSrt(any())).thenAnswer((_) async => null);
+  return dao;
+}
+
 void main() {
   Future<void> pumpAuthTestApp(
     WidgetTester tester, {
@@ -317,7 +316,7 @@ void main() {
     SentenceAiNotifier? aiNotifier,
     bool signedIn = false,
     bool autoShowAiExplanation = true,
-    bool autoShowAiAnalysis = true,
+    bool autoShowAiAnalysis = false,
     bool autoShowAiTranslation = true,
     bool autoShowAiSenseGroups = false,
     bool? sentenceAutoShowAiExplanation,
@@ -416,8 +415,8 @@ void main() {
           ),
           savedSenseGroupDaoProvider.overrideWithValue(savedSenseGroupDao),
           savedWordDaoProvider.overrideWithValue(savedWordDao),
-          audioEngineProvider.overrideWith(() => _NoopAudioEngine()),
           subscriptionAvailabilityProvider.overrideWithValue(true),
+          subscriptionEntitlementOverride(pro: false),
           ...extraOverrides,
         ]),
         child: MaterialApp.router(
@@ -594,7 +593,7 @@ void main() {
   });
 
   for (final button in ['Translation', 'Analysis']) {
-    testWidgets('$button 超出额度时先弹提醒，点击订阅后进入订阅页', (tester) async {
+    testWidgets('$button 超出额度后可打开订阅页', (tester) async {
       final cacheDao = _MockCacheDao();
       final savedSenseGroupDao = _MockSavedSenseGroupDao();
       when(() => cacheDao.getByHash(any(), any()))
@@ -611,6 +610,7 @@ void main() {
         cacheDao: cacheDao,
         savedSenseGroupDao: savedSenseGroupDao,
         aiNotifier: aiNotifier,
+        signedIn: true,
       );
 
       final buttonKey = button == 'Translation' ? 'translation' : 'analysis';
@@ -618,13 +618,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      final respectLocalQuotaResetValues = button == 'Translation'
-          ? aiNotifier.translationRespectLocalQuotaResetValues
-          : aiNotifier.analysisRespectLocalQuotaResetValues;
-      final quotaTitle = button == 'Translation'
-          ? "This month's free AI translation quota is used up"
-          : "This month's free AI sentence analysis quota is used up";
-      expect(respectLocalQuotaResetValues, [false]);
+      const quotaTitle = 'Not enough AI credits';
       expect(find.text(quotaTitle), findsOneWidget);
       final dialogTitle = tester.widget<Text>(find.text(quotaTitle));
       final dialogTheme = Theme.of(tester.element(find.byType(AlertDialog)));
@@ -694,28 +688,19 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(
-      find.text("This month's free AI translation quota is used up"),
-      findsOneWidget,
-    );
+    expect(find.text("Not enough AI credits"), findsOneWidget);
 
     await tester.tap(find.text('Got it'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(
-      find.text("This month's free AI translation quota is used up"),
-      findsNothing,
-    );
+    expect(find.text("Not enough AI credits"), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('translation')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(
-      find.text("This month's free AI translation quota is used up"),
-      findsOneWidget,
-    );
+    expect(find.text("Not enough AI credits"), findsOneWidget);
   });
 
   testWidgets('手动点击意群超额时也强制弹窗并允许再次弹窗', (tester) async {
@@ -739,33 +724,25 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(
-      find.text("This month's free AI sentence chunking quota is used up"),
-      findsOneWidget,
-    );
+    expect(find.text("Not enough AI credits"), findsOneWidget);
 
     await tester.tap(find.text('Got it'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(
-      find.text("This month's free AI sentence chunking quota is used up"),
-      findsNothing,
-    );
+    expect(find.text("Not enough AI credits"), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('senseGroup')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(
-      find.text("This month's free AI sentence chunking quota is used up"),
-      findsOneWidget,
-    );
+    expect(find.text("Not enough AI credits"), findsOneWidget);
   });
 
   testWidgets('点击意群 AI 后立即关闭操作栏并打开词典面板', (tester) async {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
+    final audioItemDao = _emptyAudioItemDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
     when(savedSenseGroupDao.watchSavedPhraseTexts)
         .thenAnswer((_) => Stream<Set<String>>.value(const {}));
@@ -775,6 +752,7 @@ void main() {
       cacheDao: cacheDao,
       savedSenseGroupDao: savedSenseGroupDao,
       signedIn: true,
+      audioItemId: 'audio-1',
       autoShowAiExplanation: false,
       aiNotifier: _RecordingSentenceAiNotifier(
         cacheDao: cacheDao,
@@ -782,7 +760,10 @@ void main() {
       ),
       wrapDictionaryPanelHost: true,
       senseGroupRangePlayback: _NoopSenseGroupRangePlayback(),
-      extraOverrides: [dictionaryServiceOverride()],
+      extraOverrides: [
+        dictionaryServiceOverride(),
+        audioItemDaoProvider.overrideWithValue(audioItemDao),
+      ],
     );
 
     await tester.tap(find.byKey(const ValueKey('senseGroup')));
@@ -869,6 +850,45 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('senseGroup')));
     await tester.pumpAndSettle();
+
+    expect(rangePlayback.cancelCount, 1);
+  });
+
+  testWidgets('意群试听中销毁讲解视图会停止意群试听', (tester) async {
+    final cacheDao = _MockCacheDao();
+    final savedSenseGroupDao = _MockSavedSenseGroupDao();
+    final audioItemDao = _MockAudioItemDao();
+    final rangePlayback = _RecordingSenseGroupRangePlayback();
+    when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
+    when(() => audioItemDao.getById('audio-1')).thenAnswer((_) async => null);
+    when(() => audioItemDao.getTranscriptSrt('audio-1'))
+        .thenAnswer((_) async => null);
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
+
+    await pumpAuthTestApp(
+      tester,
+      cacheDao: cacheDao,
+      savedSenseGroupDao: savedSenseGroupDao,
+      signedIn: true,
+      autoShowAiExplanation: false,
+      aiNotifier: _RecordingSentenceAiNotifier(
+        cacheDao: cacheDao,
+        apiClient: _NoopSentenceAiApiClient(),
+      ),
+      senseGroupRangePlayback: rangePlayback,
+      audioItemId: 'audio-1',
+      extraOverrides: [audioItemDaoProvider.overrideWithValue(audioItemDao)],
+    );
+
+    await tester.tap(find.byKey(const ValueKey('senseGroup')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hello world'));
+    await tester.pumpAndSettle();
+    expect(rangePlayback.playCount, 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
 
     expect(rangePlayback.cancelCount, 1);
   });
@@ -984,11 +1004,8 @@ void main() {
   testWidgets('意群音频不可用时提示用户且不向外抛出异常', (tester) async {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
-    final audioItemDao = _MockAudioItemDao();
+    final audioItemDao = _emptyAudioItemDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
-    when(() => audioItemDao.getById('audio-1')).thenAnswer((_) async => null);
-    when(() => audioItemDao.getTranscriptSrt('audio-1'))
-        .thenAnswer((_) async => null);
     when(savedSenseGroupDao.watchSavedPhraseTexts)
         .thenAnswer((_) => Stream<Set<String>>.value(const {}));
 
@@ -1026,9 +1043,131 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  group('意群播放依赖词级时间戳', () {
+    late _RecordingSenseGroupRangePlayback playback;
+    late _MockSavedSenseGroupDao savedSenseGroupDao;
+    late AppLocalizations l10n;
+
+    /// toast 需要若干帧才插入浮层；不能 pumpAndSettle，试听进行中时它不会结束。
+    Future<void> pumpToastFrames(WidgetTester tester) async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    /// 展示来源为 [source] 的字幕中的句子，并点击第一个意群。
+    Future<void> tapFirstGroup(
+      WidgetTester tester, {
+      required TranscriptSource source,
+      String? wordTimestampsJson,
+    }) async {
+      playback = _RecordingSenseGroupRangePlayback();
+      savedSenseGroupDao = _MockSavedSenseGroupDao();
+      final cacheDao = _MockCacheDao();
+      final database = AppDatabase(
+        NativeDatabase.memory(setup: configureAppDatabaseConnection),
+      );
+      addTearDown(database.close);
+      await tester.runAsync(
+        () => database
+            .into(database.audioItems)
+            .insert(
+              AudioItemsCompanion.insert(
+                id: 'audio-1',
+                name: 'Audio',
+                addedDate: DateTime(2026),
+                updatedAt: DateTime(2026),
+                transcriptSource: Value(source.index),
+                wordTimestampsJson: Value(wordTimestampsJson),
+              ),
+            ),
+      );
+      final row = (await tester.runAsync(
+        () => database.audioItemDao.getById('audio-1'),
+      ))!;
+      final audioItemDao = _MockAudioItemDao();
+      when(() => audioItemDao.getById('audio-1')).thenAnswer((_) async => row);
+      when(() => audioItemDao.getTranscriptSrt('audio-1'))
+          .thenAnswer((_) async => null);
+      when(() => cacheDao.getByHash(any(), any()))
+          .thenAnswer((_) async => null);
+      when(savedSenseGroupDao.watchSavedPhraseTexts)
+          .thenAnswer((_) => Stream<Set<String>>.value(const {}));
+
+      await pumpAuthTestApp(
+        tester,
+        cacheDao: cacheDao,
+        savedSenseGroupDao: savedSenseGroupDao,
+        signedIn: true,
+        audioItemId: 'audio-1',
+        autoShowAiExplanation: false,
+        aiNotifier: _TwoGroupSentenceAiNotifier(
+          cacheDao: cacheDao,
+          apiClient: _NoopSentenceAiApiClient(),
+        ),
+        senseGroupRangePlayback: playback,
+        extraOverrides: [
+          audioItemDaoProvider.overrideWithValue(audioItemDao),
+          remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
+              .overrideWithValue(false),
+        ],
+      );
+      await tester.tap(find.byKey(const ValueKey('senseGroup')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hello'));
+      await pumpToastFrames(tester);
+      l10n = AppLocalizations.of(
+        tester.element(find.byType(SentenceExplanationView)),
+      )!;
+    }
+
+    Future<void> dismissToast(WidgetTester tester) async {
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('导入字幕没有词级时间戳：不播放，提示一次且快捷菜单仍可用', (tester) async {
+      await tapFirstGroup(tester, source: TranscriptSource.local);
+
+      expect(playback.playCount, 0);
+      expect(find.text(l10n.senseGroupWordTimestampsMissing), findsOneWidget);
+      expect(
+        find.byKey(const Key('selection_toolbar_button_Save')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Hello'));
+      await pumpToastFrames(tester);
+      expect(playback.playCount, 0);
+      expect(find.text(l10n.senseGroupWordTimestampsMissing), findsOneWidget);
+      await dismissToast(tester);
+    });
+
+    testWidgets('导入字幕自带词级时间戳：正常播放，不提示', (tester) async {
+      await tapFirstGroup(
+        tester,
+        source: TranscriptSource.local,
+        wordTimestampsJson:
+            '[{"word":"Hello","startTime":0.0,"endTime":0.4},'
+            '{"word":"world","startTime":0.4,"endTime":1.0}]',
+      );
+
+      expect(playback.playCount, 1);
+      expect(find.text(l10n.senseGroupWordTimestampsMissing), findsNothing);
+    });
+
+    testWidgets('AI 转录暂无词级时间戳：沿用均分兜底播放，不提示', (tester) async {
+      await tapFirstGroup(tester, source: TranscriptSource.ai);
+
+      expect(playback.playCount, 1);
+      expect(find.text(l10n.senseGroupWordTimestampsMissing), findsNothing);
+    });
+  });
+
   testWidgets('意群操作栏显示时可一次点击直接切换到其它意群', (tester) async {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
+    final audioItemDao = _emptyAudioItemDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
     when(savedSenseGroupDao.watchSavedPhraseTexts)
         .thenAnswer((_) => Stream<Set<String>>.value(const {'world'}));
@@ -1038,6 +1177,7 @@ void main() {
       cacheDao: cacheDao,
       savedSenseGroupDao: savedSenseGroupDao,
       signedIn: true,
+      audioItemId: 'audio-1',
       autoShowAiExplanation: false,
       aiNotifier: _TwoGroupSentenceAiNotifier(
         cacheDao: cacheDao,
@@ -1045,6 +1185,7 @@ void main() {
       ),
       senseGroupRangePlayback: _NoopSenseGroupRangePlayback(),
       extraOverrides: [
+        audioItemDaoProvider.overrideWithValue(audioItemDao),
         remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
             .overrideWithValue(false),
       ],
@@ -1066,6 +1207,238 @@ void main() {
       find.byKey(const Key('selection_toolbar_button_Unsave')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('点击讲解区外的按钮打开弹窗时，意群操作栏自动关闭', (tester) async {
+    final cacheDao = _MockCacheDao();
+    final savedSenseGroupDao = _MockSavedSenseGroupDao();
+    when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
+
+    await pumpAuthTestApp(
+      tester,
+      cacheDao: cacheDao,
+      savedSenseGroupDao: savedSenseGroupDao,
+      signedIn: true,
+      autoShowAiExplanation: false,
+      content: Column(
+        children: [
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                builder: (_) => const Text('Sheet content'),
+              ),
+              child: const Text('Open sheet'),
+            ),
+          ),
+          Expanded(
+            child: SentenceExplanationView(
+              text: 'Hello world.',
+              enableGuide: false,
+              audioItemId: 'audio-1',
+              senseGroupRangePlayback: _NoopSenseGroupRangePlayback(),
+              aiNotifier: _TwoGroupSentenceAiNotifier(
+                cacheDao: cacheDao,
+                apiClient: _NoopSentenceAiApiClient(),
+              ),
+            ),
+          ),
+        ],
+      ),
+      extraOverrides: [
+        audioItemDaoProvider.overrideWithValue(_emptyAudioItemDao()),
+        remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
+            .overrideWithValue(false),
+      ],
+    );
+
+    final surface = find.byKey(const ValueKey('selection_toolbar_surface'));
+    await tester.tap(find.byKey(const ValueKey('senseGroup')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hello'));
+    await tester.pumpAndSettle();
+    expect(surface, findsOneWidget);
+
+    await tester.tap(find.text('Open sheet'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sheet content'), findsOneWidget);
+    expect(surface, findsNothing);
+  });
+
+  testWidgets('未登录收藏意群时，操作栏关闭并显示登录提示', (tester) async {
+    final cacheDao = _MockCacheDao();
+    final savedSenseGroupDao = _MockSavedSenseGroupDao();
+    when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
+
+    await pumpAuthTestApp(
+      tester,
+      cacheDao: cacheDao,
+      savedSenseGroupDao: savedSenseGroupDao,
+      audioItemId: 'audio-1',
+      autoShowAiExplanation: false,
+      aiNotifier: _TwoGroupSentenceAiNotifier(
+        cacheDao: cacheDao,
+        apiClient: _NoopSentenceAiApiClient(),
+      ),
+      senseGroupRangePlayback: _NoopSenseGroupRangePlayback(),
+      extraOverrides: [
+        audioItemDaoProvider.overrideWithValue(_emptyAudioItemDao()),
+        remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
+            .overrideWithValue(false),
+      ],
+    );
+
+    await tester.tap(find.byKey(const ValueKey('senseGroup')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hello'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('selection_toolbar_button_Save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('selection_toolbar_surface')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('点击意群时操作栏不闪烁，播完后高亮保持到操作栏关闭', (tester) async {
+    final cacheDao = _MockCacheDao();
+    final savedSenseGroupDao = _MockSavedSenseGroupDao();
+    final audioItemDao = _emptyAudioItemDao();
+    when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
+
+    await pumpAuthTestApp(
+      tester,
+      cacheDao: cacheDao,
+      savedSenseGroupDao: savedSenseGroupDao,
+      signedIn: true,
+      audioItemId: 'audio-1',
+      autoShowAiExplanation: false,
+      aiNotifier: _TwoGroupSentenceAiNotifier(
+        cacheDao: cacheDao,
+        apiClient: _NoopSentenceAiApiClient(),
+      ),
+      senseGroupRangePlayback: _NoopSenseGroupRangePlayback(),
+      extraOverrides: [
+        audioItemDaoProvider.overrideWithValue(audioItemDao),
+        remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
+            .overrideWithValue(false),
+      ],
+    );
+
+    final surface = find.byKey(const ValueKey('selection_toolbar_surface'));
+    final primary = Theme.of(
+      tester.element(find.byType(SentenceExplanationView)),
+    ).colorScheme.primary;
+    Color borderColorOf(String text) {
+      final badge = tester.widget<Container>(
+        find.ancestor(of: find.text(text), matching: find.byType(Container))
+            .first,
+      );
+      final border = (badge.decoration! as BoxDecoration).border! as Border;
+      return border.top.color;
+    }
+
+    await tester.tap(find.byKey(const ValueKey('senseGroup')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hello'));
+    await tester.pumpAndSettle();
+    expect(surface, findsOneWidget);
+    expect(borderColorOf('Hello'), primary);
+
+    // 按住期间操作栏仍在，松手后的首帧直接指向新意群。
+    for (final text in ['Hello', 'world']) {
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text(text)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(surface, findsOneWidget);
+      await gesture.up();
+      await tester.pump();
+      expect(surface, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(borderColorOf(text), primary);
+    }
+    expect(borderColorOf('Hello'), isNot(primary));
+
+    // 拖动关闭操作栏，选中高亮同时取消。
+    final drag = await tester.startGesture(
+      tester.getCenter(find.text('world')),
+    );
+    await drag.moveBy(const Offset(60, 0));
+    await tester.pump();
+    expect(surface, findsNothing);
+    expect(borderColorOf('world'), isNot(primary));
+    await drag.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('快捷菜单设置的意群速度立即重播并对其它意群生效', (tester) async {
+    final cacheDao = _MockCacheDao();
+    final savedSenseGroupDao = _MockSavedSenseGroupDao();
+    final audioItemDao = _MockAudioItemDao();
+    final rangePlayback = _RecordingSenseGroupRangePlayback();
+    when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
+    when(() => audioItemDao.getById('audio-1')).thenAnswer((_) async => null);
+    when(() => audioItemDao.getTranscriptSrt('audio-1'))
+        .thenAnswer((_) async => null);
+    when(savedSenseGroupDao.watchSavedPhraseTexts)
+        .thenAnswer((_) => Stream<Set<String>>.value(const {}));
+
+    await pumpAuthTestApp(
+      tester,
+      cacheDao: cacheDao,
+      savedSenseGroupDao: savedSenseGroupDao,
+      signedIn: true,
+      autoShowAiExplanation: false,
+      aiNotifier: _TwoGroupSentenceAiNotifier(
+        cacheDao: cacheDao,
+        apiClient: _NoopSentenceAiApiClient(),
+      ),
+      senseGroupRangePlayback: rangePlayback,
+      audioItemId: 'audio-1',
+      extraOverrides: [
+        audioItemDaoProvider.overrideWithValue(audioItemDao),
+        remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
+            .overrideWithValue(true),
+      ],
+    );
+    Finder button(String label) =>
+        find.byKey(Key('selection_toolbar_button_$label'));
+
+    await tester.tap(find.byKey(const ValueKey('senseGroup')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hello'));
+    await tester.pumpAndSettle();
+
+    // 速度位于复制与收藏之间。
+    final centers = [
+      for (final label in ['Copy', '1.0x', 'Save', 'Analysis', 'Ask AI'])
+        tester.getCenter(button(label).hitTestable()).dx,
+    ];
+    expect(centers, orderedEquals([...centers]..sort()));
+
+    await tester.tap(button('1.0x'));
+    await tester.pumpAndSettle();
+    for (final label in ['0.5x', '0.6x', '0.8x', '1.0x', '1.2x']) {
+      expect(button(label).hitTestable(), findsOneWidget);
+    }
+    await tester.tap(button('0.6x'));
+    await tester.pumpAndSettle();
+
+    expect(button('0.6x'), findsOneWidget);
+    expect(button('Copy'), findsOneWidget);
+    await tester.tap(find.text('world'));
+    await tester.pumpAndSettle();
+    expect(rangePlayback.speeds, [1.0, 0.6, 0.6]);
   });
 
   testWidgets('自动加载翻译和解析同时超额时只展示一个弹窗', (tester) async {
@@ -1091,17 +1464,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byType(AlertDialog), findsOneWidget);
-    expect(
-      find.text("This month's free AI sentence analysis quota is used up"),
-      findsOneWidget,
-    );
+    expect(find.text("Not enough AI credits"), findsOneWidget);
     expect(find.text('Got it'), findsOneWidget);
     expect(find.text('Upgrade Now'), findsOneWidget);
-    expect(aiNotifier.translationRespectLocalQuotaResetValues, [true]);
-    expect(aiNotifier.analysisRespectLocalQuotaResetValues, [true]);
   });
 
-  testWidgets('默认自动显示解析和翻译，但不自动请求意群', (tester) async {
+  testWidgets('默认自动显示翻译，但不自动解析或请求意群', (tester) async {
     final cacheDao = _MockCacheDao();
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     when(() => cacheDao.getByHash(any(), any())).thenAnswer((_) async => null);
@@ -1122,7 +1490,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(aiNotifier.translationRequests, hasLength(1));
-    expect(aiNotifier.analysisRequests, 1);
+    expect(aiNotifier.analysisRequests, 0);
     expect(aiNotifier.senseGroupRequests, 0);
   });
 
@@ -1309,6 +1677,7 @@ void main() {
     required _RecordingSentenceAiNotifier aiNotifier,
     required SentenceAiCacheDao cacheDao,
     bool autoShowAiExplanation = true,
+    bool autoShowAiAnalysis = false,
   }) async {
     final savedSenseGroupDao = _MockSavedSenseGroupDao();
     final audioItemDao = _MockAudioItemDao();
@@ -1329,6 +1698,7 @@ void main() {
       aiNotifier: aiNotifier,
       signedIn: true,
       autoShowAiExplanation: autoShowAiExplanation,
+      autoShowAiAnalysis: autoShowAiAnalysis,
       content: ValueListenableBuilder(
         valueListenable: sentenceContext,
         builder: (context, value, _) => SentenceExplanationView(
@@ -1381,6 +1751,7 @@ void main() {
       tester,
       aiNotifier: aiNotifier,
       cacheDao: cacheDao,
+      autoShowAiAnalysis: true,
     );
 
     // 编号未定时不能按无上下文翻译，但解析不依赖上下文，照常请求。

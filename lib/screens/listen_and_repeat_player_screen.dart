@@ -11,11 +11,16 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../widgets/common/cloud_recognition_guide.dart';
+import '../features/auth/sign_in_required_dialog.dart';
 import '../widgets/speech_permission_dialog.dart';
+
 import 'package:go_router/go_router.dart';
-import '../router/app_router.dart';
+
 import '../database/enums.dart';
 import '../models/practice_completion_result.dart';
 import '../features/chatbot/widgets/sentence_chat_button.dart';
@@ -55,6 +60,7 @@ import '../widgets/common/playback_controls.dart';
 import '../widgets/common/practice_playback_footer.dart';
 import '../widgets/common/recording_button.dart' show RecordingButtonMode;
 import '../widgets/common/repeat_practice_panel.dart';
+import '../widgets/common/repeat_recording_review_mixin.dart';
 import '../widgets/practice/practice_progress_section.dart';
 import '../widgets/practice/practice_play_count_label.dart';
 import '../widgets/common/practice_media_split_layout.dart';
@@ -88,7 +94,16 @@ class ListenAndRepeatPlayerScreen extends ConsumerStatefulWidget {
 
 class _ListenAndRepeatPlayerScreenState
     extends ConsumerState<ListenAndRepeatPlayerScreen>
-    with WakelockMixin {
+    with WakelockMixin, RepeatRecordingReviewMixin {
+  @override
+  RepeatFlowPhase? get repeatFlowPhase =>
+      ref.read(listenAndRepeatControllerProvider).phase;
+
+  @override
+  void completeRecordingReview(int reviewId) => ref
+      .read(listenAndRepeatControllerProvider.notifier)
+      .completeRecordingReview(reviewId);
+
   WordHighlightSource _wordHighlightSource() {
     final engine = ref.read(mediaEngineProvider.notifier);
     return WordHighlightSource(
@@ -175,6 +190,20 @@ class _ListenAndRepeatPlayerScreenState
   }
 
   /// 视频仍在加载或加载失败时取消进入任务并返回，不保存未开始的断点。
+  /// 收藏当前句需要登录；取消收藏不经过登录门槛。
+  Future<void> _handleToggleBookmark() async {
+    final isBookmarked = ref
+        .read(listenAndRepeatControllerProvider)
+        .currentSentenceBookmarked;
+    if (!isBookmarked &&
+        !await ensureSignedInForFavorite(context: context, ref: ref)) {
+      return;
+    }
+    await ref
+        .read(listenAndRepeatControllerProvider.notifier)
+        .toggleCurrentBookmark();
+  }
+
   Future<void> _handleMediaStartupExit() async {
     await widget.mediaStartup?.cancel();
     if (mounted) context.pop();
@@ -191,6 +220,7 @@ class _ListenAndRepeatPlayerScreenState
     ListenAndRepeatSessionState? prev,
     ListenAndRepeatSessionState next,
   ) {
+    handleRepeatFlowPhaseChanged(prev?.phase, next.phase);
     if (prev != null && !_isExiting) {
       if (next.phase is SessionCompleted && prev.phase is! SessionCompleted) {
         shortenIdleTimeout(5);
@@ -284,13 +314,7 @@ class _ListenAndRepeatPlayerScreenState
   }
 
   /// 获取当前步骤的上下文信息
-  ({
-    int stepIndex,
-    int totalSteps,
-    String stageName,
-    String? nextStepName,
-    bool isLastStep,
-  })
+  ({int stepIndex, int totalSteps, String stageName, bool isLastStep})
   _getStepContext() {
     final l10n = AppLocalizations.of(context)!;
     final plan = ref.read(learningPlanForAudioProvider(widget.audioItemId));
@@ -303,18 +327,18 @@ class _ListenAndRepeatPlayerScreenState
         progress?.currentSubStage ?? SubStageType.listenAndRepeat;
     final planned = plan.subStagesFor(stage);
     final currentIdx = planned.indexOf(currentSub);
-    final isLast = currentIdx < 0 || currentIdx >= planned.length - 1;
-
-    final next = plan.nextPlannedAfter(stage, currentSub);
-    final nextStepName = (next != null && _hasPlayerScreen(next.subStage))
-        ? _getSubStageName(next.subStage, l10n)
-        : null;
+    // 大阶段内可乱序完成：「最后一步」指当前大阶段最后一个未处理的子步骤
+    final isLast =
+        progress?.isLastUnhandledSubStage(
+          plan,
+          ref.read(learningProgressProvider).completionsFor(widget.audioItemId),
+        ) ??
+        false;
 
     return (
       stepIndex: currentIdx >= 0 ? currentIdx : planned.length,
       totalSteps: planned.length,
       stageName: reviewStageLabel(l10n, stage),
-      nextStepName: nextStepName,
       isLastStep: isLast,
     );
   }
@@ -392,7 +416,6 @@ class _ListenAndRepeatPlayerScreenState
       stepIndex: stepCtx.stepIndex,
       totalSteps: stepCtx.totalSteps,
       stageName: stepCtx.stageName,
-      nextStepName: stepCtx.nextStepName,
       isLastStep: stepCtx.isLastStep,
     );
 
@@ -401,6 +424,13 @@ class _ListenAndRepeatPlayerScreenState
       _isShowingDialog = false;
       return;
     }
+
+    AppLogger.log(
+      'ListenAndRepeatScreen',
+      '完成弹窗选择 audio=${widget.audioItemId} '
+          'action=${result.action.name} stage=${stepCtx.stageName} '
+          'isLastStep=${stepCtx.isLastStep}',
+    );
 
     // 清除断点 + 标记完成
     _isExiting = true;
@@ -412,40 +442,7 @@ class _ListenAndRepeatPlayerScreenState
     await ctrl.exitLearningMode();
     if (!mounted) return;
 
-    if (result.action == StepCompleteAction.continueNext) {
-      await _navigateBackToPlanAndAutoStart();
-    } else {
-      context.pop(PracticeCompletionResult.completed);
-    }
-  }
-
-  /// 返回学习计划页并自动启动下一个任务
-  ///
-  /// 先 go 回学习 Tab 清空导航栈，再 push 新的学习计划页（autoStart=true），
-  /// 效果等同于用户在学习列表点击"继续学习"。
-  Future<void> _navigateBackToPlanAndAutoStart() async {
-    if (!mounted) return;
-    final nextSubStage = ref
-        .read(learningProgressProvider)
-        .progressMap[widget.audioItemId]
-        ?.currentSubStage;
-    final canAutoStart = nextSubStage == null
-        ? true
-        : await ensureSpeechReadyForSubStage(context, ref, nextSubStage);
-    if (!mounted) return;
-
-    final route = widget.collectionId != null
-        ? AppRoutes.learningPlan(
-            widget.collectionId!,
-            widget.audioItemId,
-            autoStart: canAutoStart,
-          )
-        : AppRoutes.audioLearningPlan(
-            widget.audioItemId,
-            autoStart: canAutoStart,
-          );
-    GoRouter.of(context).go(AppRoutes.study);
-    GoRouter.of(context).push(route);
+    context.pop(PracticeCompletionResult.completed);
   }
 
   /// 播放栏速度按钮与设置面板走同一更新路径，保证两处行为一致。
@@ -543,10 +540,18 @@ class _ListenAndRepeatPlayerScreenState
     // watch 录音相关状态（仅监听 build 中实际使用的字段，避免转录更新触发重建）
     ref.watch(
       speechRecordingControllerProvider.select(
-        (s) => (s.phase, s.currentAttempt, s.promptId),
+        (s) => (s.phase, s.currentAttempt, s.promptId, s.isVoiceActive),
       ),
     );
     final turnState = ref.read(speechRecordingControllerProvider);
+    ref.listen(speechRecordingControllerProvider, (previous, next) {
+      guideCloudRecognitionFailure(
+        context,
+        ref,
+        previous?.currentAttempt,
+        next.currentAttempt,
+      );
+    });
 
     final currentSentence = ctrl.currentSentence;
     final currentPromptId = ctrl.currentPromptId;
@@ -637,6 +642,8 @@ class _ListenAndRepeatPlayerScreenState
                                 sentenceIndex: currentSentence?.index,
                               ),
                               onBeforeOpen: () {
+                                // 结束查词，避免选区操作条和词典面板留在 AI 助教弹窗后面。
+                                _dictPanelHostKey.currentState?.closeIfOpen();
                                 ref
                                     .read(
                                       listenAndRepeatControllerProvider
@@ -705,7 +712,7 @@ class _ListenAndRepeatPlayerScreenState
                                 trailing: BookmarkToggleRow(
                                   isDifficult:
                                       ctrlState.currentSentenceBookmarked,
-                                  onTap: ctrl.toggleCurrentBookmark,
+                                  onTap: _handleToggleBookmark,
                                 ),
                               ),
                               // 主体内容：标注内容
@@ -794,6 +801,7 @@ class _ListenAndRepeatPlayerScreenState
                                 l10n: l10n,
                                 theme: theme,
                                 recordingMode: recordingMode,
+                                isVoiceActive: turnState.isVoiceActive,
                                 isProcessing: isProcessing,
                                 currentAttempt: currentAttempt,
                                 hintText: isPlaying
@@ -801,18 +809,14 @@ class _ListenAndRepeatPlayerScreenState
                                     : null,
                                 isInPause: isInPause,
                                 onRecordTap: () => ctrl.onRecordButtonTapped(),
-                                // 关闭评级时由面板降级为录音回放 badge。
-                                showRatingBadge: ref.watch(
-                                  learningSettingsProvider.select(
-                                    (s) => s.listenAndRepeatRatingEnabled,
-                                  ),
-                                ),
                                 onBeforePlayback: () => ref
                                     .read(
                                       listenAndRepeatControllerProvider
                                           .notifier,
                                     )
                                     .prepareForPlayback(),
+                                ratingPreviewControllerFactory: () =>
+                                    ref.read(repeatRecordingPreviewProvider),
                               ),
                               PracticePlaybackFooter(
                                 canGoPrev: !ctrlState.isFirstSentence,
@@ -841,6 +845,7 @@ class _ListenAndRepeatPlayerScreenState
                                 onPrevious: _handlePrevious,
                                 onNext: _handleNext,
                                 onCenter: _handleCenter,
+                                studyElapsed: () => ctrl.elapsed,
                                 isManualMode: isManualMode,
                                 playCountText: formatPracticePlayCount(
                                   l10n,
@@ -872,26 +877,3 @@ class _ListenAndRepeatPlayerScreenState
 
 /// 统一显示速度标签：始终保留一位小数。
 String _formatSpeed(double speed) => formatPlaybackSpeedLabel(speed);
-
-/// 判断子步骤是否有专用播放器页面
-bool _hasPlayerScreen(SubStageType type) => switch (type) {
-  SubStageType.blindListen => true,
-  SubStageType.intensiveListen => true,
-  SubStageType.listenAndRepeat => true,
-  SubStageType.retell => true,
-  SubStageType.reviewDifficultPractice => true,
-  SubStageType.reviewRetellParagraph => true,
-  SubStageType.reviewRetellSummary => true,
-};
-
-/// 获取子步骤的本地化名称
-String _getSubStageName(SubStageType type, AppLocalizations l10n) =>
-    switch (type) {
-      SubStageType.blindListen => l10n.stepBlindListening,
-      SubStageType.intensiveListen => l10n.stepIntensiveListening,
-      SubStageType.listenAndRepeat => l10n.stepShadowing,
-      SubStageType.retell => l10n.stepRetelling,
-      SubStageType.reviewDifficultPractice => l10n.reviewDifficultPracticeTitle,
-      SubStageType.reviewRetellParagraph => l10n.stepRetelling,
-      SubStageType.reviewRetellSummary => l10n.stepRetelling,
-    };

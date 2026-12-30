@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -7,7 +8,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../analytics/analytics_providers.dart';
 import '../analytics/models/event_names.dart';
 import '../features/usage/usage_event.dart';
+import '../features/remote_config/remote_config_providers.dart';
+import '../features/remote_config/study_tab_banner.dart';
+import '../features/study_tab_banner/study_tab_banner_dismissals.dart';
+import '../features/subscription/providers/subscription_availability.dart';
+import '../features/subscription/widgets/feature_gate.dart' show openPaywall;
 import '../features/usage/usage_providers.dart';
+import '../features/user_sync/widgets/user_sync_entry.dart';
 import '../services/runtime_endpoint_router.dart';
 import '../database/daos/stage_completion_dao.dart';
 import '../database/enums.dart';
@@ -15,8 +22,12 @@ import '../l10n/app_localizations.dart';
 import '../models/audio_item.dart';
 import '../models/learning_progress.dart';
 import '../providers/audio_library_provider.dart';
+import '../providers/favorite_review_settings_provider.dart';
 import '../providers/learning_plan_provider.dart';
 import '../providers/learning_progress_provider.dart';
+import '../providers/learning_session/bookmark_review_provider.dart';
+import '../providers/learning_session/favorite_review_due_count_provider.dart';
+import '../providers/learning_session/favorite_vocabulary_review_provider.dart';
 import '../providers/learning_settings_provider.dart';
 import '../providers/new_user_guide_provider.dart';
 import '../providers/study_stats_provider.dart';
@@ -32,9 +43,12 @@ import '../widgets/learning_progress_bar.dart';
 import '../widgets/audio_artwork.dart';
 import '../widgets/audio_meta_line.dart';
 import '../widgets/audio_list_tile.dart';
+import '../widgets/review/favorite_auto_advance_prompt.dart';
+import '../widgets/study/favorite_review_task_card.dart';
 import '../widgets/study/study_lookup_button.dart';
 import '../widgets/study/study_streak_badge.dart';
 import '../widgets/study/study_stats_header.dart';
+import '../widgets/app_toast.dart';
 
 /// 学习 Tab 待复习分组标题图标。
 const String _studyReviewIconAsset = 'assets/icon/refresh.svg';
@@ -50,7 +64,7 @@ const double _kProgressLabelWidth = 44;
 /// 页面结构（从上到下）：
 /// 1. AppBar（标题）
 /// 2. 统计 Chips + 7天柱状图
-/// 3. Ready to Review（可开始的复习）
+/// 3. Ready to Review（收藏句子 → 收藏词汇 → 可开始的音视频复习）
 /// 4. Upcoming Reviews（默认折叠）
 /// 5. 为你推荐
 /// 6. Completed（默认折叠）
@@ -79,6 +93,47 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
     });
   }
 
+  /// 打开学习日历并记录曝光，由 streak badge 与本周学习时长卡片共用。
+  void _openActivityCalendar() {
+    final streak = ref.read(studyStatsProvider).value?.streak ?? 0;
+    ref.read(analyticsServiceProvider).track(Events.activityCalendarViewed, {
+      EventParams.streak: streak,
+    });
+    context.push(AppRoutes.activityCalendar);
+  }
+
+  /// 建立复习会话后打开收藏复习页；返回后的数量刷新由 MainShell 统一负责。
+  Future<void> _openFavoriteReview({
+    required String taskType,
+    required Future<void> Function() initialize,
+    required String route,
+  }) async {
+    ref
+        .read(usageTrackerProvider)
+        .record(
+          UsageEvent.studyTaskTapped,
+          analyticsParams: {EventParams.taskType: taskType},
+        );
+    await maybePromptFavoriteAutoAdvance(context: context, ref: ref);
+    if (!mounted) return;
+    await initialize();
+    if (!mounted) return;
+    await context.push<void>(route);
+  }
+
+  /// 首次加载尚无结果；失败不算加载中，避免骨架屏一直不消失。
+  bool _isFirstLoading(AsyncValue<int> value) =>
+      !value.hasValue && !value.hasError;
+
+  void _logDueCountFailure(String label, AsyncValue<int> value) {
+    value.whenOrNull(
+      error: (error, stackTrace) => AppLogger.log(
+        'StudyFavoriteReview',
+        '$label到期数量加载失败: $error\n$stackTrace',
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -103,8 +158,29 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
         ),
       );
     });
+    final sentenceDueAsync = ref.watch(favoriteSentenceDueCountProvider);
+    final vocabularyDueAsync = ref.watch(favoriteVocabularyDueCountProvider);
+    ref.listen(
+      favoriteSentenceDueCountProvider,
+      (_, next) => _logDueCountFailure('收藏句子', next),
+    );
+    ref.listen(
+      favoriteVocabularyDueCountProvider,
+      (_, next) => _logDueCountFailure('收藏词汇', next),
+    );
+    // 到期数量与收藏页复习按钮同源；刷新期间沿用旧值，避免卡片闪烁。
+    final sentenceDueCount = sentenceDueAsync.value ?? 0;
+    final vocabularyDueCount = vocabularyDueAsync.value ?? 0;
+    final minDueCount = ref.watch(
+      favoriteReviewSettingsProvider.select((s) => s.studyPageMinDueCount),
+    );
+    final isLoadingFavoriteDue =
+        _isFirstLoading(sentenceDueAsync) ||
+        _isFirstLoading(vocabularyDueAsync);
     final isBootstrappingStudy =
-        audioLibraryState.isLoading || progressState.isLoading;
+        audioLibraryState.isLoading ||
+        progressState.isLoading ||
+        isLoadingFavoriteDue;
 
     final recentCompletionsAsync = ref.watch(recentCompletionsProvider);
     final hasRecentCompletions =
@@ -116,8 +192,45 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
     final upcomingReviews = tasks
         .where((t) => t.type == StudyTaskType.reviewUpcoming)
         .toList();
+    final brightness = Theme.of(context).brightness;
+    final readyCards = <Widget>[
+      if (sentenceDueCount >= minDueCount)
+        FavoriteReviewTaskCard(
+          key: const ValueKey('study-favorite-sentence-review'),
+          icon: CupertinoIcons.text_bubble_fill,
+          accentColor: AppTheme.savedTextMarkColor(brightness),
+          title: l10n.studyFavoriteSentences,
+          dueCount: sentenceDueCount,
+          dueCountSemanticsLabel: l10n.bookmarkReviewDueCount(sentenceDueCount),
+          onOpen: () => _openFavoriteReview(
+            taskType: 'favorite_sentence_review',
+            initialize: ref.read(bookmarkReviewProvider.notifier).initialize,
+            route: AppRoutes.bookmarkReview,
+          ),
+        ),
+      if (vocabularyDueCount >= minDueCount)
+        FavoriteReviewTaskCard(
+          key: const ValueKey('study-favorite-vocabulary-review'),
+          icon: CupertinoIcons.book_fill,
+          accentColor: AppTheme.savedVocabularyColor(brightness),
+          title: l10n.studyFavoriteVocabulary,
+          dueCount: vocabularyDueCount,
+          dueCountSemanticsLabel: l10n.favoriteVocabularyReviewDueCount(
+            vocabularyDueCount,
+          ),
+          onOpen: () => _openFavoriteReview(
+            taskType: 'favorite_vocabulary_review',
+            initialize: ref
+                .read(favoriteVocabularyReviewProvider.notifier)
+                .initialize,
+            route: AppRoutes.favoriteVocabularyReview,
+          ),
+        ),
+      for (final task in readyReviews)
+        _TaskCard(task: task, l10n: l10n, now: now),
+    ];
     final hasVisibleStudyTasks =
-        readyReviews.isNotEmpty || upcomingReviews.isNotEmpty;
+        readyCards.isNotEmpty || upcomingReviews.isNotEmpty;
     final hasAnyContent =
         hasVisibleStudyTasks ||
         recommendation != null ||
@@ -128,22 +241,14 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
         recommendation == null &&
         !hasRecentCompletions &&
         !recommendationAsync.isLoading &&
+        !isLoadingFavoriteDue &&
         completedAudios.isNotEmpty;
 
     // AppBar streak chip（始终显示，可点击进入活动日历）
     final streak = statsAsync.value?.streak ?? 0;
     final streakChip = Padding(
       padding: const EdgeInsets.only(right: AppSpacing.m),
-      child: StudyStreakBadge(
-        streak: streak,
-        onTap: () {
-          ref.read(analyticsServiceProvider).track(
-            Events.activityCalendarViewed,
-            {EventParams.streak: streak},
-          );
-          context.push(AppRoutes.activityCalendar);
-        },
-      ),
+      child: StudyStreakBadge(streak: streak, onTap: _openActivityCalendar),
     );
 
     // ----- 新手引导 flow 声明 -----
@@ -170,7 +275,7 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
       flows: flows,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(l10n.studyTasks),
+          title: UserSyncShortcutTitle(title: l10n.studyTasks),
           actions: [
             Padding(
               padding: const EdgeInsets.only(right: AppSpacing.s),
@@ -202,24 +307,23 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
                 ),
                 children: [
                   // 加入学习社群邀请（置顶，保持单行紧凑高度，颜色对齐发现入口）
-                  const _CommunityInviteCard(),
-                  const SizedBox(height: AppSpacing.s),
+                  const _StudyTabBannerSlot(),
 
                   // 统计 Chips + 柱状图
                   GuideTarget(
                     step: stepStatsHeader,
-                    child: const StudyStatsHeader(),
+                    child: StudyStatsHeader(
+                      onOpenCalendar: _openActivityCalendar,
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.l),
 
                   // 可立即复习任务优先显示。
-                  if (readyReviews.isNotEmpty) ...[
+                  if (readyCards.isNotEmpty) ...[
                     _TaskSection(
-                      title: l10n.readyToReview(readyReviews.length),
+                      title: l10n.readyToReview(readyCards.length),
                       iconAsset: _studyReviewIconAsset,
-                      tasks: readyReviews,
-                      l10n: l10n,
-                      now: now,
+                      cards: readyCards,
                     ),
                     const SizedBox(height: AppSpacing.m),
                   ],
@@ -291,9 +395,11 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
         vertical: AppSpacing.s,
       ),
       children: [
-        const _CommunityInviteCard(),
-        const SizedBox(height: AppSpacing.s),
-        GuideTarget(step: stepStatsHeader, child: const StudyStatsHeader()),
+        const _StudyTabBannerSlot(),
+        GuideTarget(
+          step: stepStatsHeader,
+          child: StudyStatsHeader(onOpenCalendar: _openActivityCalendar),
+        ),
         const SizedBox(height: AppSpacing.xl),
         const _EmptyState(type: _EmptyStateType.allDone),
         if (completedAudios.isNotEmpty) ...[
@@ -313,16 +419,12 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
 class _TaskSection extends StatelessWidget {
   final String title;
   final String iconAsset;
-  final List<StudyTask> tasks;
-  final AppLocalizations l10n;
-  final DateTime now;
+  final List<Widget> cards;
 
   const _TaskSection({
     required this.title,
     required this.iconAsset,
-    required this.tasks,
-    required this.l10n,
-    required this.now,
+    required this.cards,
   });
 
   @override
@@ -354,12 +456,11 @@ class _TaskSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.s),
-        ...tasks.map(
-          (task) => Padding(
+        for (final card in cards)
+          Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.s),
-            child: _TaskCard(task: task, l10n: l10n, now: now),
+            child: card,
           ),
-        ),
       ],
     );
   }
@@ -648,19 +749,15 @@ class _ExpansionCardState extends State<_ExpansionCard> {
 
   /// 展开状态存入路由级 PageStorage（路由存活期间有效），不会跨冷启动保留。
   bool? _readStoredExpansion() {
-    final stored = PageStorage.maybeOf(
-      context,
-    )?.readState(context, identifier: widget.expansionStorageKey);
+    final stored = PageStorage.maybeOf(context)
+        ?.readState(context, identifier: widget.expansionStorageKey);
     return stored is bool ? stored : null;
   }
 
   void _handleExpansionChanged(bool expanded) {
     setState(() => _isExpanded = expanded);
-    PageStorage.maybeOf(context)?.writeState(
-      context,
-      expanded,
-      identifier: widget.expansionStorageKey,
-    );
+    PageStorage.maybeOf(context)
+        ?.writeState(context, expanded, identifier: widget.expansionStorageKey);
   }
 
   @override
@@ -947,80 +1044,194 @@ String _timeAgo(AppLocalizations l10n, DateTime now, DateTime completedAt) {
 // Community Invite Card
 // ============================================================
 
-/// 学习社群邀请条。
-///
-/// 学习 Tab 顶部置顶，保持单行紧凑样式：
-/// 图标 + 标题 + 副标题 + chevron，颜色对齐发现入口。
-/// 点击行为与设置页「加入社区」一致：按 locale 打开对应社群页面。
-class _CommunityInviteCard extends ConsumerWidget {
-  const _CommunityInviteCard();
+/// 学习页横幅根据当前配置和本机关闭记录显示。
+class _StudyTabBannerSlot extends ConsumerWidget {
+  const _StudyTabBannerSlot();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
+    final banners = ref.watch(
+      remoteConfigProvider.select((config) => config.studyTabBanners),
+    );
+    final canSubscribe = ref.watch(subscriptionAvailabilityProvider);
+    for (final banner in banners) {
+      // 不支持订阅的平台打不开订阅页，跳过订阅类横幅。
+      if (banner.action == StudyTabBannerAction.openPaywall && !canSubscribe) {
+        continue;
+      }
+      final dismissal = studyTabBannerDismissalsProvider(banner.id);
+      if (banner.forceShow || !ref.watch(dismissal)) {
+        return _buildBanner(context, ref, banner);
+      }
+    }
+    return const SizedBox.shrink();
+  }
+
+  Widget _buildBanner(
+    BuildContext context,
+    WidgetRef ref,
+    StudyTabBanner banner,
+  ) {
+    final id = banner.id;
     final l10n = AppLocalizations.of(context)!;
-    final palette = _CommunityInvitePalette.resolve(theme.brightness);
+    final translation = banner.translationFor(
+      Localizations.localeOf(context),
+      View.of(context).platformDispatcher.locale,
+    );
+    final path = translation.path;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.s),
+      child: _StudyTabBannerCard(
+        title: translation.title,
+        subtitle: translation.subtitle,
+        onOpen: () async {
+          if (banner.action == StudyTabBannerAction.openPaywall) {
+            await openPaywall(context, ref);
+            return;
+          }
+          if (path == null || !isValidStudyTabBannerPath(path)) return;
+          final uri = runtimeEndpointRouter.apiUri(path);
+          if (uri.origin !=
+              Uri.parse(runtimeEndpointRouter.apiBaseUrl).origin) {
+            return;
+          }
+          if (id == StudyTabBanner.joinCommunityId) {
+            ref
+                .read(analyticsServiceProvider)
+                .track(Events.communityInviteTapped);
+          }
+          await launchUrl(uri);
+        },
+        onClose: banner.forceShow
+            ? null
+            : () async {
+                try {
+                  await ref
+                      .read(studyTabBannerDismissalsProvider(id).notifier)
+                      .dismiss();
+                } on Exception catch (error) {
+                  if (context.mounted) _showSaveFailure(context, l10n, error);
+                } on StateError catch (error) {
+                  if (context.mounted) _showSaveFailure(context, l10n, error);
+                }
+              },
+      ),
+    );
+  }
+
+  void _showSaveFailure(
+    BuildContext context,
+    AppLocalizations l10n,
+    Object error,
+  ) {
+    AppLogger.log('StudyTabBanner', '保存横幅关闭记录失败：${error.runtimeType}');
+    showMessageToast(context, l10n.collectionSaveFailed);
+  }
+}
+
+class _StudyTabBannerCard extends StatelessWidget {
+  const _StudyTabBannerCard({
+    required this.title,
+    required this.subtitle,
+    required this.onOpen,
+    required this.onClose,
+  });
+
+  final String title;
+  final String? subtitle;
+  final VoidCallback onOpen;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = _StudyTabBannerPalette.resolve(theme.brightness);
     const radius = BorderRadius.all(Radius.circular(12));
 
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
+        border: Border.all(color: palette.border),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [palette.backgroundStart, palette.backgroundEnd],
         ),
-        border: Border.all(color: palette.border),
-        boxShadow: palette.shadow,
       ),
       child: ClipRRect(
         borderRadius: radius,
         child: Material(
           color: Colors.transparent,
-          child: InkWell(
-            splashColor: palette.inkSplash,
-            highlightColor: palette.inkHighlight,
-            onTap: () async {
-              ref
-                  .read(analyticsServiceProvider)
-                  .track(Events.communityInviteTapped);
-              final isZh = Localizations.localeOf(context).languageCode == 'zh';
-              final path = isZh ? '/zh-CN/social' : '/en/social';
-              final uri = runtimeEndpointRouter.apiUri(path);
-              await launchUrl(uri);
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Icon(Icons.group_rounded, size: 20, color: palette.icon),
-                  const SizedBox(width: 10),
-                  Text(
-                    l10n.aboutCommunity,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: palette.title,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      l10n.joinCommunityInviteSubtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: palette.subtitle,
-                        fontWeight: FontWeight.w500,
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  splashColor: palette.inkSplash,
+                  highlightColor: palette.inkHighlight,
+                  onTap: onOpen,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        children: [
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: subtitle == null
+                                  ? constraints.maxWidth
+                                  : ((constraints.maxWidth - 8) / 2).clamp(
+                                      0.0,
+                                      double.infinity,
+                                    ),
+                            ),
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: palette.title,
+                              ),
+                            ),
+                          ),
+                          if (subtitle case final text?) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                text,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: palette.subtitle,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Icon(Icons.chevron_right, size: 20, color: palette.chevron),
-                ],
+                ),
               ),
-            ),
+              if (onClose != null)
+                IconButton(
+                  key: const ValueKey('closeStudyTabBanner'),
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed: onClose,
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size.square(32),
+                    minimumSize: const Size.square(32),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: palette.closeIcon,
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -1028,64 +1239,50 @@ class _CommunityInviteCard extends ConsumerWidget {
   }
 }
 
-class _CommunityInvitePalette {
+class _StudyTabBannerPalette {
   final Color backgroundStart;
   final Color backgroundEnd;
   final Color border;
-  final Color icon;
   final Color title;
   final Color subtitle;
-  final Color chevron;
+  final Color closeIcon;
   final Color inkSplash;
   final Color inkHighlight;
-  final List<BoxShadow> shadow;
 
-  const _CommunityInvitePalette({
+  const _StudyTabBannerPalette({
     required this.backgroundStart,
     required this.backgroundEnd,
     required this.border,
-    required this.icon,
     required this.title,
     required this.subtitle,
-    required this.chevron,
+    required this.closeIcon,
     required this.inkSplash,
     required this.inkHighlight,
-    required this.shadow,
   });
 
-  static _CommunityInvitePalette resolve(Brightness brightness) {
+  static _StudyTabBannerPalette resolve(Brightness brightness) {
     if (brightness == Brightness.dark) {
-      return _CommunityInvitePalette(
+      return _StudyTabBannerPalette(
         backgroundStart: const Color(0xFF102A36),
         backgroundEnd: const Color(0xFF172D46),
-        border: const Color(0x6672C7D6),
-        icon: const Color(0xFF8AD8E4),
+        border: const Color(0x4072C7D6),
         title: const Color(0xFFE7F4F8),
         subtitle: const Color(0xFFB8CBD4),
-        chevron: const Color(0xCC79D6E6),
+        closeIcon: const Color(0x8079D6E6),
         inkSplash: const Color(0x3379D6E6),
         inkHighlight: const Color(0x1A79D6E6),
-        shadow: const [],
       );
     }
 
-    return _CommunityInvitePalette(
+    return _StudyTabBannerPalette(
       backgroundStart: const Color(0xFFEAF8FA),
       backgroundEnd: const Color(0xFFDDEFFA),
-      border: const Color(0xFFA9D5DF),
-      icon: const Color(0xFF32758D),
+      border: const Color(0xFFC6E3EB),
       title: const Color(0xFF17384A),
       subtitle: const Color(0xFF587080),
-      chevron: const Color(0xCC3B7F94),
+      closeIcon: const Color(0x803B7F94),
       inkSplash: const Color(0x26256B86),
       inkHighlight: const Color(0x14256B86),
-      shadow: const [
-        BoxShadow(
-          color: Color(0x1A256B86),
-          blurRadius: 16,
-          offset: Offset(0, 7),
-        ),
-      ],
     );
   }
 }

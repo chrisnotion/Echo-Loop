@@ -1,12 +1,12 @@
 /// 字幕编辑器声音链路（media_kit）的真机 / 桌面集成测试。
 ///
-/// 回归：iOS 上字幕编辑器原先用 just_audio（AVPlayer）出声，AVFoundation 不解封装
+/// 回归：iOS 上字幕编辑器原先用 AVPlayer 出声，AVFoundation 不解封装
 /// matroska，打开 mkv 视频即报「(-11828) 无法打开」，整页不可编辑。编辑器改为独占
 /// 一个 media_kit 播放器后，mkv / avi 等容器也能直接试听。macOS 与 iOS 共用
 /// AVFoundation，桌面上即可复现原问题。
 ///
 /// 用 ffmpeg 合成带音轨的 mkv 与 avi，走真实数据库、真实 media_kit 播放器，验证：
-/// - 编辑页加载成功、时长正确，不触达 just_audio 引擎；波形能提取；
+/// - 编辑页加载成功、时长正确；波形能提取；
 /// - 句子 / 单词试听按原生终点结束，播放头停在句尾，倍速生效；
 /// - 中途停止、切换句子按取消结束；视频画面也能加载；
 /// - 离开页面释放播放器。
@@ -29,6 +29,7 @@ import 'package:echo_loop/models/audio_item.dart';
 import 'package:echo_loop/providers/media_engine/media_engine_provider.dart';
 import 'package:echo_loop/services/app_logger.dart';
 import 'package:echo_loop/services/media_kit_player_backend.dart';
+import 'package:echo_loop/services/subtitle_parser.dart';
 import 'package:echo_loop/utils/app_data_dir.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
@@ -39,6 +40,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../test/features/subtitle_editor/subtitle_editor_test_support.dart';
 import '../test/helpers/mock_providers.dart';
 import '../test/helpers/test_app.dart';
 
@@ -121,6 +123,11 @@ void main() {
             name: fileName,
             audioPath: Value(fileName),
             transcriptSrt: const Value(_srt),
+            wordTimestampsJson: Value(
+              wordTimestampsJsonOf(
+                await SubtitleParser.parseSubtitleString(_srt),
+              ),
+            ),
             transcriptSource: Value(TranscriptSource.local.index),
             addedDate: now,
             updatedAt: now,
@@ -167,7 +174,7 @@ void main() {
         '编辑页应加载完成（原问题：iOS/macOS 上 AVPlayer 打不开 $fileName）',
       );
 
-      // ── 加载：media_kit 打开容器、时长正确，未经 just_audio ──
+      // ── 加载：media_kit 打开容器、时长正确 ──
       expect(h.state().errorMessage, isNull);
       expect(h.state().sentences, hasLength(3));
       final duration = h.state().totalDuration!;
@@ -193,15 +200,6 @@ void main() {
         (h.state().waveform!.duration.inMilliseconds - _mediaSeconds * 1000)
             .abs(),
         lessThan(300),
-      );
-      expect(
-        AppLogger.instance.entries.where(
-          (entry) =>
-              entry.tag == 'AudioEngine' ||
-              entry.tag == 'ForegroundAudioEngine',
-        ),
-        isEmpty,
-        reason: '字幕编辑不应再经过 just_audio 引擎',
       );
 
       // ── 整句试听：播放中 → 播到句尾自动停，播放头停在句尾 ──

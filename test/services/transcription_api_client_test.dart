@@ -83,10 +83,8 @@ void main() {
         isTrue,
       );
       expect(
-        JobStatusResponse.fromJson({
-          'status': 'failed',
-          'errorMessage': 'oops',
-        }).isFailed,
+        JobStatusResponse.fromJson({'status': 'failed', 'errorMessage': 'oops'})
+            .isFailed,
         isTrue,
       );
     });
@@ -179,13 +177,13 @@ void main() {
       expect(response.audioExists, isTrue);
     });
 
-    test('submitTranscription 使用 v2 API 并携带 Bearer token（默认合并）', () async {
+    test('submitTranscription 使用 v2 API 并携带 Bearer token（默认不合并）', () async {
       final dio = MockDio();
       final client = TranscriptionApiClient.withDio(dio);
       when(
         () => dio.post<Map<String, dynamic>>(
           '/api/v2/user-audio/submit-transcription',
-          data: {'sha256': 'sha', 'language': 'en', 'mergeSentences': true},
+          data: {'sha256': 'sha', 'language': 'en', 'mergeSentences': false},
           options: any(
             named: 'options',
             that: isA<Options>().having(
@@ -211,13 +209,18 @@ void main() {
       expect(response.jobId, 'job-1');
     });
 
-    test('submitTranscription 关闭合并时 body 带 mergeSentences=false', () async {
+    test('submitTranscription 携带预扣时长和合并选项', () async {
       final dio = MockDio();
       final client = TranscriptionApiClient.withDio(dio);
       when(
         () => dio.post<Map<String, dynamic>>(
           '/api/v2/user-audio/submit-transcription',
-          data: {'sha256': 'sha', 'language': 'en', 'mergeSentences': false},
+          data: {
+            'sha256': 'sha',
+            'language': 'en',
+            'mergeSentences': false,
+            'durationSeconds': 125,
+          },
           options: any(named: 'options'),
         ),
       ).thenAnswer(
@@ -232,6 +235,7 @@ void main() {
         language: 'en',
         accessToken: 'access-token',
         mergeSentences: false,
+        durationSeconds: 125,
       );
 
       expect(response.jobId, 'job-2');
@@ -262,7 +266,7 @@ void main() {
           queryParameters: {
             'sha256': 'sha',
             'language': 'en',
-            'mergeSentences': true,
+            'mergeSentences': false,
           },
           options: any(named: 'options', that: authOptions),
         ),
@@ -287,7 +291,7 @@ void main() {
       expect(transcript.sentences, isEmpty);
     });
 
-    test('getTranscript 关闭合并时 query 带 mergeSentences=false', () async {
+    test('getTranscript 传递任务 ID 和分句选项', () async {
       final dio = MockDio();
       final client = TranscriptionApiClient.withDio(dio);
       when(
@@ -296,6 +300,7 @@ void main() {
           queryParameters: {
             'sha256': 'sha',
             'language': 'en',
+            'jobId': 'job-1',
             'mergeSentences': false,
           },
           options: any(named: 'options'),
@@ -311,6 +316,7 @@ void main() {
         'sha',
         'en',
         accessToken: 'access-token',
+        jobId: 'job-1',
         mergeSentences: false,
       );
 

@@ -22,8 +22,6 @@ import 'package:echo_loop/models/media_engine_state.dart';
 import 'package:echo_loop/models/media_learning_startup.dart';
 import 'package:echo_loop/models/media_load_result.dart';
 import 'package:echo_loop/screens/review_difficult_practice_screen.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/media_engine/media_engine_provider.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
@@ -92,8 +90,7 @@ class _ReadySpeechPermissionService implements SpeechPermissionService {
       );
 
   @override
-  Future<SpeechPracticePermissionState> request({required bool onlyMic}) =>
-      getStatus();
+  Future<SpeechPracticePermissionState> request() => getStatus();
 
   @override
   Future<void> openAppSettings() async {}
@@ -284,7 +281,6 @@ void main() {
     SpeechPracticeAttempt? currentAttempt,
     List<Override> extraOverrides = const [],
     bool startAtHome = false,
-    bool listenAndRepeatRatingEnabled = true,
     MediaLearningStartup? mediaStartup,
     TestReviewDifficultPractice Function(
       ReviewDifficultPracticeState initialState,
@@ -339,16 +335,8 @@ void main() {
       overrides: dedupeOverrides([
         analyticsOverride(),
         ...studyTimeOverrides(),
-        ...learningSettingsOverrides(
-          listenAndRepeatRatingEnabled: listenAndRepeatRatingEnabled,
-        ),
+        ...learningSettingsOverrides(),
         guideEnabledProvider.overrideWith(_DisabledGuideEnabledNotifier.new),
-        listeningPracticeProvider.overrideWith(
-          () => TestListeningPractice(
-            ListeningPracticeState(sentences: sentences),
-          ),
-        ),
-        audioEngineProvider.overrideWith(() => TestAudioEngine()),
         mediaEngineProvider.overrideWith(_VideoViewMediaEngine.new),
         learningProgressProvider.overrideWith(
           () => TestLearningProgressNotifier(),
@@ -1006,27 +994,6 @@ void main() {
       expect(find.text("Unclear"), findsNothing);
     });
 
-    testWidgets('关闭评级后仍显示录音回放 badge', (tester) async {
-      await tester.pumpWidget(
-        createTestWidget(
-          listenAndRepeatRatingEnabled: false,
-          currentAttempt: const SpeechPracticeAttempt(
-            promptId: 'review:a1:0',
-            filePath: '/tmp/review.m4a',
-            status: SpeechPracticeAttemptStatus.passed,
-            score: 0.8,
-          ),
-          playerState: createPlayerState(
-            isAnnotationMode: true,
-            isPlaying: false,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Recording'), findsOneWidget);
-    });
-
     testWidgets('跟读留白期显示录音面板', skip: true, (tester) async {
       await tester.pumpWidget(
         createTestWidget(
@@ -1410,7 +1377,6 @@ void main() {
       await tester.pumpWidget(
         createTestWidget(
           startAtHome: true,
-          listenAndRepeatRatingEnabled: false,
           sessionState: const LearningSessionState(isFreePlay: false),
           playerState: createPlayerState(
             currentSentenceIndex: 4,

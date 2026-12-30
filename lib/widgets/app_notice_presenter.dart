@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../router/app_router.dart';
 import '../services/app_notice.dart';
+import 'app_toast.dart';
 
 class AppNoticePresenter extends StatefulWidget {
   const AppNoticePresenter({super.key, required this.child, this.bus});
@@ -42,6 +43,11 @@ class _AppNoticePresenterState extends State<AppNoticePresenter> {
     if (dialogContext == null) return;
     final l10n = AppLocalizations.of(dialogContext);
     if (l10n == null) return;
+    if (notice.presentation == AppNoticePresentation.toast) {
+      showMessageToast(dialogContext, _message(l10n, notice));
+      _presentingKeys.remove(notice.dedupeKey);
+      return;
+    }
     try {
       await showDialog<void>(
         context: dialogContext,
@@ -65,11 +71,13 @@ class _AppNoticePresenterState extends State<AppNoticePresenter> {
   String _title(AppLocalizations l10n, AppNotice notice) =>
       switch (notice.message) {
         AppNoticeMessage.playbackFailed => l10n.playbackFailedTitle,
+        AppNoticeMessage.realtimeAsrUnavailable => l10n.transcriptionFailed,
       };
 
   String _message(AppLocalizations l10n, AppNotice notice) =>
       switch (notice.message) {
         AppNoticeMessage.playbackFailed => l10n.playbackFailedMessage,
+        AppNoticeMessage.realtimeAsrUnavailable => l10n.realtimeAsrUnavailable,
       };
 
   @override

@@ -4,6 +4,19 @@
 /// 使用 sealed class，便于 `switch` 穷举。
 sealed class MediaReadiness {
   const MediaReadiness();
+
+  /// 素材还在等待下载、正在下载或可以重新下载：下载完成后即可播放原声。
+  bool get isAwaitingDownload => switch (this) {
+    MediaNotDownloaded() ||
+    MediaQueued() ||
+    MediaDownloading() ||
+    MediaFailed() => true,
+    MediaChecking() ||
+    MediaReady() ||
+    MediaUnavailable() ||
+    MediaFileMissing() ||
+    MediaItemMissing() => false,
+  };
 }
 
 /// 条目已有本地音频路径，正在校验文件是否存在。
@@ -56,4 +69,13 @@ final class MediaFileMissing extends MediaReadiness {
 /// 音频库中找不到该条目。
 final class MediaItemMissing extends MediaReadiness {
   const MediaItemMissing();
+}
+
+/// 来源句素材尚未下载、无法播放原声的一次性通知。
+///
+/// 按实例区分：同一素材再次播放时创建新实例，页面才会再次提示。
+class SourceDownloadNotice {
+  SourceDownloadNotice(this.audioItemId);
+
+  final String audioItemId;
 }

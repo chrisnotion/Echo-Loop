@@ -19,9 +19,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../router/app_router.dart';
+
+import '../features/auth/sign_in_required_dialog.dart';
 import '../models/media_learning_startup.dart';
+import '../models/practice_completion_result.dart';
 import '../models/word_highlight_binding.dart';
+import '../widgets/common/cloud_recognition_guide.dart';
 import '../widgets/speech_permission_dialog.dart';
 import '../database/enums.dart';
 import '../features/chatbot/widgets/sentence_chat_button.dart';
@@ -52,6 +55,7 @@ import '../providers/repeat_flow/repeat_flow_state.dart';
 import '../widgets/common/countdown_ring.dart';
 import '../widgets/common/recording_button.dart' show RecordingButtonMode;
 import '../widgets/common/repeat_practice_panel.dart';
+import '../widgets/common/repeat_recording_review_mixin.dart';
 import '../widgets/practice/practice_normal_mode_view.dart';
 import '../widgets/dictionary/dictionary_panel_host.dart';
 import '../widgets/practice/sentence_explanation_view.dart';
@@ -91,7 +95,17 @@ class ReviewDifficultPracticeScreen extends ConsumerStatefulWidget {
 
 class _ReviewDifficultPracticeScreenState
     extends ConsumerState<ReviewDifficultPracticeScreen>
-    with WakelockMixin {
+    with WakelockMixin, RepeatRecordingReviewMixin {
+  @override
+  RepeatFlowPhase? get repeatFlowPhase =>
+      ref.read(reviewDifficultPracticeProvider).repeatFlowState?.phase;
+
+  @override
+  void completeRecordingReview(int reviewId) => ref
+      .read(reviewDifficultPracticeProvider.notifier)
+      .repeatEngine
+      ?.completeRecordingReview(reviewId);
+
   WordHighlightSource _wordHighlightSource() {
     final engine = ref.read(mediaEngineProvider.notifier);
     return WordHighlightSource(
@@ -249,6 +263,14 @@ class _ReviewDifficultPracticeScreenState
 
   /// 切换当前句子的难句标记
   Future<void> _handleToggleDifficult() async {
+    final current = ref
+        .read(reviewDifficultPracticeProvider.notifier)
+        .currentSentence;
+    if (current != null &&
+        !current.isBookmarked &&
+        !await ensureSignedInForFavorite(context: context, ref: ref)) {
+      return;
+    }
     await ref
         .read(reviewDifficultPracticeProvider.notifier)
         .toggleCurrentBookmark(widget.audioItemId);
@@ -258,6 +280,10 @@ class _ReviewDifficultPracticeScreenState
     ReviewDifficultPracticeState? prev,
     ReviewDifficultPracticeState next,
   ) {
+    handleRepeatFlowPhaseChanged(
+      prev?.repeatFlowState?.phase,
+      next.repeatFlowState?.phase,
+    );
     if (prev != null &&
         prev.currentSentenceIndex != next.currentSentenceIndex) {
       ref.read(speechRecordingControllerProvider.notifier).clearRecording();
@@ -265,7 +291,6 @@ class _ReviewDifficultPracticeScreenState
 
     if (prev != null && !_isExiting) {
       if (!prev.stepFinished && next.stepFinished) {
-        ref.read(reviewDifficultPracticeProvider.notifier).pauseStudySession();
         shortenIdleTimeout(5);
         unawaited(_handleCompleted());
       }
@@ -283,13 +308,7 @@ class _ReviewDifficultPracticeScreenState
   }
 
   /// 获取当前步骤上下文
-  ({
-    int stepIndex,
-    int totalSteps,
-    String stageName,
-    String? nextStepName,
-    bool isLastStep,
-  })
+  ({int stepIndex, int totalSteps, String stageName, bool isLastStep})
   _getStepContext() {
     final l10n = AppLocalizations.of(context)!;
     final plan = ref.read(learningPlanForAudioProvider(widget.audioItemId));
@@ -298,33 +317,23 @@ class _ReviewDifficultPracticeScreenState
         .progressMap[widget.audioItemId];
 
     if (progress == null) {
-      return (
-        stepIndex: 0,
-        totalSteps: 1,
-        stageName: '',
-        nextStepName: null,
-        isLastStep: true,
-      );
+      return (stepIndex: 0, totalSteps: 1, stageName: '', isLastStep: true);
     }
 
     final stage = progress.currentStage;
     final currentSub = progress.currentSubStage;
     final planned = plan.subStagesFor(stage);
     final currentIdx = planned.indexOf(currentSub);
-    final isLast = currentIdx < 0 || currentIdx >= planned.length - 1;
-
-    // 用 plan 找下一步：plan 末尾或不在 plan → null（弹窗只显示「完成」按钮，
-    // 修复 bug 1：关闭复述时 review0 难句补练完成后不再显示「继续：段落复述」）
-    final next = plan.nextPlannedAfter(stage, currentSub);
-    final nextStepName = next == null
-        ? null
-        : _getSubStageName(next.subStage, l10n);
+    // 大阶段内可乱序完成：「最后一步」指当前大阶段最后一个未处理的子步骤
+    final isLast = progress.isLastUnhandledSubStage(
+      plan,
+      ref.read(learningProgressProvider).completionsFor(widget.audioItemId),
+    );
 
     return (
       stepIndex: currentIdx >= 0 ? currentIdx : planned.length,
       totalSteps: planned.length,
       stageName: reviewStageLabel(l10n, stage),
-      nextStepName: nextStepName,
       isLastStep: isLast,
     );
   }
@@ -333,6 +342,9 @@ class _ReviewDifficultPracticeScreenState
   Future<void> _handleCompleted() async {
     if (_isShowingDialog || _isExiting || !mounted) return;
     _isShowingDialog = true;
+    // 自动播完与末句点完成都走这里。完成弹窗期间不计学习时长；关闭弹窗或
+    // 重新练习时恢复，确认完成后随页面退出停止。
+    ref.read(reviewDifficultPracticeProvider.notifier).pauseStudySession();
 
     // 完成时释放录音
     await ref.read(speechRecordingControllerProvider.notifier).fullReset();
@@ -386,7 +398,9 @@ class _ReviewDifficultPracticeScreenState
         },
       );
       // 自由练习完成弹窗也可能被系统返回键关闭，关闭后继续累计页面学习时长。
-      ref.read(reviewDifficultPracticeProvider.notifier).resumeStudySession();
+      if (!_isExiting && mounted) {
+        ref.read(reviewDifficultPracticeProvider.notifier).resumeStudySession();
+      }
       _isShowingDialog = false;
       return;
     }
@@ -409,7 +423,6 @@ class _ReviewDifficultPracticeScreenState
       stepIndex: stepCtx.stepIndex,
       totalSteps: stepCtx.totalSteps,
       stageName: stepCtx.stageName,
-      nextStepName: stepCtx.nextStepName,
       isLastStep: stepCtx.isLastStep,
     );
 
@@ -419,6 +432,13 @@ class _ReviewDifficultPracticeScreenState
       _isShowingDialog = false;
       return;
     }
+
+    AppLogger.log(
+      'ReviewDifficultPracticeScreen',
+      '完成弹窗选择 audio=${widget.audioItemId} '
+          'action=${result.action.name} stage=${stepCtx.stageName} '
+          'isLastStep=${stepCtx.isLastStep}',
+    );
 
     // 用户确认后：清除断点 + 标记完成
     try {
@@ -444,41 +464,7 @@ class _ReviewDifficultPracticeScreenState
     await ref.read(learningSessionProvider.notifier).exitLearningMode();
     if (!mounted) return;
 
-    if (result.action == StepCompleteAction.continueNext &&
-        stepCtx.nextStepName != null) {
-      await _navigateBackToPlanAndAutoStart();
-    } else {
-      context.pop();
-    }
-  }
-
-  /// 返回学习计划页并自动启动下一个任务
-  ///
-  /// 先 go 回学习 Tab 清空导航栈，再 push 新的学习计划页（autoStart=true），
-  /// 效果等同于用户在学习列表点击"继续学习"。
-  Future<void> _navigateBackToPlanAndAutoStart() async {
-    if (!mounted) return;
-    final nextSubStage = ref
-        .read(learningProgressProvider)
-        .progressMap[widget.audioItemId]
-        ?.currentSubStage;
-    final canAutoStart = nextSubStage == null
-        ? true
-        : await ensureSpeechReadyForSubStage(context, ref, nextSubStage);
-    if (!mounted) return;
-
-    final route = widget.collectionId != null
-        ? AppRoutes.learningPlan(
-            widget.collectionId!,
-            widget.audioItemId,
-            autoStart: canAutoStart,
-          )
-        : AppRoutes.audioLearningPlan(
-            widget.audioItemId,
-            autoStart: canAutoStart,
-          );
-    GoRouter.of(context).go(AppRoutes.study);
-    GoRouter.of(context).push(route);
+    context.pop(PracticeCompletionResult.completed);
   }
 
   @override
@@ -527,10 +513,18 @@ class _ReviewDifficultPracticeScreenState
     // watch 录音相关状态（仅监听 build 中实际使用的字段，避免转录更新触发重建）
     ref.watch(
       speechRecordingControllerProvider.select(
-        (s) => (s.phase, s.currentAttempt, s.promptId),
+        (s) => (s.phase, s.currentAttempt, s.promptId, s.isVoiceActive),
       ),
     );
     final turnState = ref.read(speechRecordingControllerProvider);
+    ref.listen(speechRecordingControllerProvider, (previous, next) {
+      guideCloudRecognitionFailure(
+        context,
+        ref,
+        previous?.currentAttempt,
+        next.currentAttempt,
+      );
+    });
 
     // 跟读模式下录音状态变化由 RepeatFlowEngine 内部处理，无需 Screen 层桥接。
     // 盲听模式下不涉及录音。
@@ -600,6 +594,8 @@ class _ReviewDifficultPracticeScreenState
                                     sentenceIndex: currentSentence?.index,
                                   ),
                                   onBeforeOpen: () {
+                                    // 结束查词，避免选区操作条和词典面板留在 AI 助教弹窗后面。
+                                    _dictPanelHostKey.currentState?.closeIfOpen();
                                     if (playerState.isAnnotationMode) {
                                       player.repeatEngine?.onUserInteraction();
                                     } else {
@@ -828,6 +824,7 @@ class _ReviewDifficultPracticeScreenState
                                     _handlePrevious(source: 'footer'),
                                 onNext: () => _handleNext(source: 'footer'),
                                 onCenter: _handleCenter,
+                                studyElapsed: () => player.elapsed,
                                 isManualMode: playerState.isManualMode,
                                 playCountText: _buildPlayCountText(
                                   playerState,
@@ -887,13 +884,10 @@ class _ReviewDifficultPracticeScreenState
       l10n: l10n,
       theme: theme,
       recordingMode: recordingMode,
+      isVoiceActive: turnState.isVoiceActive,
       isProcessing: isProcessing,
       currentAttempt: currentAttempt,
       hintText: isPlaying ? l10n.listenAndRepeatListenHint : null,
-      // 关闭评级时由面板降级为录音回放 badge。
-      showRatingBadge: ref.watch(
-        learningSettingsProvider.select((s) => s.listenAndRepeatRatingEnabled),
-      ),
       isInPause: isInPause,
       onRecordTap: () {
         if (engine == null) return;
@@ -902,6 +896,8 @@ class _ReviewDifficultPracticeScreenState
       onBeforePlayback: engine != null
           ? () => engine.prepareForPlayback()
           : null,
+      ratingPreviewControllerFactory: () =>
+          ref.read(repeatRecordingPreviewProvider),
     );
   }
 
@@ -1103,15 +1099,3 @@ bool _isAutoBlindInterval(ReviewDifficultPracticeState state) =>
 
 /// 统一显示速度标签：始终保留一位小数。
 String _formatSpeed(double speed) => formatPlaybackSpeedLabel(speed);
-
-/// 子步骤本地化名称
-String _getSubStageName(SubStageType type, AppLocalizations l10n) =>
-    switch (type) {
-      SubStageType.blindListen => l10n.stepBlindListening,
-      SubStageType.intensiveListen => l10n.stepIntensiveListening,
-      SubStageType.listenAndRepeat => l10n.stepShadowing,
-      SubStageType.retell => l10n.stepRetelling,
-      SubStageType.reviewDifficultPractice => l10n.reviewDifficultPracticeTitle,
-      SubStageType.reviewRetellParagraph => l10n.stepRetelling,
-      SubStageType.reviewRetellSummary => l10n.stepRetelling,
-    };

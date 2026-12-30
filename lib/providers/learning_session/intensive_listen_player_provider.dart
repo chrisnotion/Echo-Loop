@@ -34,6 +34,7 @@ import '../settings_provider.dart';
 import 'countdown_controller.dart';
 import 'learning_session_provider.dart';
 import 'intensive_listen_playback_driver.dart';
+import '../../models/sentence_playback_ranges.dart';
 
 part 'intensive_listen_player_provider.g.dart';
 
@@ -170,6 +171,9 @@ class IntensiveListenState {
 
 @Riverpod(keepAlive: true)
 class IntensiveListenPlayer extends _$IntensiveListenPlayer {
+  SentencePlaybackRanges _playbackRanges =
+      const SentencePlaybackRanges.disabled();
+
   List<Sentence> _sentences = [];
   late BlindPracticeFlowEngine _blindEngine;
   final CountdownController _annotationCountdown = CountdownController();
@@ -213,6 +217,8 @@ class IntensiveListenPlayer extends _$IntensiveListenPlayer {
     );
     _blindEngine = _createBlindEngine();
 
+    // 页面状态变化（自动推进、快捷键操作等）都算学习活动，空闲时长从最后一次变化起算。
+    listenSelf((previous, next) => markStudyActivity());
     ref.onDispose(() {
       _blindEngine.dispose();
       _annotationCountdown.cancel();
@@ -230,12 +236,15 @@ class IntensiveListenPlayer extends _$IntensiveListenPlayer {
     IntensiveListenPlaybackDriver? playbackDriver,
     SenseGroupRangePlayback? senseGroupRangePlayback,
     bool hasVideo = false,
+    SentencePlaybackRanges playbackRanges =
+        const SentencePlaybackRanges.disabled(),
   }) async {
     await _disposeStudySessionTimer();
     _playbackDriver =
         playbackDriver ??
         MediaSentencePlaybackDriver(ref.read(mediaEngineProvider.notifier));
     _senseGroupRangePlayback = senseGroupRangePlayback;
+    _playbackRanges = playbackRanges;
     _settingsSlot = settingsSlot;
     _blindEngine.dispose();
     _blindEngine = _createBlindEngine();
@@ -263,7 +272,11 @@ class IntensiveListenPlayer extends _$IntensiveListenPlayer {
       studyTimeService: _studyTimeService,
       stage: StudyStage.intensiveListen,
       activityGate: ref.read(studyActivityGateProvider),
+      // 自动流程在后台（含桌面窗口失焦或被遮挡）仍会继续播放，播放期间照常计时。
+      allowBackgroundPlayback: true,
       idleTimeout: const Duration(minutes: 2),
+      hasOngoingActivity: _hasOngoingStudyActivity,
+      isMediaPlaying: _isStudyMediaPlaying,
       logScope: 'IntensiveListenTimer',
     );
     _studySessionTimer = timer;
@@ -344,8 +357,7 @@ class IntensiveListenPlayer extends _$IntensiveListenPlayer {
           state.annotationState?.phase is! WaitingAnnotationInterval &&
           _isAnnotationLoopActive &&
           sentence != null &&
-          position >= sentence.startTime &&
-          position < sentence.endTime) {
+          _playbackRanges.contains(sentence, position)) {
         final resumeFromSentenceStart = ref
             .read(appSettingsProvider)
             .resumeFromSentenceStartEnabled;
@@ -362,9 +374,14 @@ class IntensiveListenPlayer extends _$IntensiveListenPlayer {
     _blindResumePosition = null;
     final sentence = currentSentence;
     final position = _playbackDriver.currentPosition;
-    if (sentence != null &&
-        position >= sentence.startTime &&
-        position < sentence.endTime) {
+    AppLogger.log(
+      'PlayGap',
+      'event=pause-position source=intensiveListen gap=${_playbackRanges.isEnabled ? 'on' : 'off'} '
+          'positionMs=${position.inMilliseconds} '
+          'sentenceIndex=${sentence?.index ?? 'none'} '
+          'inRange=${sentence != null && _playbackRanges.contains(sentence, position)}',
+    );
+    if (sentence != null && _playbackRanges.contains(sentence, position)) {
       final resumeFromSentenceStart = ref
           .read(appSettingsProvider)
           .resumeFromSentenceStartEnabled;
@@ -541,8 +558,9 @@ class IntensiveListenPlayer extends _$IntensiveListenPlayer {
     );
   }
 
-  void toggleDifficultSentence() {
-    final idx = state.currentSentenceIndex;
+  void toggleDifficultSentence({int? sentenceIndex}) {
+    final idx = sentenceIndex ?? state.currentSentenceIndex;
+    if (idx < 0 || idx >= state.totalSentences) return;
     final newSet = Set<int>.from(state.difficultSentences);
     if (newSet.contains(idx)) {
       newSet.remove(idx);
@@ -808,6 +826,24 @@ class IntensiveListenPlayer extends _$IntensiveListenPlayer {
 
   /// 标记逐句精听页面仍有用户活动，使页面级学习计时器恢复计时。
   void markStudyActivity() => _studySessionTimer?.markActivity();
+
+  /// 暂停完成弹窗期间的页面学习计时。
+  void pauseStudySession() => _studySessionTimer?.pause();
+
+  /// 恢复完成弹窗关闭或重新练习后的页面学习计时。
+  void resumeStudySession() => _studySessionTimer?.resume();
+
+  /// 媒体是否实际在播放；后台只在播放期间累计学习时长。
+  bool _isStudyMediaPlaying() => ref.mounted && state.isPlaying;
+
+  /// 页面是否仍在自动播放或句间倒计时；自动流程不需要手势，空闲判断不能截断它。
+  bool _hasOngoingStudyActivity() {
+    if (!ref.mounted) return false;
+    final current = state;
+    return current.isPlaying ||
+        ((current.isPauseBetweenPlays || current.isPauseBetweenSentences) &&
+            !current.isCountdownPaused);
+  }
 
   /// 逐句精听页面累计的有效学习时长，供退出埋点复用。
   Duration get elapsed => _studySessionTimer?.elapsed ?? Duration.zero;

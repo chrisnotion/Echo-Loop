@@ -1,19 +1,15 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/subscription/widgets/member_tab_badge.dart';
 import '../../l10n/app_localizations.dart';
-import '../../providers/desktop_sidebar_provider.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/common/svg_action_icon.dart';
+import 'main_shell_destination.dart';
+import 'navigation_item_highlight.dart';
 
-const _compactRailWidth = 72.0;
-const _expandedRailWidth = 172.0;
+const _railMinWidth = 80.0;
 
-/// 主导航侧栏；显示时始终允许用户收起或展开文字标签。
-class MainShellNavigationRail extends ConsumerWidget {
+/// 主导航侧栏；图标在上、文字在下，始终同时显示。
+///
+/// 不使用 [NavigationRail]：它的悬停和点按高亮只覆盖图标，且范围不可配置。
+class MainShellNavigationRail extends StatelessWidget {
   const MainShellNavigationRail({
     super.key,
     required this.selectedIndex,
@@ -24,110 +20,118 @@ class MainShellNavigationRail extends ConsumerWidget {
   final ValueChanged<int> onDestinationSelected;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     if (l10n == null) {
       throw FlutterError('MainShellNavigationRail requires AppLocalizations.');
     }
-    final isExpanded = ref.watch(desktopSidebarExpandedProvider);
-    final railBackgroundColor =
-        Theme.of(context).navigationRailTheme.backgroundColor ??
-        Theme.of(context).colorScheme.surface;
+    final theme = Theme.of(context);
+    final destinations = mainShellDestinations(l10n);
 
-    return NavigationRail(
-      key: const ValueKey('main-shell-navigation-rail'),
-      backgroundColor: railBackgroundColor,
-      extended: isExpanded,
-      minWidth: _compactRailWidth,
-      minExtendedWidth: _expandedRailWidth,
-      labelType: !isExpanded ? NavigationRailLabelType.none : null,
-      selectedIndex: selectedIndex,
-      onDestinationSelected: onDestinationSelected,
-      trailingAtBottom: true,
-      trailing: _MainShellSidebarToggle(isExpanded: isExpanded, l10n: l10n),
-      destinations: [
-        NavigationRailDestination(
-          icon: const SvgActionIcon(assetName: 'assets/icon/library.svg'),
-          selectedIcon: const SvgActionIcon(
-            assetName: 'assets/icon/library.svg',
-            color: AppTheme.navActiveColor,
-          ),
-          label: Text(l10n.library),
-        ),
-        NavigationRailDestination(
-          icon: const SvgActionIcon(assetName: 'assets/icon/book-open.svg'),
-          selectedIcon: const SvgActionIcon(
-            assetName: 'assets/icon/book-open.svg',
-            color: AppTheme.navActiveColor,
-          ),
-          label: Text(l10n.study),
-        ),
-        NavigationRailDestination(
-          icon: const SvgActionIcon(assetName: 'assets/icon/bookmark.svg'),
-          selectedIcon: const SvgActionIcon(
-            assetName: 'assets/icon/bookmark.svg',
-            color: AppTheme.navActiveColor,
-          ),
-          label: Text(l10n.favorites),
-        ),
-        NavigationRailDestination(
-          icon: const MemberTabBadge(
-            child: SvgActionIcon(assetName: 'assets/icon/account-round.svg'),
-          ),
-          selectedIcon: const MemberTabBadge(
-            child: SvgActionIcon(
-              assetName: 'assets/icon/account-round.svg',
-              color: AppTheme.navActiveColor,
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Material(
+        key: const ValueKey('main-shell-navigation-rail'),
+        color:
+            theme.navigationRailTheme.backgroundColor ??
+            theme.colorScheme.surface,
+        child: SafeArea(
+          right: false,
+          child: SizedBox(
+            height: double.infinity,
+            // 窗口较矮或系统字号较大时可滚动，避免溢出。
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: _railMinWidth),
+                // 文字较长或系统字号较大时，侧栏随最宽的一项变宽。
+                child: IntrinsicWidth(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 8),
+                      for (final (index, destination) in destinations.indexed)
+                        _MainShellRailItem(
+                          destination: destination,
+                          indexLabel: MaterialLocalizations.of(context)
+                              .tabLabel(
+                                tabIndex: index + 1,
+                                tabCount: destinations.length,
+                              ),
+                          isSelected: index == selectedIndex,
+                          onTap: () => onDestinationSelected(index),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
-          label: Text(l10n.profile),
         ),
-      ],
+      ),
     );
   }
 }
 
-/// 用 NavigationRail 自身的扩展动画同步侧栏宽度和底部按钮的水平位置。
-class _MainShellSidebarToggle extends ConsumerWidget {
-  const _MainShellSidebarToggle({required this.isExpanded, required this.l10n});
+/// 侧栏中的一项；高亮和点击范围都覆盖图标与文字。
+class _MainShellRailItem extends StatelessWidget {
+  const _MainShellRailItem({
+    required this.destination,
+    required this.indexLabel,
+    required this.isSelected,
+    required this.onTap,
+  });
 
-  final bool isExpanded;
-  final AppLocalizations l10n;
+  final MainShellDestination destination;
+
+  /// 供读屏使用的位置说明，如「第 1 个标签，共 4 个」。
+  final String indexLabel;
+  final bool isSelected;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final extendedAnimation = NavigationRail.extendedAnimation(context);
+  Widget build(BuildContext context) {
+    final railTheme = NavigationRailTheme.of(context);
 
-    return AnimatedBuilder(
-      animation: extendedAnimation,
-      child: IconButton(
-        key: const ValueKey('main-shell-sidebar-toggle'),
-        tooltip: isExpanded ? l10n.collapseSidebar : l10n.expandSidebar,
-        icon: Icon(
-          isExpanded
-              ? Icons.keyboard_double_arrow_left
-              : Icons.keyboard_double_arrow_right,
-        ),
-        onPressed: () => unawaited(
-          ref
-              .read(desktopSidebarExpandedProvider.notifier)
-              .setExpanded(!isExpanded),
-        ),
-      ),
-      builder: (context, child) {
-        final animationValue = extendedAnimation.value;
-        final width =
-            _compactRailWidth +
-            (_expandedRailWidth - _compactRailWidth) * animationValue;
-
-        return SizedBox(
-          width: width,
-          child: Padding(
-            padding: EdgeInsets.only(right: 8 * animationValue, bottom: 16),
-            child: Align(alignment: Alignment(animationValue, 0), child: child),
+    return Semantics(
+      container: true,
+      selected: isSelected,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          NavigationItemHighlight(
+            child: InkWell(
+              onTap: onTap,
+              // 高亮由 NavigationItemHighlight 统一绘制。
+              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+              splashFactory: NoSplash.splashFactory,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Column(
+                  children: [
+                    MainShellDestinationIcon(
+                      destination: destination,
+                      isSelected: isSelected,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      destination.label,
+                      maxLines: 1,
+                      style: isSelected
+                          ? railTheme.selectedLabelTextStyle
+                          : railTheme.unselectedLabelTextStyle,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-        );
-      },
+          Semantics(label: indexLabel),
+        ],
+      ),
     );
   }
 }

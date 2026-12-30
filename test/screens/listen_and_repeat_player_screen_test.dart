@@ -22,7 +22,6 @@ import 'package:echo_loop/models/intensive_listen_settings.dart';
 import 'package:echo_loop/models/media_learning_startup.dart';
 import 'package:echo_loop/models/media_load_result.dart';
 import 'package:echo_loop/models/media_engine_state.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/media_engine/media_engine_provider.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
@@ -44,6 +43,10 @@ import 'package:echo_loop/widgets/common/countdown_ring.dart';
 import 'package:echo_loop/widgets/common/playback_controls.dart';
 import 'package:echo_loop/widgets/common/recording_button.dart';
 import 'package:echo_loop/widgets/common/bookmark_toggle_row.dart';
+import 'package:echo_loop/widgets/common/repeat_recording_review_mixin.dart';
+import 'package:echo_loop/providers/learning_settings_provider.dart';
+import 'package:echo_loop/services/audio_playback_service.dart';
+import 'package:echo_loop/services/audio_preview_controller.dart';
 import 'package:echo_loop/widgets/practice/sentence_explanation_view.dart';
 import 'package:flutter_riverpod/misc.dart';
 
@@ -77,12 +80,11 @@ class _FakeSpeechPermissionService implements SpeechPermissionService {
       );
 
   @override
-  Future<SpeechPracticePermissionState> request({
-    required bool onlyMic,
-  }) async => const SpeechPracticePermissionState(
-    microphone: SpeechPracticePermissionStatus.granted,
-    speech: SpeechPracticePermissionStatus.granted,
-  );
+  Future<SpeechPracticePermissionState> request() async =>
+      const SpeechPracticePermissionState(
+        microphone: SpeechPracticePermissionStatus.granted,
+        speech: SpeechPracticePermissionStatus.granted,
+      );
 
   @override
   Future<void> openAppSettings() async {}
@@ -232,6 +234,37 @@ class _TestListenAndRepeatController extends ListenAndRepeatController {
   void completeSession() {
     state = state.copyWith(phase: const SessionCompleted());
   }
+
+  final List<int> completedReviewIds = [];
+
+  void setPhase(RepeatFlowPhase phase) => state = state.copyWith(phase: phase);
+
+  @override
+  void completeRecordingReview(int reviewId) {
+    completedReviewIds.add(reviewId);
+    setPhase(const WaitingForUser(WaitingReason.userInteraction));
+  }
+}
+
+/// 播放挂起直到测试放行或停止，用于观察回听进行中的状态。
+class _BlockingAudioPlaybackService extends AudioPlaybackService {
+  final List<String> playedFiles = [];
+  Completer<void> playback = Completer<void>();
+
+  @override
+  Future<void> play(String filePath) {
+    playedFiles.add(filePath);
+    playback = Completer<void>();
+    return playback.future;
+  }
+
+  @override
+  Future<void> stop() async {
+    if (!playback.isCompleted) playback.complete();
+  }
+
+  @override
+  Future<void> dispose() async {}
 }
 
 Widget _createTestWidget({
@@ -239,19 +272,16 @@ Widget _createTestWidget({
   SpeechRecordingState recordingState = const SpeechRecordingState(),
   List<Override> extraOverrides = const [],
   bool startAtHome = false,
-  bool listenAndRepeatRatingEnabled = true,
   MediaLearningStartup? mediaStartup,
   PracticeMediaSplit mediaSplit = PracticeMediaSplit.empty,
 }) {
   var usePassedController = true;
   final audioItemDao = _MockAudioItemDao();
-  when(
-    () => audioItemDao.getWordTimestamps(any()),
-  ).thenAnswer((_) async => null);
+  when(() => audioItemDao.getWordTimestamps(any()))
+      .thenAnswer((_) async => null);
   when(() => audioItemDao.getById(any())).thenAnswer((_) async => null);
-  when(
-    () => audioItemDao.getTranscriptSrt(any()),
-  ).thenAnswer((_) async => null);
+  when(() => audioItemDao.getTranscriptSrt(any()))
+      .thenAnswer((_) async => null);
 
   final router = GoRouter(
     initialLocation: startAtHome ? '/' : '/collections/c1/a1/listen-and-repeat',
@@ -286,13 +316,10 @@ Widget _createTestWidget({
       analyticsOverride(),
       guideEnabledProvider.overrideWith(() => _DisabledGuideEnabledNotifier()),
       ...studyTimeOverrides(),
-      ...learningSettingsOverrides(
-        listenAndRepeatRatingEnabled: listenAndRepeatRatingEnabled,
-      ),
+      ...learningSettingsOverrides(),
       speechPermissionServiceProvider.overrideWithValue(
         _FakeSpeechPermissionService(),
       ),
-      audioEngineProvider.overrideWith(() => TestAudioEngine()),
       mediaEngineProvider.overrideWith(_VideoViewMediaEngine.new),
       learningProgressProvider.overrideWith(
         () => TestLearningProgressNotifier(),
@@ -300,7 +327,6 @@ Widget _createTestWidget({
       learningSessionProvider.overrideWith(
         () => TestLearningSession(
           const LearningSessionState(
-            learningMode: LearningMode.listenAndRepeat,
             audioItemId: 'a1',
           ),
         ),
@@ -650,7 +676,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.byIcon(Icons.skip_previous_rounded), findsOneWidget);
-      expect(find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)), findsOneWidget);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)),
+        findsOneWidget,
+      );
       expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
     });
 
@@ -665,11 +694,15 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      await tester.tap(find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+      );
       await tester.pump();
       expect(controller.pausePlaybackCalls, 1);
 
-      await tester.tap(find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)));
+      await tester.tap(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)),
+      );
       await tester.pump();
       expect(controller.resumeOrReplayCalls, 1);
     });
@@ -783,6 +816,35 @@ void main() {
       );
     });
 
+    testWidgets('录音中检测到人声时录音按钮切换为声波条', (tester) async {
+      final controller = _TestListenAndRepeatController(
+        createState(phase: const WaitingForUser(WaitingReason.userInteraction)),
+        createTestSentences(count: 3),
+        startPlayingNoop: true,
+      );
+      await tester.pumpWidget(
+        _createTestWidget(
+          controller: controller,
+          recordingState: const SpeechRecordingState(
+            phase: SpeechRecordingPhase.speaking,
+            promptId: 'lar:test-audio:0',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final voiceBars = find.byKey(const ValueKey('recording-voice-bars'));
+      expect(voiceBars, findsNothing);
+
+      final notifier = ProviderScope.containerOf(
+        tester.element(find.byType(RecordingButton)),
+      ).read(speechRecordingControllerProvider.notifier);
+      notifier.state = notifier.state.copyWith(isVoiceActive: true);
+      await tester.pump();
+      expect(voiceBars, findsOneWidget);
+    });
+
     testWidgets('停止录音后 idle 态不应继续显示红色录音按钮', (tester) async {
       final controller = _TestListenAndRepeatController(
         createState(phase: const WaitingForUser(WaitingReason.userInteraction)),
@@ -809,33 +871,6 @@ void main() {
 
       expect(find.text('Tap to record'), findsNothing);
       expect(find.text('Recording...'), findsNothing);
-    });
-
-    testWidgets('关闭评级后仍显示录音回放 badge', (tester) async {
-      final controller = _TestListenAndRepeatController(
-        createState(phase: const WaitingForUser(WaitingReason.userInteraction)),
-        createTestSentences(count: 3),
-        startPlayingNoop: true,
-      );
-      const recordingState = SpeechRecordingState(
-        currentAttempt: SpeechPracticeAttempt(
-          promptId: 'lar:test-audio:0',
-          filePath: '/tmp/test.m4a',
-          status: SpeechPracticeAttemptStatus.passed,
-          score: 0.8,
-        ),
-      );
-
-      await tester.pumpWidget(
-        _createTestWidget(
-          controller: controller,
-          recordingState: recordingState,
-          listenAndRepeatRatingEnabled: false,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Recording'), findsOneWidget);
     });
 
     testWidgets('播放原句阶段显示提示而不显示录音按钮', (tester) async {
@@ -951,9 +986,8 @@ void main() {
 
     testWidgets('完成后不再检查学习版通知提示', (tester) async {
       final notificationService = _MockNotificationPermissionService();
-      when(
-        () => notificationService.canShowPrompt(),
-      ).thenAnswer((_) async => true);
+      when(() => notificationService.canShowPrompt())
+          .thenAnswer((_) async => true);
 
       final controller = _TestListenAndRepeatController(
         createState(),
@@ -1114,6 +1148,122 @@ void main() {
 
       expect(find.textContaining('Manual'), findsOneWidget);
       expect(find.text('Round 1/3'), findsNothing);
+    });
+  });
+
+  group('自动回听', () {
+    const promptTitle = 'Auto-play your recording after shadowing?';
+    const recordingState = SpeechRecordingState(
+      currentAttempt: SpeechPracticeAttempt(
+        promptId: 'lar:test-audio:0',
+        filePath: '/tmp/repeat.m4a',
+        status: SpeechPracticeAttemptStatus.passed,
+        score: 0.8,
+      ),
+    );
+    late _BlockingAudioPlaybackService service;
+    late _TestListenAndRepeatController controller;
+    late SharedPreferences prefs;
+
+    Future<void> pumpScreen(
+      WidgetTester tester, {
+      bool autoPlay = false,
+      bool promptShown = false,
+      SpeechRecordingState recording = recordingState,
+    }) async {
+      SharedPreferences.setMockInitialValues({
+        LearningSettingsKeys.autoPlayListenAndRepeatRecording: autoPlay,
+        LearningSettingsKeys.listenAndRepeatAutoPlaybackPromptShown:
+            promptShown,
+      });
+      prefs = await SharedPreferences.getInstance();
+      service = _BlockingAudioPlaybackService();
+      final preview = AudioPreviewController(service: service);
+      controller = _TestListenAndRepeatController(
+        createState(),
+        createTestSentences(count: 3),
+        startPlayingNoop: true,
+      );
+      await tester.pumpWidget(
+        _createTestWidget(
+          controller: controller,
+          recordingState: recording,
+          extraOverrides: [
+            ...learningSettingsOverrides(prefs: prefs),
+            repeatRecordingPreviewProvider.overrideWithValue(preview),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('首次完成跟读时询问，选择开启后立即回听并在播完后继续', (tester) async {
+      await pumpScreen(tester);
+      controller.setPhase(const ReviewingRecording(reviewId: 1));
+      await tester.pumpAndSettle();
+      expect(find.text(promptTitle), findsOneWidget);
+      expect(service.playedFiles, isEmpty);
+
+      await tester.tap(find.text('Enable'));
+      await tester.pumpAndSettle();
+      expect(service.playedFiles, ['/tmp/repeat.m4a']);
+      expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+      expect(controller.completedReviewIds, isEmpty);
+      expect(
+        prefs.getBool(LearningSettingsKeys.autoPlayListenAndRepeatRecording),
+        isTrue,
+      );
+
+      service.playback.complete();
+      await tester.pumpAndSettle();
+      expect(controller.completedReviewIds, [1]);
+    });
+
+    testWidgets('选择暂不开启后不回听，且记住已询问', (tester) async {
+      await pumpScreen(tester);
+      controller.setPhase(const ReviewingRecording(reviewId: 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Not Now'));
+      await tester.pumpAndSettle();
+
+      expect(service.playedFiles, isEmpty);
+      expect(controller.completedReviewIds, [1]);
+      expect(
+        prefs.getBool(
+          LearningSettingsKeys.listenAndRepeatAutoPlaybackPromptShown,
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets('回听被打断时停止播放，且不再通知继续', (tester) async {
+      await pumpScreen(tester, autoPlay: true, promptShown: true);
+      controller.setPhase(const ReviewingRecording(reviewId: 1));
+      await tester.pumpAndSettle();
+      expect(find.text(promptTitle), findsNothing);
+      expect(service.playedFiles, hasLength(1));
+
+      controller.setPhase(const PlayingPrompt());
+      await tester.pumpAndSettle();
+      expect(service.playback.isCompleted, isTrue);
+      expect(controller.completedReviewIds, isEmpty);
+    });
+
+    testWidgets('识别失败时不弹首次询问，直接继续', (tester) async {
+      await pumpScreen(
+        tester,
+        recording: const SpeechRecordingState(
+          currentAttempt: SpeechPracticeAttempt(
+            promptId: 'lar:test-audio:0',
+            filePath: '/tmp/repeat.m4a',
+            status: SpeechPracticeAttemptStatus.error,
+          ),
+        ),
+      );
+      controller.setPhase(const ReviewingRecording(reviewId: 1));
+      await tester.pumpAndSettle();
+      expect(find.text(promptTitle), findsNothing);
+      expect(controller.completedReviewIds, [1]);
     });
   });
 }

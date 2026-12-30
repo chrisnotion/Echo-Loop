@@ -5,8 +5,10 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/auth/sign_in_required_dialog.dart';
 import '../../utils/time_format.dart';
 
+import '../../database/daos/saved_word_dao.dart';
 import '../../database/providers.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/favorite_vocabulary_lifecycle_provider.dart';
@@ -87,7 +89,7 @@ class _VocabularyRecycleBinSheetState
     final merged = <_DeletedVocabItem>[
       for (final w in words)
         _DeletedVocabItem(
-          displayText: w.word,
+          displayText: w.effectiveDisplayText,
           key: w.word,
           isSenseGroup: false,
           deletedAt: w.deletedAt!,
@@ -140,6 +142,7 @@ class _VocabularyRecycleBinSheetState
   }
 
   Future<void> _onRestore(_DeletedVocabItem item) async {
+    if (!await ensureSignedInForFavorite(context: context, ref: ref)) return;
     if (item.isSenseGroup) {
       await ref
           .read(favoriteVocabularyLifecycleProvider)

@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,7 +13,6 @@ import 'package:echo_loop/models/learning_progress.dart';
 import 'package:echo_loop/models/sentence.dart';
 import 'package:echo_loop/models/sentence_playback_result.dart';
 import 'package:echo_loop/models/study_stage.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/database/providers.dart';
 import 'package:echo_loop/providers/intensive_annotation/intensive_annotation_phase.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
@@ -24,7 +24,7 @@ import 'package:echo_loop/providers/settings_provider.dart';
 
 import '../helpers/mock_providers.dart';
 
-class _ReplayTestAudioEngine extends TestAudioEngine {
+class _ReplayTestAudioEngine extends FakePlaybackEngine {
   int _playbackSessionId = 0;
   final List<int> playedSentenceIndices = [];
   final List<Duration> playedStartPositions = [];
@@ -59,7 +59,7 @@ class _PositionedReplayTestAudioEngine extends _ReplayTestAudioEngine {
   Duration get currentPosition => position;
 }
 
-class _OverlappingReplayAudioEngine extends TestAudioEngine {
+class _OverlappingReplayAudioEngine extends FakePlaybackEngine {
   int _playbackSessionId = 0;
   final Map<int, Completer<void>> _playbackCompletions = {};
   final List<int> playedSentenceIndices = [];
@@ -91,7 +91,7 @@ class _OverlappingReplayAudioEngine extends TestAudioEngine {
   }
 }
 
-class _DeferredBlindAudioEngine extends TestAudioEngine {
+class _DeferredBlindAudioEngine extends FakePlaybackEngine {
   int _playbackSessionId = 0;
   final Map<int, Completer<void>> _sentenceCompletions = {};
   final List<int> playedSentenceIndices = [];
@@ -126,12 +126,12 @@ class _DeferredBlindAudioEngine extends TestAudioEngine {
   }
 }
 
-/// 精听状态机测试使用可控的 just_audio 播放替身。
+/// 精听状态机测试使用可控的播放替身。
 class _TestAudioIntensiveListenPlaybackDriver
     implements IntensiveListenPlaybackDriver {
   _TestAudioIntensiveListenPlaybackDriver(this._audioEngine);
 
-  final AudioEngine _audioEngine;
+  final FakePlaybackEngine _audioEngine;
 
   @override
   Duration get currentPosition => _audioEngine.currentPosition;
@@ -200,7 +200,6 @@ class _TestAudioIntensiveListenPlaybackDriver
   }) {
     _audioEngine.setTransportHandlers(onPlay: onPlay, onPause: onPause);
     _audioEngine.setSkipHandlers(onPrevious: onPrevious, onNext: onNext);
-    _audioEngine.setSeekHandlers(onRewind: null, onFastForward: null);
   }
 
   @override
@@ -220,7 +219,6 @@ class _TestAudioIntensiveListenPlaybackDriver
   void unbindLockScreen() {
     _audioEngine.setTransportHandlers(onPlay: null, onPause: null);
     _audioEngine.setSkipHandlers(onPrevious: null, onNext: null);
-    _audioEngine.setSeekHandlers(onRewind: null, onFastForward: null);
     _audioEngine.setLogicalPlaying(null);
     _audioEngine.setProgressFrozen(false);
     _audioEngine.stopKeepAlive();
@@ -241,7 +239,7 @@ Future<void> _initializeWithTestAudio(
   settings: settings,
   settingsSlot: settingsSlot,
   playbackDriver: _TestAudioIntensiveListenPlaybackDriver(
-    container.read(audioEngineProvider.notifier),
+    container.read(fakePlaybackEngineProvider),
   ),
 );
 
@@ -273,6 +271,28 @@ class _RecordingLearningProgressNotifier extends TestLearningProgressNotifier {
     );
     state = state.copyWith(progressMap: newMap);
   }
+}
+
+/// 每句按固定时长播完的引擎，用于在虚拟时间里模拟无人操作的自动连续播放。
+class _TimedPlaybackAudioEngine extends FakePlaybackEngine {
+  _TimedPlaybackAudioEngine(this.sentenceDuration);
+
+  final Duration sentenceDuration;
+  int _playbackSessionId = 0;
+
+  @override
+  int newSession() => ++_playbackSessionId;
+
+  @override
+  bool isActiveSession(int playbackSessionId) =>
+      playbackSessionId == _playbackSessionId;
+
+  @override
+  Future<void> playClipOnce(
+    Sentence sentence,
+    int playbackSessionId, {
+    Duration? startAt,
+  }) => Future<void>.delayed(sentenceDuration);
 }
 
 /// 记录逐句精听统计调用的测试服务，避免测试依赖真实数据库。
@@ -553,7 +573,7 @@ void main() {
     late _RecordingStudyTimeService studyTimeService;
 
     ProviderContainer createContainer({
-      TestAudioEngine? audioEngine,
+      FakePlaybackEngine? audioEngine,
       LearningSettings? learningSettings,
       bool resumeFromSentenceStart = false,
     }) {
@@ -570,8 +590,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(
-            () => audioEngine ?? TestAudioEngine(),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine ?? FakePlaybackEngine(),
           ),
           initialLearningSettingsProvider.overrideWithValue(
             learningSettings ?? const LearningSettings(),
@@ -794,6 +813,39 @@ void main() {
       );
     });
 
+    test('自动连续播放超过空闲超时，学习时长仍持续累计', () {
+      fakeAsync((async) {
+        container = createContainer(
+          audioEngine: _TimedPlaybackAudioEngine(const Duration(seconds: 5)),
+        );
+        final notifier = container.read(intensiveListenPlayerProvider.notifier);
+        unawaited(
+          _initializeWithTestAudio(
+            container,
+            notifier,
+            createTestSentences(count: 40),
+            // 句间倒计时按真实时间计算，虚拟时间推不动；停顿设为 0 只验证连续播放。
+            settings: const IntensiveListenSettings(
+              pauseMode: PauseMode.fixed,
+              fixedPauseSeconds: 0,
+            ),
+          ),
+        );
+        async.flushMicrotasks();
+        unawaited(notifier.startPlaying());
+        // 全程无手势：自动播放与句间停顿都算页面活动，不能在 2 分钟空闲超时后停止计时。
+        async.elapse(const Duration(minutes: 3));
+        unawaited(notifier.disposePlayer());
+        async.flushMicrotasks();
+
+        final total = studyTimeService.sessionDurations.fold(
+          Duration.zero,
+          (sum, record) => sum + record.studyDuration,
+        );
+        expect(total, greaterThanOrEqualTo(const Duration(minutes: 3)));
+      });
+    });
+
     test('页面退出刷写逐句精听总学习时长且不写入输入时长', () async {
       var now = DateTime(2026, 9, 11, 12);
       await withClock(Clock(() => now), () async {
@@ -826,7 +878,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => _ReplayTestAudioEngine()),
+          fakePlaybackEngineProvider.overrideWithValue(_ReplayTestAudioEngine()),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -901,7 +953,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => TestAudioEngine()),
+          fakePlaybackEngineProvider.overrideWithValue(FakePlaybackEngine()),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -956,7 +1008,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1007,7 +1059,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1054,7 +1106,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1101,7 +1153,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1160,7 +1212,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => _ReplayTestAudioEngine()),
+          fakePlaybackEngineProvider.overrideWithValue(_ReplayTestAudioEngine()),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1179,7 +1231,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1227,7 +1279,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1270,7 +1322,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1308,7 +1360,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1364,7 +1416,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1412,7 +1464,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => audioEngine),
+          fakePlaybackEngineProvider.overrideWithValue(audioEngine),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1470,7 +1522,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => _ReplayTestAudioEngine()),
+          fakePlaybackEngineProvider.overrideWithValue(_ReplayTestAudioEngine()),
           learningProgressProvider.overrideWith(() => progressNotifier),
           learningSessionProvider.overrideWith(
             () => TestLearningSession(
@@ -1525,7 +1577,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => _ReplayTestAudioEngine()),
+          fakePlaybackEngineProvider.overrideWithValue(_ReplayTestAudioEngine()),
           learningProgressProvider.overrideWith(() => progressNotifier),
           learningSessionProvider.overrideWith(
             () => TestLearningSession(
@@ -1578,7 +1630,7 @@ void main() {
               sentences,
             ),
           ),
-          audioEngineProvider.overrideWith(() => TestAudioEngine()),
+          fakePlaybackEngineProvider.overrideWithValue(FakePlaybackEngine()),
           ...studyTimeOverrides(),
         ]),
       );
@@ -1634,6 +1686,18 @@ void main() {
       expect(
         container.read(intensiveListenPlayerProvider).difficultSentences,
         isEmpty,
+      );
+    });
+
+    test('toggle 可指定句子索引，不改变当前播放句', () {
+      notifier.toggleDifficultSentence(sentenceIndex: 1);
+
+      expect(container.read(intensiveListenPlayerProvider).difficultSentences, {
+        1,
+      });
+      expect(
+        container.read(intensiveListenPlayerProvider).currentSentenceIndex,
+        2,
       );
     });
 
@@ -1696,7 +1760,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => _ReplayTestAudioEngine()),
+          fakePlaybackEngineProvider.overrideWithValue(_ReplayTestAudioEngine()),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),
@@ -1870,7 +1934,7 @@ void main() {
           initialLearningSettingsProvider.overrideWithValue(
             const LearningSettings(),
           ),
-          audioEngineProvider.overrideWith(() => _ReplayTestAudioEngine()),
+          fakePlaybackEngineProvider.overrideWithValue(_ReplayTestAudioEngine()),
           learningSessionProvider.overrideWith(() => TestLearningSession()),
           analyticsOverride(),
           ...studyTimeOverrides(),

@@ -13,20 +13,24 @@ class MainActivity : AudioServiceActivity() {
     private var googleServicesChannel: MethodChannel? = null
     private var appUpdateChannel: MethodChannel? = null
     private var deviceInfoChannel: MethodChannel? = null
-    private var speechPracticeHandler: AndroidSpeechPracticeHandler? = null
     private var audioDecodeHandler: AndroidAudioDecodeHandler? = null
     private var localAudioPicker: AndroidLocalAudioPicker? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        Log.i("AuthGMS", "register google services availability channel")
+        Log.i("GMS", "register google services availability channel")
         googleServicesChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "top.echo-loop/google_services",
         ).also { channel ->
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "isGooglePlayServicesAvailable" -> result.success(isGooglePlayServicesAvailable())
+                    "isGooglePlayServicesAvailable" -> result.success(
+                        googlePlayServicesStatus(
+                            call.argument<Int>("minVersion")
+                                ?: GoogleApiAvailability.GOOGLE_PLAY_SERVICES_VERSION_CODE,
+                        ),
+                    )
                     else -> result.notImplemented()
                 }
             }
@@ -53,9 +57,6 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
         }
-        speechPracticeHandler = AndroidSpeechPracticeHandler(
-            this, flutterEngine.dartExecutor.binaryMessenger,
-        )
         audioDecodeHandler = AndroidAudioDecodeHandler(
             flutterEngine.dartExecutor.binaryMessenger,
         )
@@ -72,8 +73,6 @@ class MainActivity : AudioServiceActivity() {
         appUpdateChannel = null
         deviceInfoChannel?.setMethodCallHandler(null)
         deviceInfoChannel = null
-        speechPracticeHandler?.dispose()
-        speechPracticeHandler = null
         audioDecodeHandler?.dispose()
         audioDecodeHandler = null
         localAudioPicker?.dispose()
@@ -87,18 +86,44 @@ class MainActivity : AudioServiceActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        speechPracticeHandler?.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    /**
+     * 判断 Play services 是否可用且不低于 [minVersion]。
+     *
+     * 版本要求由 Dart 调用方按功能决定，此处不内置任何功能的门槛。
+     */
+    private fun googlePlayServicesStatus(minVersion: Int): Map<String, Any?> {
+        val status = GoogleApiAvailability.getInstance()
+            .isGooglePlayServicesAvailable(this, minVersion)
+        val available = status == ConnectionResult.SUCCESS
+        val installedVersion = installedGooglePlayServicesVersion()
+        Log.i(
+            "GMS",
+            "Google Play services status=${statusName(status)}($status) " +
+                "installedVersion=$installedVersion " +
+                "minVersion=$minVersion available=$available",
+        )
+        // 状态与版本回传 Dart 写入应用日志，问题反馈附带的日志即可定位设备情况。
+        return mapOf(
+            "available" to available,
+            "status" to statusName(status),
+            "installedVersion" to installedVersion,
+            "minVersion" to minVersion,
+        )
     }
 
-    private fun isGooglePlayServicesAvailable(): Boolean {
-        val status = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this)
-        val available = status == ConnectionResult.SUCCESS
-        Log.i("AuthGMS", "Google Play services status=${statusName(status)}($status) available=$available")
-        return available
+    /** 已安装的 Play services 版本号，未安装时返回 null。 */
+    private fun installedGooglePlayServicesVersion(): Long? {
+        return try {
+            val info = packageManager.getPackageInfo(GoogleApiAvailability.GOOGLE_PLAY_SERVICES_PACKAGE, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            null
+        }
     }
 
     private fun statusName(status: Int): String {

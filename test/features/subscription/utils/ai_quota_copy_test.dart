@@ -9,33 +9,49 @@ import 'package:echo_loop/l10n/app_localizations_zh.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('每个 AI 功能都生成对应的中文额度用尽标题', () {
-    final l10n = AppLocalizationsZh();
-    final expected = <PremiumFeature, String>{
-      PremiumFeature.aiTranslation: '本月 AI 翻译免费额度已用完',
-      PremiumFeature.aiAnalysis: '本月 AI 句子解析免费额度已用完',
-      PremiumFeature.aiSenseGroup: '本月 AI 句子意群拆分免费额度已用完',
-      PremiumFeature.aiWordAnalysis: '本月 AI 词汇解析免费额度已用完',
-      PremiumFeature.aiTranscription: '本月 AI 转录免费额度已用完',
-      PremiumFeature.aiChat: '本月 AI 助手免费额度已用完',
-      PremiumFeature.aiRetellReview: '本月 AI 复述评估免费额度已用完',
-    };
-
-    for (final entry in expected.entries) {
-      expect(aiQuotaExceededTitleFor(l10n, entry.key), entry.value);
+  test('共享积分不足时，各功能使用同一提示', () {
+    for (final feature in PremiumFeature.values) {
+      expect(
+        aiQuotaTitleFor(
+          AppLocalizationsEn(),
+          feature,
+          AiQuotaRejectionReason.exhausted,
+        ),
+        'Not enough AI credits',
+      );
+      expect(
+        aiQuotaTitleFor(
+          AppLocalizationsZh(),
+          feature,
+          AiQuotaRejectionReason.exhausted,
+        ),
+        'AI 积分不足',
+      );
     }
   });
 
-  test('英文标题与无功能标识的兼容兜底', () {
-    final l10n = AppLocalizationsEn();
-
+  test('付费套餐显示共享积分恢复时间', () {
     expect(
-      aiQuotaExceededTitleFor(l10n, PremiumFeature.aiTranscription),
-      "This month's free AI subtitle transcription quota is used up",
+      AppLocalizationsEn().aiQuotaPaidResetMessage('Friday, January 1'),
+      'AI assistance is paused until Friday, January 1.',
     );
+  });
+
+  test('升级文案不承诺无限 AI 用量', () {
+    final zh = AppLocalizationsZh();
+    final en = AppLocalizationsEn();
+
+    expect(zh.aiQuotaExceededMessage, '升级会员即可继续使用此 AI 功能。');
     expect(
-      aiQuotaExceededTitleFor(l10n, null),
-      "This month's free AI quota is used up",
+      en.aiQuotaExceededMessage,
+      'Upgrade to continue using this AI feature.',
+    );
+    expect(zh.premiumTagline, '畅享 AI，学习无忧。');
+    expect(en.premiumTagline, 'Enjoy AI. Learn worry-free.');
+    expect(zh.premiumFairUseNote, '为保障公平使用，系统设有防滥用机制，正常学习不受影响。');
+    expect(
+      en.premiumFairUseNote,
+      'Fair use limits apply to prevent abuse and ensure a reliable experience for everyone. Normal learning is unaffected.',
     );
   });
 
@@ -66,6 +82,24 @@ void main() {
     expect(
       aiQuotaTitleFor(zh, null, AiQuotaRejectionReason.unsupportedForFreePlan),
       '免费版暂不支持此 AI 功能',
+    );
+  });
+
+  test('功能关闭态不使用免费版额度或升级文案', () {
+    final zh = AppLocalizationsZh();
+    final en = AppLocalizationsEn();
+
+    expect(
+      aiQuotaTitleFor(zh, null, AiQuotaRejectionReason.featureDisabled),
+      '该 AI 功能当前已关闭',
+    );
+    expect(
+      aiQuotaMessageFor(zh, AiQuotaRejectionReason.featureDisabled),
+      '此功能暂不可用。',
+    );
+    expect(
+      aiQuotaTitleFor(en, null, AiQuotaRejectionReason.featureDisabled),
+      'This AI feature is currently disabled',
     );
   });
 }

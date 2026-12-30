@@ -1,5 +1,14 @@
+import 'features/english_level/providers/english_level_provider.dart';
+import 'features/local_account/providers/local_account_providers.dart';
+import 'features/user_sync/providers/user_sync_providers.dart';
+import 'features/user_sync/providers/user_sync_settings_providers.dart';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -7,6 +16,7 @@ import 'package:posthog_flutter/posthog_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:showcaseview/showcaseview.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'l10n/app_localizations.dart';
 import 'utils/time_format.dart';
 import 'utils/echo_loop_scroll_behavior.dart';
@@ -17,7 +27,12 @@ import 'providers/package_info_provider.dart';
 import 'providers/download_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/startup_bootstrap_provider.dart';
+import 'providers/push_provider.dart';
+import 'models/push_action.dart';
+import 'widgets/manual_update_check.dart';
+import 'features/subscription/state/entitlement_state.dart';
 import 'router/app_router.dart';
+import 'features/account_usage/ai_pace_presenter.dart';
 import 'theme/app_theme.dart';
 import 'providers/review_reminder_provider.dart';
 import 'services/notification_tap_router_bridge.dart';
@@ -25,7 +40,6 @@ import 'analytics/analytics_providers.dart';
 import 'analytics/analytics_service.dart';
 import 'analytics/models/event_names.dart';
 import 'providers/learning_settings_provider.dart';
-import 'providers/tts/tts_settings_provider.dart';
 import 'providers/intensive_listen_prefs_provider.dart';
 import 'providers/blind_listen_prefs_provider.dart';
 import 'providers/retell_prefs_provider.dart';
@@ -41,8 +55,8 @@ import 'services/user_id_service.dart';
 import 'widgets/app_notice_presenter.dart';
 import 'widgets/daily_goal_check_in_presenter.dart';
 import 'widgets/app_startup_gate.dart';
+import 'widgets/app_toast.dart';
 import 'features/community_collections/data/trigger_community_sync.dart';
-import 'features/community_collections/download/community_download_notifier.dart';
 import 'features/onboarding_survey/data/onboarding_survey_storage.dart';
 import 'features/onboarding_survey/providers/onboarding_survey_provider.dart';
 import 'features/onboarding_survey/providers/user_onboarding_sync_provider.dart';
@@ -54,6 +68,7 @@ import 'features/user_region/user_region_providers.dart';
 import 'features/subscription/providers/subscription_controller.dart';
 import 'features/subscription/providers/subscription_plans_provider.dart';
 import 'features/subscription/services/paddle_deep_link_handler.dart';
+import 'features/subscription/widgets/cancellation_survey_presenter.dart';
 import 'features/user_region/user_region_bootstrapper.dart';
 import 'features/user_preferences/providers/user_preferences_sync_providers.dart';
 
@@ -130,11 +145,10 @@ void main() async {
   );
 
   // 学习设置（自动跳过复述）同步预读：plan / progress 启动期就需要拿到值。
-  final initialLearningSettings = LearningSettings.fromPrefsSync(prefs);
-
-  // 语音合成设置（引擎/口音）同步预读：闪卡翻面等同步发音路径需立即拿到口音，
-  // 避免异步 hydrate 前先用默认美音发声。
-  final initialTtsSettings = TtsSettings.fromPrefsSync(prefs);
+  final initialLearningSettings = LearningSettings.fromPrefsSync(
+    prefs,
+    defaults: initialRemoteConfig.defaultSettings.learning,
+  );
 
   // 各学习子阶段用户偏好(按槽位)同步预读:入口弹窗 / 播放器进入时需立即拿到记忆值。
   final initialIntensiveListenPrefs = intensiveListenPrefsFromPrefsSync(prefs);
@@ -182,7 +196,6 @@ void main() async {
           initialLearningSettingsProvider.overrideWithValue(
             initialLearningSettings,
           ),
-          initialTtsSettingsProvider.overrideWithValue(initialTtsSettings),
           initialIntensiveListenPrefsProvider.overrideWithValue(
             initialIntensiveListenPrefs,
           ),
@@ -246,6 +259,73 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
   bool _hasLoggedRouterCreated = false;
   bool _didStartLocalEffects = false;
   Future<void>? _thirdPartyEffectsFuture;
+  ProviderSubscription<EntitlementStatus>? _pushMembership;
+  StreamSubscription<RemoteMessage>? _pushMessages;
+
+  StreamSubscription<RemoteMessage>? _pushTaps;
+  String? _lastOpenedPushId;
+
+  Future<void> _readInitialPush() async {
+    try {
+      final message = await FirebaseMessaging.instance.getInitialMessage();
+      if (message != null) _openPush(message);
+    } on FirebaseException catch (error) {
+      AppLogger.log('Push', '读取启动通知失败：${error.code}');
+    }
+  }
+
+  void _openPush(RemoteMessage message) {
+    if (!mounted) return;
+    final id = message.messageId;
+    if (id != null && id == _lastOpenedPushId) return;
+    _lastOpenedPushId = id;
+    final action = PushAction.parse(message.data['action']);
+    if (action == PushAction.openApp) return;
+    // 冷启动时等待路由和弹窗所需的 Overlay 挂载。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final router = ref.read(appRouterProvider);
+      switch (action) {
+        case PushAction.openApp:
+          return;
+        case PushAction.openPaywall:
+          if (router.state.uri.path != AppRoutes.paywall) {
+            unawaited(router.push<void>(AppRoutes.paywall));
+          }
+        case PushAction.checkUpdate:
+          final overlay = rootNavigatorKey.currentState?.overlay;
+          if (overlay != null) {
+            unawaited(checkForAppUpdate(overlay.context, ref));
+          }
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> _startPush() async {
+    if (!supportsPush || _pushMessages != null) return;
+    // GMS 不可用时不挂接 FirebaseMessaging 监听，与分组同步保持同一判断。
+    final isFcmAvailable = await ref.read(fcmAvailableProvider.future);
+    // await 期间可能已卸载或被并发启动，二次检查避免重复监听。
+    if (!isFcmAvailable || !mounted || _pushMessages != null) return;
+    _pushTaps = FirebaseMessaging.onMessageOpenedApp.listen(_openPush);
+    unawaited(_readInitialPush());
+    _pushMessages = FirebaseMessaging.onMessage.listen((message) {
+      if (!mounted) return;
+      final notification = message.notification;
+      final text = [
+        notification?.title,
+        notification?.body,
+      ].whereType<String>().join('\n');
+      final overlayState = rootNavigatorKey.currentState?.overlay;
+      if (text.isEmpty || overlayState == null) return;
+      showAppToast(
+        overlayState: overlayState,
+        message: text,
+        onTap: () => _openPush(message),
+      );
+    });
+  }
 
   @override
   void initState() {
@@ -275,7 +355,10 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
         .listenManual<AsyncValue<ThirdPartyStartupReport>>(
           thirdPartyStartupProvider,
           (_, next) {
-            if (next.hasValue) unawaited(_ensureThirdPartyDependentTasks());
+            if (next.hasValue) {
+              unawaited(_startPush());
+              unawaited(_ensureThirdPartyDependentTasks());
+            }
           },
           fireImmediately: true,
         );
@@ -375,10 +458,45 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
     ref.invalidate(supabaseSessionProvider);
     // 必须先由常驻监听持有 session provider 再等待首值，否则 Riverpod 3 暂停
     // 无监听的 StreamProvider 会让等待永久挂起（详见 startSupabaseSessionTracking）。
+    var sessionKnown = false;
+    String? previousUserId;
     final sessionTracking = startSupabaseSessionTracking(
       ProviderScope.containerOf(context),
       onChanged: (previous, next) {
         if (next.hasValue) {
+          // 首个快照是启动时恢复的会话，刷新令牌也不代表重新登录。
+          final userId = next.value?.user.id;
+          if (sessionKnown && previousUserId != userId) {
+            final prompt = ref.read(initialSyncPromptProvider.notifier);
+            if (userId != null &&
+                ref.read(userSyncSettingsProvider).isEnabled) {
+              prompt.request(userId);
+            } else {
+              prompt.clear();
+            }
+          }
+          previousUserId = userId;
+          sessionKnown = true;
+          final sync = ref.read(userSyncServiceProvider);
+          final lifecycle = WidgetsBinding.instance.lifecycleState;
+          unawaited(
+            sync.setForeground(
+              lifecycle == null ||
+                  lifecycle == AppLifecycleState.resumed ||
+                  lifecycle == AppLifecycleState.inactive,
+            ),
+          );
+          // 只有本机数据归属的账号才启动同步；登录其它账号时等待用户确认清空本机数据，
+          // 由 AccountSwitchGate 完成清空后再为新账号启动同步。
+          final syncUserId = ref
+              .read(localAccountProvider.notifier)
+              .resolveSession(next.value);
+          unawaited(sync.onSessionChanged(syncUserId));
+          unawaited(
+            ref
+                .read(englishLevelProvider.notifier)
+                .onAccountChanged(syncUserId),
+          );
           unawaited(
             ref
                 .read(onboardingSyncProvider)
@@ -387,7 +505,7 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
           unawaited(
             ref
                 .read(userPreferencesSyncServiceProvider)
-                .onSessionChanged(next.value?.user.id)
+                .onSessionChanged(syncUserId)
                 .catchError((Object error, StackTrace stackTrace) {
                   AppLogger.log(
                     'UserPreferencesSync',
@@ -419,6 +537,10 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
     }
     if (!mounted) return;
     ref.read(subscriptionControllerProvider);
+    if (supportsPush) {
+      _pushMembership = startPushTracking(ProviderScope.containerOf(context));
+      unawaited(ref.read(pushProvider.notifier).restore());
+    }
     ref.read(subscriptionPlansProvider);
   }
 
@@ -435,6 +557,9 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
     _localStartupSubscription?.close();
     _userRegionStartupSubscription?.close();
     _thirdPartyStartupSubscription?.close();
+    _pushMembership?.close();
+    unawaited(_pushMessages?.cancel());
+    unawaited(_pushTaps?.cancel());
     _showcase.unregister();
     super.dispose();
   }
@@ -450,6 +575,9 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
     switch (state) {
       case AppLifecycleState.resumed:
         if (ref.read(localStartupProvider).hasValue) {
+          unawaited(ref.read(userSyncServiceProvider).setForeground(true));
+        }
+        if (ref.read(localStartupProvider).hasValue) {
           _triggerCommunitySync();
         }
         final session = ref.read(supabaseSessionProvider).value;
@@ -460,6 +588,7 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
           );
           // Web 端可能修改了昵称或头像，回前台时静默拉取最新资料。
           unawaited(ref.read(userProfileProvider.notifier).refresh());
+          unawaited(ref.read(englishLevelProvider.notifier).synchronize());
         }
         // 回前台时条件重对账订阅权益（E8）。单一来源下每次刷新都是真实后端请求
         // （不再有 RC SDK 客户端缓存兜着），且退款/退订分歧主要靠 E6/E7 在后端
@@ -477,13 +606,19 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
         }
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
+        if (ref.read(localStartupProvider).hasValue) {
+          unawaited(ref.read(userSyncServiceProvider).setForeground(false));
+        }
         // 立即刷新 PostHog 埋点队列，避免 Application Backgrounded 等事件
         // 卡在内存队列里，App 被 OS 挂起 / 杀进程时丢失。
         // PostHog 默认 flushAt=20 / flushInterval=30s，单纯依赖默认策略
         // 在快速切后台场景容易丢。
         unawaited(Posthog().flush());
-      case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
+        if (ref.read(localStartupProvider).hasValue) {
+          unawaited(ref.read(userSyncServiceProvider).setForeground(false));
+        }
+      case AppLifecycleState.inactive:
       // no-op
     }
   }
@@ -539,10 +674,17 @@ class _EchoLoopAppState extends ConsumerState<EchoLoopApp>
       routerConfig: router,
       builder: (context, child) => DailyGoalCheckInPresenter(
         child: AppStartupGate(
-          child: AppNoticePresenter(child: child ?? const SizedBox.shrink()),
+          child: AppNoticePresenter(
+            child: AiPacePresenter(
+              router: router,
+              child: CancellationSurveyPresenter(
+                router: router,
+                child: child ?? const SizedBox.shrink(),
+              ),
+            ),
+          ),
         ),
       ),
-      scaffoldMessengerKey: communityDownloadScaffoldMessengerKey,
     );
   }
 }

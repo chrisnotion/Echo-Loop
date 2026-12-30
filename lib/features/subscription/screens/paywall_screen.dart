@@ -4,12 +4,13 @@
 /// 恢复购买 + 条款/隐私链接 + 订阅管理。查看无需登录；购买 / 恢复前统一走
 /// [ensureSignedInForAction] 要求登录（权益绑定 Supabase user_id）。
 ///
-/// UI 只依赖 [SubscriptionPlan] DTO 与 [featureAccessProvider] 风格的状态读取，
+/// UI 只依赖 [SubscriptionPlan] DTO 与 订阅状态，
 /// 不接触 RevenueCat 类型；购买 / 恢复经 [SubscriptionController] 集中入口。
 library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -26,6 +27,7 @@ import '../../auth/providers/auth_providers.dart';
 import '../../auth/sign_in_required_dialog.dart';
 import '../../remote_config/remote_config_providers.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/app_toast.dart';
 import '../models/entitlement.dart';
 import '../models/entitlement_source.dart';
 import '../models/subscription_plan.dart';
@@ -91,9 +93,17 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
   final SubscriptionManagementLauncher _subscriptionManagementLauncher =
       SubscriptionManagementLauncher();
 
+  /// 已打开外部订阅管理页，回到前台时需要确认续费状态。
+  bool _awaitingManagementReturn = false;
+
+  /// 轮询超时时 App 不在前台，等用户切回后再提示，避免错过。
+  bool _checkoutTimeoutHintPending = false;
+  late final AppLifecycleListener _lifecycleListener;
+
   @override
   void initState() {
     super.initState();
+    _lifecycleListener = AppLifecycleListener(onResume: _onAppResumed);
     // Paywall 不使用通用 screen_view 生产事件，单独记录会员页进入漏斗。
     ref.read(analyticsServiceProvider).track(Events.subscriptionPageViewed);
     // 页面首帧优先消费会话缓存，再让 SDK 在后台校验当前 offering/storefront。
@@ -122,6 +132,45 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
   }
 
   @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  void _onAppResumed() {
+    if (_checkoutTimeoutHintPending) {
+      _checkoutTimeoutHintPending = false;
+      unawaited(_confirmCheckoutAfterResume());
+    }
+    if (!_awaitingManagementReturn) return;
+    _awaitingManagementReturn = false;
+    _refreshAfterManagingSubscription();
+  }
+
+  /// 切回前台后先补查一次权益，仍未到账才提示。
+  Future<void> _confirmCheckoutAfterResume() async {
+    await ref.read(subscriptionControllerProvider.notifier).refreshIfStale();
+    if (!mounted || ref.read(subscriptionControllerProvider).isActive) return;
+    _showCheckoutTimeoutHint();
+  }
+
+  void _showCheckoutTimeoutHint() {
+    showAppToast(
+      overlayState: Overlay.of(context, rootOverlay: true),
+      message: AppLocalizations.of(context)!.premiumWebConfirmTimeout,
+      duration: const Duration(seconds: 6),
+    );
+  }
+
+  void _refreshAfterManagingSubscription() {
+    unawaited(
+      ref
+          .read(subscriptionControllerProvider.notifier)
+          .refreshAfterManagingSubscription(),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
@@ -130,7 +179,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     // 调试入口等直接路由进入的路径。
     if (!ref.watch(subscriptionAvailabilityProvider)) {
       return Scaffold(
-        appBar: AppBar(title: Text(l10n.premiumTitle)),
+        appBar: AppBar(title: Text(l10n.premiumEntryTitle)),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -181,7 +230,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
         subState.entitlement?.source == EntitlementSource.paddle && isPremium;
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.premiumTitle),
+        title: Text(l10n.premiumEntryTitle),
         // 恢复购买为低频操作（登录后通常自动对账获取权益），弱化为右上角文字 action。
         actions: [
           TextButton(
@@ -708,7 +757,14 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
       await Future<void>.delayed(interval);
     }
     AppLogger.log('Subscription', 'Paddle checkout 权益轮询超时');
-    if (mounted) setState(() => _waitingForWeb = false);
+    if (!mounted) return;
+    setState(() => _waitingForWeb = false);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle == null || lifecycle == AppLifecycleState.resumed) {
+      _showCheckoutTimeoutHint();
+    } else {
+      _checkoutTimeoutHintPending = true;
+    }
   }
 
   /// 解析当前生效选择：用户选中 > 推荐年付 > 第一个。
@@ -881,8 +937,20 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
       source: entitlement?.source ?? EntitlementSource.unknown,
       productId: entitlement?.productId,
     );
-    if (!opened && mounted) {
+    if (!mounted) return;
+    if (!opened) {
       _showMessage(AppLocalizations.of(context)!.premiumWebOpenFailed);
+      return;
+    }
+    // iOS 的 Apple 管理页是 App 内面板，返回时面板已关闭，不一定再触发 onResume。
+    final isInAppSheet =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        entitlement?.source != EntitlementSource.google;
+    if (isInAppSheet) {
+      _refreshAfterManagingSubscription();
+    } else {
+      _awaitingManagementReturn = true;
     }
   }
 
@@ -906,6 +974,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
         'Subscription',
         'Paddle Portal open result: opened=$opened host=${uri.host}',
       );
+      _awaitingManagementReturn = opened;
       if (!opened && mounted) {
         _showMessage(AppLocalizations.of(context)!.premiumWebOpenFailed);
       }
@@ -920,9 +989,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    showMessageToast(context, message);
   }
 }
 
@@ -935,32 +1002,6 @@ class _Header extends StatelessWidget {
     final theme = Theme.of(context);
     return Column(
       children: [
-        // 顶部使用 Echo Loop 品牌 logo，较皇冠图标更贴近应用识别。
-        Container(
-          width: 80,
-          height: 80,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: theme.brightness == Brightness.dark ? 0.18 : 0.06,
-                ),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: Image.asset(
-              'assets/icon/app-icon-1024-alpha.png',
-              key: const ValueKey('paywall_header_logo'),
-              fit: BoxFit.cover,
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
         Text(
           l10n.premiumTitle,
           style: theme.textTheme.headlineSmall?.copyWith(
@@ -989,46 +1030,61 @@ class _BenefitCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final benefits = [
+      l10n.premiumBenefitPronunciationEvaluation,
+      l10n.premiumBenefitRetellReview,
+      l10n.premiumBenefitRealtimeSpeechRecognition,
       l10n.premiumBenefitTranslation,
       l10n.premiumBenefitWordAnalysis,
       l10n.premiumBenefitAnalysis,
-      l10n.premiumBenefitAiAssistant,
       l10n.premiumBenefitSenseGroups,
-      l10n.premiumBenefitRetellReview,
+      l10n.premiumBenefitAiAssistant,
       l10n.premiumBenefitTranscription,
+      l10n.premiumBenefitMultiDeviceSync,
       l10n.premiumBenefitPrioritySupport,
     ];
     final theme = Theme.of(context);
     final color = AppTheme.premiumAccent(theme.brightness);
-    return Container(
-      key: const ValueKey('paywall_benefit_card'),
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppTheme.premiumSelectedFill(theme.brightness),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          for (final benefit in benefits)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  SvgActionIcon(
-                    assetName: 'assets/icon/check-circle-3.svg',
-                    size: 20,
-                    color: color,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          key: const ValueKey('paywall_benefit_card'),
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppTheme.premiumSelectedFill(theme.brightness),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            children: [
+              for (final benefit in benefits)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    children: [
+                      SvgActionIcon(
+                        assetName: 'assets/icon/check-circle-3.svg',
+                        size: 20,
+                        color: color,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(benefit, style: theme.textTheme.bodyLarge),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(benefit, style: theme.textTheme.bodyLarge),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          l10n.premiumFairUseNote,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1544,10 +1600,8 @@ class _HeroChip extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-          color: Colors.white,
-          fontWeight: FontWeight.w700,
-        ),
+        style: Theme.of(context).textTheme.labelLarge
+            ?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
       ),
     );
   }
@@ -1600,10 +1654,8 @@ class _StatusChip extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             label,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-            ),
+            style: Theme.of(context).textTheme.labelLarge
+                ?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
           ),
         ],
       ),
@@ -1624,9 +1676,8 @@ class _MembershipInfoTile extends StatelessWidget {
     final date = summary.expiresAtLocal;
     final dateStr = date == null
         ? null
-        : DateFormat.yMMMd(
-            Localizations.localeOf(context).toLanguageTag(),
-          ).format(date);
+        : DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag())
+              .format(date);
 
     final (
       IconData icon,

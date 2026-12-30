@@ -6,27 +6,23 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/daily_goal_check_in/providers/daily_check_in_share_provider.dart';
+import '../features/english_level/widgets/english_level_tile.dart';
 
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:path_provider/path_provider.dart'
-    show getTemporaryDirectory, getApplicationCacheDirectory;
+import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
 
 import '../database/app_database.dart';
 import '../database/providers.dart';
 import '../l10n/app_localizations.dart';
-import '../models/app_update_info.dart';
-import '../providers/app_update_provider.dart';
 import '../providers/developer_options_provider.dart';
-import '../providers/offline_asr_settings_provider.dart';
-import '../providers/tts/tts_settings_provider.dart';
-import '../services/tts/tts_engine.dart';
+import '../providers/favorite_review_settings_provider.dart';
 import '../providers/package_info_provider.dart';
+import '../providers/pronunciation/pronunciation_providers.dart';
 import '../providers/reminder_settings_provider.dart';
 import '../providers/sentence_ai_provider.dart';
 import '../providers/settings_provider.dart';
@@ -34,26 +30,33 @@ import '../providers/audio_library_provider.dart';
 import '../providers/collection_provider.dart';
 import '../providers/learning_progress_provider.dart';
 import '../providers/new_user_guide_provider.dart';
+import '../providers/notification_permission_provider.dart';
 import '../providers/tag_provider.dart';
 import '../analytics/analytics_providers.dart';
 import '../analytics/models/event_names.dart';
 import '../config/app_store_config.dart';
 import '../config/client_distribution.dart';
 import '../features/auth/providers/auth_providers.dart';
+import '../features/auth/auth_display_provider.dart';
 import '../features/auth/screens/account_screen.dart';
+import '../features/user_sync/providers/user_sync_providers.dart';
+import '../features/user_sync/providers/user_sync_settings_providers.dart';
+import '../features/user_sync/widgets/user_sync_entry.dart';
+import '../features/level_assessment/widgets/assessment_reset_tile.dart';
 import '../features/profile/providers/user_profile_provider.dart';
 import '../features/profile/widgets/user_avatar.dart';
 import '../features/rating_prompt/presentation/rating_prompt_status_dialog.dart';
 import '../features/user_region/user_region_override.dart';
 import '../features/user_region/user_region_providers.dart';
 import '../features/user_region/widgets/user_region_override_tile.dart';
+import '../features/account_usage/ai_pace_presenter.dart';
+import '../features/subscription/models/ai_quota_rejection.dart';
+import '../features/subscription/widgets/ai_quota_exceeded_dialog.dart';
 import '../features/subscription/providers/subscription_availability.dart';
 import '../features/subscription/providers/subscription_controller.dart';
-import '../services/app_update_launcher.dart';
 import '../router/app_router.dart';
 import '../features/onboarding_survey/providers/onboarding_survey_provider.dart';
 import '../services/app_network_image_cache.dart';
-import '../services/tts/tts_cache_store.dart';
 import '../services/orphan_file_cleanup_service.dart';
 import '../services/temp_cleanup_service.dart';
 import '../utils/file_size.dart';
@@ -65,11 +68,9 @@ import '../theme/app_theme.dart';
 import '../providers/dictionary/dictionary_registry.dart';
 import '../providers/dictionary/visible_sources_provider.dart';
 import '../widgets/dictionary/dict_source_presentation.dart';
-import 'asr_settings_screen.dart';
 import 'dictionary_settings_screen.dart';
 import 'display_settings_screen.dart';
 import 'toast_debug_screen.dart';
-import 'tts_settings_screen.dart';
 import 'learning_settings_screen.dart';
 import 'log_viewer_screen.dart';
 import 'playback_settings_screen.dart';
@@ -78,16 +79,15 @@ import 'preferences_viewer_screen.dart';
 import 'storage_browser_screen.dart';
 import 'download_tasks_screen.dart';
 import 'reminder_settings_screen.dart';
+import 'about_echo_loop_screen.dart';
 import '../services/runtime_endpoint_router.dart';
 import '../features/custom_ai/screens/custom_ai_settings_screen.dart';
-import '../widgets/app_update_dialog.dart';
 import '../widgets/common/svg_action_icon.dart';
+import '../widgets/app_toast.dart';
 
 const double _settingsLeadingIconExtent = 32;
 const double _settingsSvgIconExtent = 26;
-const double _settingsBrandIconExtent = 20;
 const double _settingsMaterialIconExtent = 26;
-const _faqUrl = 'https://my.feishu.cn/docx/OPZRdXkRvoAW5Bx78LocBUdqn80';
 
 /// 设置页“评价我们”入口是否展示。
 ///
@@ -113,9 +113,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  /// 连续点击版本号解锁开发者选项的计数器
   int _devTapCount = 0;
   DateTime? _lastDevTap;
+  bool _resettingUserSync = false;
 
   @override
   Widget build(BuildContext context) {
@@ -125,7 +125,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final settingsController = ref.read(appSettingsProvider.notifier);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.settings)),
+      appBar: AppBar(title: UserSyncShortcutTitle(title: l10n.profile)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.m),
         children: [
@@ -144,9 +144,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: AppSpacing.m),
           _buildStudySection(context, ref, l10n),
           const SizedBox(height: AppSpacing.m),
-          _buildAboutSection(context, ref, l10n),
-          const SizedBox(height: AppSpacing.m),
           _buildStorageSection(context, ref, l10n),
+          const SizedBox(height: AppSpacing.m),
+          _buildOtherSection(context, l10n),
           const SizedBox(height: AppSpacing.m),
           _buildVersionLabel(context, ref, l10n),
           if (showDeveloperOptions) ...[
@@ -370,7 +370,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) {
     final reminderSettings = ref.watch(reminderSettingsProvider);
     final colorScheme = Theme.of(context).colorScheme;
-    final showAsr = ref.watch(showOfflineAsrSectionProvider);
     final settings = ref.watch(appSettingsProvider);
     final settingsController = ref.read(appSettingsProvider.notifier);
 
@@ -378,27 +377,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       context,
       title: l10n.learningSection,
       children: [
-        ListTile(
-          leading: _settingsSvgIcon('assets/icon/bell.svg'),
-          title: Text(l10n.reminderSettings),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (reminderSettings.savedReviewReminderEnabled)
-                Text(
-                  reminderSettings.formattedTime,
-                  style: TextStyle(color: colorScheme.onSurfaceVariant),
-                ),
-              const SizedBox(width: AppSpacing.xs),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const ReminderSettingsScreen(),
-            ),
-          ),
-        ),
+        const EnglishLevelTile(),
+        _buildNativeLanguageTile(context, l10n, settings, settingsController),
         ListTile(
           leading: _settingsSvgIcon('assets/icon/book-shelf.svg'),
           title: Text(l10n.learningSettings),
@@ -407,51 +387,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             MaterialPageRoute<void>(
               builder: (_) => const LearningSettingsScreen(),
             ),
-          ),
-        ),
-        if (showAsr)
-          ListTile(
-            leading: _settingsThemedSvgIcon(
-              context,
-              'assets/icon/microphone.svg',
-            ),
-            title: Text(l10n.speechRecognition),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  ref.watch(offlineAsrSettingsProvider).backend ==
-                          AsrBackend.platform
-                      ? l10n.asrBackendPlatform
-                      : l10n.asrBackendOffline,
-                  style: TextStyle(color: colorScheme.onSurfaceVariant),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                const Icon(Icons.chevron_right),
-              ],
-            ),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const AsrSettingsScreen(),
-              ),
-            ),
-          ),
-        ListTile(
-          leading: _settingsSvgIcon('assets/icon/speaker.svg'),
-          title: Text(l10n.ttsSettings),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _ttsEngineSummary(l10n, ref.watch(ttsSettingsProvider).engine),
-                style: TextStyle(color: colorScheme.onSurfaceVariant),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const TtsSettingsScreen()),
           ),
         ),
         ListTile(
@@ -467,7 +402,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
         ),
-        _buildNativeLanguageTile(context, l10n, settings, settingsController),
         ListTile(
           leading: _settingsSvgIcon('assets/icon/locale-1.svg'),
           title: Text(l10n.dictionarySettings),
@@ -491,17 +425,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
         ),
+        // 平台没有系统通知能力（如 Windows）时，提醒不会送达，不提供设置入口。
+        if (ref.watch(notificationPermissionReporterProvider).isSupported)
+          ListTile(
+            leading: _settingsSvgIcon('assets/icon/bell.svg'),
+            title: Text(l10n.reminderSettings),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (reminderSettings.savedReviewReminderEnabled)
+                  Text(
+                    reminderSettings.formattedTime,
+                    style: TextStyle(color: colorScheme.onSurfaceVariant),
+                  ),
+                const SizedBox(width: AppSpacing.xs),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ReminderSettingsScreen(),
+              ),
+            ),
+          ),
       ],
     );
-  }
-
-  /// 设置首页仅展示当前语音引擎品牌，口音和音色留在语音合成详情页展示。
-  String _ttsEngineSummary(AppLocalizations l10n, TtsEngineKind engine) {
-    return switch (engine) {
-      TtsEngineKind.platform => platformSpeechEngineName(l10n),
-      TtsEngineKind.edge => l10n.ttsEngineEdge,
-      TtsEngineKind.kokoro || TtsEngineKind.piper => l10n.asrBackendOffline,
-    };
   }
 
   /// 构建存储管理区域
@@ -510,16 +458,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     WidgetRef ref,
     AppLocalizations l10n,
   ) {
+    final isSyncAvailable = ref.watch(userSyncFeatureAvailableProvider);
+    final isSyncRunning = ref.watch(userSyncRunEnabledProvider);
     return _buildSection(
       context,
       title: l10n.storage,
       children: [
-        ListTile(
-          leading: _settingsSvgIcon('assets/icon/diskette.svg'),
-          title: Text(l10n.backupAndRestore),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push(AppRoutes.backupRestore),
-        ),
+        if (isSyncAvailable)
+          ListTile(
+            leading: _settingsMaterialIcon(Icons.sync_rounded),
+            title: Text(l10n.userSyncSettingsTitle),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  isSyncRunning
+                      ? l10n.userSyncSettingsOn
+                      : l10n.userSyncSettingsOff,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+            onTap: () => context.push(AppRoutes.userSyncSettings),
+          ),
         ListTile(
           leading: _settingsThemedSvgIcon(context, 'assets/icon/trash-bin.svg'),
           title: Text(l10n.clearCache),
@@ -588,15 +553,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     final waveformResult = await cleanupAllWaveforms();
 
-    // 6. 清 TTS 合成音频缓存（可再生的 transient 磁盘缓存，含后台预热产物）
-    final ttsFreed = await _clearTtsCache(ref);
+    final wordAudioFreed = await _clearWordAudioCache(ref);
+    final sentenceAudioFreed = await _clearSentenceAudioCache(ref);
 
     final totalFreed =
         result.freedBytes +
         imageFreed +
         orphanResult.freedBytes +
         waveformResult.freedBytes +
-        ttsFreed;
+        wordAudioFreed +
+        sentenceAudioFreed;
 
     if (!context.mounted) return;
     final String message;
@@ -610,8 +576,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } else {
       message = l10n.clearCacheSuccess;
     }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showMessageToast(context, message);
   }
 
   /// 清网络图片磁盘缓存，返回释放字节数（best-effort）。
@@ -638,36 +603,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return freed;
   }
 
-  /// 清 TTS 合成音频缓存，返回释放字节数（best-effort）。
-  ///
-  /// TTS 缓存（`ApplicationCacheDirectory/tts_cache/`）是可再生的 transient 磁盘
-  /// 缓存——含发音按钮合成产物与语音合成设置页的后台预热产物，清掉后下次发音
-  /// 重新合成即可。仅清本 app 自建的 `tts_cache/` 子目录（删文件 + 删索引），
-  /// 不触碰系统 `Library/Caches` 根（见 §7.5）。
-  Future<int> _clearTtsCache(WidgetRef ref) async {
+  /// 清理句子发音的本地缓存文件。
+  Future<int> _clearSentenceAudioCache(WidgetRef ref) async {
     try {
-      final store = TtsCacheStore(
-        resolveDao: () => ref.read(ttsCacheDaoProvider),
-        resolveCacheDir: getApplicationCacheDirectory,
-      );
-      return await store.clearAll();
-    } catch (_) {
+      return await ref.read(sentenceAudioRepositoryProvider).clearLocalCache();
+    } on FileSystemException catch (error) {
+      AppLogger.log('Settings', '清理句子发音缓存失败: $error');
       return 0;
     }
   }
 
-  /// 构建关于信息区域
-  Widget _buildAboutSection(
-    BuildContext context,
-    WidgetRef ref,
-    AppLocalizations l10n,
-  ) {
-    final updateState = ref.watch(appUpdateProvider);
-    final isChecking = updateState is AppUpdateChecking;
+  /// 清理 CDN 单词音频及 speak-word API 音频的本地缓存。
+  Future<int> _clearWordAudioCache(WidgetRef ref) async {
+    try {
+      return await ref.read(wordAudioRepositoryProvider).clearLocalCache();
+    } on FileSystemException catch (error) {
+      AppLogger.log('Settings', '清理单词发音缓存失败: $error');
+      return 0;
+    }
+  }
 
+  /// 构建低频入口区域。
+  Widget _buildOtherSection(BuildContext context, AppLocalizations l10n) {
     return _buildSection(
       context,
-      title: l10n.about,
+      title: l10n.other,
       children: [
         ListTile(
           leading: _settingsThemedSvgIcon(context, 'assets/icon/group.svg'),
@@ -680,16 +640,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             await launchUrl(uri);
           },
         ),
-        ListTile(
-          leading: _settingsThemedSvgIcon(context, 'assets/icon/feedback.svg'),
-          title: Text(l10n.writeFeedback),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => launchUrl(Uri.parse('mailto:support@echo-loop.top')),
-        ),
         if (showsRatingEntry(defaultTargetPlatform, clientDistribution))
           ListTile(
             leading: _settingsMaterialIcon(Icons.star_rounded),
-            title: Text(l10n.rateUs),
+            title: Text(
+              defaultTargetPlatform == TargetPlatform.iOS
+                  ? l10n.rateOnAppStore
+                  : l10n.rateOnGooglePlay,
+            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => launchUrl(
               defaultTargetPlatform == TargetPlatform.iOS
@@ -699,68 +657,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
         ListTile(
-          leading: _settingsThemedSvgIcon(context, 'assets/icon/help.svg'),
-          title: const Text('FAQ'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => launchUrl(
-            Uri.parse(_faqUrl),
-            mode: LaunchMode.externalApplication,
+          leading: SvgPicture.asset(
+            'assets/icon/app-icon.svg',
+            width: _settingsSvgIconExtent,
+            height: _settingsSvgIconExtent,
           ),
-        ),
-        ListTile(
-          leading: _settingsThemedSvgIcon(context, 'assets/icon/refresh.svg'),
-          title: Text(l10n.checkForUpdate),
-          trailing: isChecking
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.chevron_right),
-          onTap: isChecking ? null : () => _checkForUpdate(context, ref, l10n),
-        ),
-        ListTile(
-          leading: _settingsSvgIcon('assets/icon/documents.svg'),
-          title: Text(l10n.termsOfService),
+          title: Text(l10n.aboutEchoLoop),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => launchUrl(Uri.parse('https://www.echo-loop.top/terms')),
-        ),
-        ListTile(
-          leading: _settingsThemedSvgIcon(context, 'assets/icon/lock.svg'),
-          title: Text(l10n.privacyPolicy),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () =>
-              launchUrl(Uri.parse('https://www.echo-loop.top/privacy')),
-        ),
-        ListTile(
-          leading: SizedBox(
-            width: _settingsLeadingIconExtent,
-            height: _settingsLeadingIconExtent,
-            child: Center(
-              child: FaIcon(
-                FontAwesomeIcons.github,
-                size: _settingsBrandIconExtent,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => Theme(
+                data: Theme.of(context),
+                child: const AboutEchoLoopScreen(),
               ),
             ),
           ),
-          title: Text(l10n.viewSourceCode),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () =>
-              launchUrl(Uri.parse('https://github.com/echo-loop/Echo-Loop/')),
         ),
       ],
     );
   }
 
-  /// 版本号标签，置于设置页最底部。
-  /// 连续点击可解锁开发者选项。
+  /// 版本号保留在设置首页底部；连续点击可解锁开发者选项。
   Widget _buildVersionLabel(
     BuildContext context,
     WidgetRef ref,
     AppLocalizations l10n,
   ) {
-    final versionDisplay = ref.watch(packageInfoProvider).version;
-
+    final packageInfo = ref.watch(packageInfoProvider);
+    final buildNumber = packageInfo.buildNumber;
+    final version = int.tryParse(buildNumber) == null
+        ? packageInfo.version
+        : '${packageInfo.version}+$buildNumber';
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _handleVersionTap(context, ref, l10n),
@@ -768,9 +695,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Center(
           child: Text(
-            kReleaseMode
-                ? 'Version $versionDisplay'
-                : 'Version $versionDisplay (Debug)',
+            kReleaseMode ? 'Version $version' : 'Version $version (Debug)',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
@@ -780,18 +705,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  /// 连续点击版本号解锁开发者选项。
-  ///
-  /// 两次点击间隔超过 1 秒重置计数。
-  /// 第 4 次起显示剩余次数提示，第 7 次解锁。
-  /// 已解锁时点击提示"已开启"。
   void _handleVersionTap(
     BuildContext context,
     WidgetRef ref,
     AppLocalizations l10n,
   ) {
     if (ref.read(showDeveloperOptionsProvider)) return;
-
     final now = DateTime.now();
     if (_lastDevTap != null &&
         now.difference(_lastDevTap!) > const Duration(seconds: 1)) {
@@ -799,47 +718,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
     _lastDevTap = now;
     _devTapCount++;
-
     if (_devTapCount >= 7) {
       _devTapCount = 0;
       ref.read(showDeveloperOptionsProvider.notifier).setEnabled(true);
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(SnackBar(content: Text(l10n.developerOptionsEnabled)));
+      showMessageToast(context, l10n.developerOptionsEnabled);
     }
   }
 
-  /// 手动检查更新
-  Future<void> _checkForUpdate(
-    BuildContext context,
-    WidgetRef ref,
-    AppLocalizations l10n,
-  ) async {
-    final result = await ref.read(appUpdateProvider.notifier).manualCheck();
-    if (!context.mounted) return;
-
-    if (result.type == AppUpdateType.none || result.info == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.info == null ? l10n.checkUpdateFailed : l10n.alreadyLatest,
-          ),
-        ),
-      );
-    } else {
-      final isForce = result.type == AppUpdateType.forceUpdate;
-      final downloadUrl = AppUpdate.getDownloadUrl(result.info!);
-      final launcher = AppUpdateLauncher();
-      showAppUpdateDialog(
-        context: context,
-        info: result.info!,
-        isForceUpdate: isForce,
-        downloadUrl: downloadUrl,
-        onUpdate: () =>
-            launcher.launch(info: result.info!, primaryUrl: downloadUrl),
-        onDismiss: () => ref.read(appUpdateProvider.notifier).dismiss(),
-      );
-    }
+  /// 收藏复习「听不懂」卡到期插队开关；仅开发者可见，关闭时恢复普通卡优先的旧顺序。
+  Widget _buildDueRetryPrioritySwitch(WidgetRef ref) {
+    final reviewSettings = ref.watch(favoriteReviewSettingsProvider);
+    return SwitchListTile(
+      secondary: _emojiIcon('🔁'),
+      title: const Text('复习：到期「听不懂」卡插队'),
+      value: reviewSettings.shouldPrioritizeDueRetries,
+      onChanged: (value) {
+        AppLogger.log('FavoriteReviewSettings', '开发者切换到期重试卡插队 enabled=$value');
+        unawaited(
+          ref
+              .read(favoriteReviewSettingsProvider.notifier)
+              .update(
+                reviewSettings.copyWith(shouldPrioritizeDueRetries: value),
+              ),
+        );
+      },
+    );
   }
 
   /// 构建开发者选项区域
@@ -854,6 +757,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       context,
       settings.timeMachineDateTime,
     );
+    final syncAvailable = ref.watch(userSyncAvailableProvider);
     return _buildSection(
       context,
       title: l10n.developer,
@@ -875,6 +779,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             }
           },
         ),
+        if (syncAvailable)
+          ListTile(
+            leading: _emojiIcon('♻️'),
+            title: Text(l10n.userSyncResetStateTitle),
+            trailing: _resettingUserSync
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : null,
+            enabled: !_resettingUserSync,
+            onTap: () => _resetUserSyncState(context, ref, l10n),
+          ),
         UserRegionOverrideTile(leading: _emojiIcon('🌏')),
         ListTile(
           leading: _emojiIcon('🔧'),
@@ -890,6 +808,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             settings.timeMachineDateTime,
           ),
         ),
+        _buildDueRetryPrioritySwitch(ref),
         ListTile(
           leading: _emojiIcon('📋'),
           title: const Text('日志'),
@@ -908,6 +827,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           title: Text(l10n.resetOnboarding),
           onTap: () => _resetOnboarding(context, ref, l10n),
         ),
+        AssessmentResetTile(leading: _emojiIcon('🎧')),
         ListTile(
           leading: _emojiIcon('🎭'),
           title: Text(l10n.demoMode),
@@ -928,6 +848,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           title: const Text('词典查询'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _showDictionaryLookupDialog(context),
+        ),
+        ListTile(
+          leading: _emojiIcon('🌱'),
+          title: const Text('模拟 AI 高频使用提醒'),
+          subtitle: const Text('弹窗中的开关会同步修改学习设置'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (_) => const AiPaceDialog(),
+          ),
+        ),
+        ListTile(
+          leading: _emojiIcon('⏸️'),
+          title: const Text('模拟 AI 暂时停用提醒'),
+          subtitle: const Text('模拟 1 小时后恢复'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showAiQuotaExceededDialog(
+            context: context,
+            ref: ref,
+            isPreview: true,
+            rejection: AiQuotaRejection(
+              plan: 'plus',
+              resetAt: DateTime.now().add(const Duration(hours: 1)),
+            ),
+          ),
         ),
         ListTile(
           leading: _emojiIcon('⭐'),
@@ -1000,8 +945,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(guideControllerProvider.notifier).resetAll();
 
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.resetNewUserGuideDone)));
+    showMessageToast(context, l10n.resetNewUserGuideDone);
   }
 
   /// 重置 Onboarding 问卷状态：清空问卷答案 SP key，便于开发调试。
@@ -1022,8 +966,66 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await storage.clear();
 
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.resetOnboardingDone)));
+    showMessageToast(context, l10n.resetOnboardingDone);
+  }
+
+  /// 清除当前账号的本机同步进度，便于重新验证首次同步流程。
+  Future<void> _resetUserSyncState(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+  ) async {
+    final overlayState = Overlay.of(context, rootOverlay: true);
+    final service = ref.read(userSyncServiceProvider);
+    final expectedUserId = service.activeUserId;
+    if (expectedUserId == null) return;
+    final pendingCount = await service.pendingCount();
+    if (!context.mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.userSyncResetStateTitle),
+        content: Text(
+          pendingCount == 0
+              ? l10n.userSyncResetStateMessage
+              : '${l10n.userSyncResetStateMessage}\n'
+                    '${l10n.userSyncResetStatePending(pendingCount)}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.userSyncResetStateConfirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _resettingUserSync = true);
+    try {
+      await service.resetSyncState(expectedUserId: expectedUserId);
+      if (!mounted) return;
+      showAppToast(
+        overlayState: overlayState,
+        message: l10n.userSyncResetStateDone,
+      );
+    } catch (error) {
+      AppLogger.log(
+        'UserSyncSession',
+        '开发者手动重置同步状态失败 errorType=${error.runtimeType}',
+      );
+      if (!mounted) return;
+      showAppToast(
+        overlayState: overlayState,
+        message: l10n.userSyncResetStateFailed,
+      );
+    } finally {
+      if (mounted) setState(() => _resettingUserSync = false);
+    }
   }
 
   /// 显示词典查询对话框
@@ -1089,8 +1091,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
       controller.setDemoModeLoading(false);
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Demo mode error: $e')));
+      showMessageToast(context, 'Demo mode error: $e');
     }
   }
 
@@ -1410,9 +1411,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       title: Text(l10n.displaySettings),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => const DisplaySettingsScreen(),
-        ),
+        MaterialPageRoute<void>(builder: (_) => const DisplaySettingsScreen()),
       ),
     );
   }

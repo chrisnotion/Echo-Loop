@@ -21,9 +21,9 @@ import 'daos/learned_word_form_dao.dart';
 import 'daos/daily_study_record_dao.dart';
 import 'daos/daily_stage_study_record_dao.dart';
 import 'daos/study_statistics_dao.dart';
-import 'daos/tts_cache_dao.dart';
 import 'daos/memory_schedule_dao.dart';
 import 'daos/favorite_review_dao.dart';
+import '../features/user_sync/providers/study_time_sync_providers.dart';
 import '../services/study_time_service.dart';
 import '../services/study_activity_gate.dart';
 import '../services/app_logger.dart';
@@ -33,7 +33,6 @@ import '../providers/learning_progress_provider.dart';
 import '../providers/saved_word_provider.dart';
 import '../providers/saved_sense_group_provider.dart';
 import '../providers/tag_provider.dart';
-import '../providers/listening_practice/listening_practice_provider.dart';
 import '../providers/learning_session/bookmark_review_provider.dart';
 import '../providers/learning_session/learning_session_provider.dart';
 import '../providers/learning_session/blind_listen_player_provider.dart';
@@ -72,7 +71,22 @@ Future<void> closeCurrentDatabase({StudyTimeService? studyTimeService}) async {
   } catch (error, stackTrace) {
     AppLogger.log('Database', '关闭前统计 flush 失败，继续切库: $error\n$stackTrace');
   }
-  await _appDatabase.close();
+  final database = _appDatabase;
+  // Drift 的 close() 会先等所有查询流结束，再关闭连接；Riverpod 会暂停没有监听者的
+  // StreamProvider，被暂停的订阅收不到结束事件，等待会永久挂起。因此直接等连接关闭，
+  // 流的收尾在切库 invalidate 取消这些订阅后自行完成。连接重复关闭是安全的。
+  unawaited(
+    database.close().then(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        AppLogger.log(
+          'Database',
+          '旧数据库查询流收尾失败 event=database_close_failed errorType=${error.runtimeType}\n$stackTrace',
+        );
+      },
+    ),
+  );
+  await database.executor.close();
 }
 
 /// 运行时切换数据库（如演示模式切换）。
@@ -106,7 +120,6 @@ void switchAppDatabase(
   invalidate(savedSenseGroupListProvider);
   invalidate(savedSenseGroupTextsProvider);
   invalidate(tagListProvider);
-  invalidate(listeningPracticeProvider);
   invalidate(bookmarkReviewProvider);
   invalidate(learningSessionProvider);
   invalidate(blindListenPlayerProvider);
@@ -230,11 +243,6 @@ final bookmarkListProvider = StreamProvider<List<BookmarkWithAudio>>((ref) {
   return dao.watchAllWithAudioName();
 });
 
-/// TtsCache DAO Provider
-final ttsCacheDaoProvider = Provider<TtsCacheDao>((ref) {
-  return ref.watch(appDatabaseProvider).ttsCacheDao;
-});
-
 /// MemoryScheduler DAO Provider。
 final memoryScheduleDaoProvider = Provider<MemoryScheduleDao>((ref) {
   return ref.watch(appDatabaseProvider).memoryScheduleDao;
@@ -245,12 +253,13 @@ final favoriteReviewDaoProvider = Provider<FavoriteReviewDao>((ref) {
   return ref.watch(appDatabaseProvider).favoriteReviewDao;
 });
 
-/// StudyTimeService Provider
+/// StudyTimeService Provider。学习时长记入当前同步身份，待传操作与写入同事务提交。
 final studyTimeServiceProvider = Provider<StudyTimeService>((ref) {
   final service = StudyTimeService(
     ref.watch(dailyStudyRecordDaoProvider),
     ref.watch(dailyStageStudyRecordDaoProvider),
     statisticsDao: ref.watch(studyStatisticsDaoProvider),
+    ownership: ref.watch(studyTimeSyncOutboxProvider),
   );
   // 关闭事件流，避免切库或销毁后订阅方仍持有旧 service。
   ref.onDispose(() => unawaited(service.dispose()));

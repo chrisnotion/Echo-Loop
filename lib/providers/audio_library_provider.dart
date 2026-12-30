@@ -1,23 +1,29 @@
 import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
 import 'package:universal_io/io.dart';
+
 import '../analytics/analytics_providers.dart';
 import '../analytics/models/event_names.dart';
 import '../features/usage/usage_event.dart';
 import '../features/usage/usage_providers.dart';
 import '../utils/app_data_dir.dart';
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../database/app_database.dart' as db;
 import '../database/providers.dart';
+import '../features/user_sync/providers/favorite_sync_providers.dart';
 import '../models/audio_item.dart';
 import '../services/app_logger.dart';
+import '../services/pronunciation/local_audio_range_player.dart'
+    show audioItemFromDatabaseRow;
 import '../utils/audio_content_check.dart';
 import '../utils/media_duration.dart';
 import '../utils/transcript_stats.dart';
 import 'collection_provider.dart';
 import 'learning_progress_provider.dart';
-import 'favorite_sentence_lifecycle_provider.dart';
+import 'learning_session/favorite_review_due_count_provider.dart';
 import 'tag_provider.dart';
 
 part 'audio_library_provider.g.dart';
@@ -62,46 +68,7 @@ class AudioLibrary extends _$AudioLibrary {
       AppLogger.log('StartupLoad', 'audio query ok: dbRows=${dbItems.length}');
 
       // 将 Drift 数据转换为模型
-      final allItems = dbItems
-          .map(
-            (row) => AudioItem(
-              id: row.id,
-              name: row.name,
-              audioPath: row.audioPath,
-              transcriptPath: row.transcriptPath,
-              addedDate: row.addedDate,
-              totalDuration: row.totalDuration,
-              sentenceCount: row.sentenceCount,
-              wordCount: row.wordCount,
-              isPinned: row.isPinned,
-              transcriptSource: TranscriptSource.fromIndex(
-                row.transcriptSource,
-              ),
-              audioSha256: row.audioSha256,
-              originalAudioSha256: row.originalAudioSha256,
-              transcriptLanguage: row.transcriptLanguage,
-              contentStatus: AudioContentStatus.fromIndex(
-                row.audioContentStatus,
-              ),
-              remoteAudioId: row.remoteAudioId,
-              originalDate: row.originalDate,
-              communityUnavailableAt: row.communityUnavailableAt,
-              difficulty: row.difficulty,
-              description: row.description,
-              importSourceType: AudioImportSourceType.fromStorageValue(
-                row.importSourceType,
-              ),
-              importSourceUrl: row.importSourceUrl,
-              podcastEpisodeGuid: row.podcastEpisodeGuid,
-              podcastEnclosureUrl: row.podcastEnclosureUrl,
-              podcastEnclosureType: row.podcastEnclosureType,
-              podcastImageUrl: row.podcastImageUrl,
-              podcastLink: row.podcastLink,
-              podcastTranscriptUrl: row.podcastTranscriptUrl,
-              podcastTranscriptFormat: row.podcastTranscriptFormat,
-            ),
-          )
-          .toList();
+      final allItems = dbItems.map(audioItemFromDatabaseRow).toList();
 
       final validItems = <AudioItem>[];
       bool hasMigratedItems = false;
@@ -267,21 +234,23 @@ class AudioLibrary extends _$AudioLibrary {
       removedIds: ids,
     );
 
-    // 清除收藏单词/意群的非 FK 上下文。必须在 hardDeleteMany 之前调用，因为
-    // hardDeleteMany 的 FK SET NULL 会清空 audioItemId，之后无法定位这些行。
-    final savedWordDao = ref.read(savedWordDaoProvider);
-    await savedWordDao.clearContextForAudios(ids);
-    final savedSenseGroupDao = ref.read(savedSenseGroupDaoProvider);
-    await savedSenseGroupDao.clearContextForAudios(ids);
-
-    // FK 级联会直接删除书签，必须先统一归档其 FSRS 快照。
-    final sentenceLifecycle = ref.read(favoriteSentenceLifecycleProvider);
-    for (final id in ids) {
-      await sentenceLifecycle.removeAllForAudio(id);
-    }
-
-    final dao = ref.read(audioItemDaoProvider);
-    await dao.hardDeleteMany(ids);
+    final stopwatch = Stopwatch()..start();
+    // 收藏随音频一起删除，先在同一事务内入队其云端删除（来源可同步的收藏）。
+    final outbox = ref.read(favoriteSyncOutboxProvider);
+    await ref.read(appDatabaseProvider).transaction(() async {
+      await outbox.favoritesRemovedWithAudios(ids);
+      await ref
+          .read(audioItemDaoProvider)
+          .hardDeleteManyWithLearningCleanup(ids);
+    });
+    AppLogger.log(
+      'AudioLib',
+      '音频删除已提交 event=audio_removal_committed '
+          'targetAudios=${ids.length} elapsedMs=${stopwatch.elapsedMilliseconds}',
+    );
+    if (!ref.mounted) return;
+    ref.invalidate(favoriteSentenceDueCountProvider);
+    ref.invalidate(favoriteVocabularyDueCountProvider);
 
     state = state.copyWith(
       audioItems: state.audioItems

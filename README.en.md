@@ -3,7 +3,7 @@
 </div>
 
 <div align="center">
-  <img src="assets/icon/app-icon-1024-rounded.png" alt="Echo Loop" width="128" />
+  <img src="assets/screenshots/en/header.png" alt="Catch every word" width="100%" />
 
   <h1>Echo Loop — The Most Professional English Intensive Listening App</h1>
 
@@ -14,7 +14,6 @@
   <p><sub><em>This project is academically advised by <a href="https://sfs.muc.edu.cn/info/1063/3729.htm"> Yang Yan</a> from the School of Foreign Studies, Minzu University of China.</em></sub></p>
 
   <p>
-    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
     <img src="https://img.shields.io/badge/Platform-iOS%20%C2%B7%20Android-brightgreen.svg" alt="Platform" />
     <a href="https://github.com/echo-loop/Echo-Loop/releases/latest"><img src="https://img.shields.io/github/v/release/echo-loop/Echo-Loop?label=release&color=orange" alt="Latest release" /></a>
     <a href="https://github.com/echo-loop/Echo-Loop/releases"><img src="https://img.shields.io/github/downloads/echo-loop/Echo-Loop/total?label=downloads" alt="Total release downloads" /></a>
@@ -52,18 +51,16 @@ After the first pass, spaced review reinforces the material, and hard sentences 
 
 <table>
   <tr>
-    <td align="center"><img src="assets/screenshots/01-import.png" alt="Import audio" width="180" /><br/><sub>Import audio, start practicing</sub></td>
-    <td align="center"><img src="assets/screenshots/02-loop.png" alt="Scientific practice" width="180" /><br/><sub>Scientific practice, listen-speak loop</sub></td>
-    <td align="center"><img src="assets/screenshots/03-reminder.png" alt="Auto reminders" width="180" /><br/><sub>Auto reminders, visible progress</sub></td>
-    <td align="center"><img src="assets/screenshots/04-intensive.png" alt="Sentence-by-sentence" width="180" /><br/><sub>Sentence-by-sentence intensive listening</sub></td>
-    <td align="center"><img src="assets/screenshots/05-analysis.png" alt="Sense group split" width="180" /><br/><sub>Sense-group split, hard sentence analysis</sub></td>
+    <td align="center"><img src="assets/screenshots/en/01-hero.png" alt="Hear it. Get it. Say it." width="200" /></td>
+    <td align="center"><img src="assets/screenshots/en/02-plan.png" alt="Always know what’s next" width="200" /></td>
+    <td align="center"><img src="assets/screenshots/en/03-intensive-listening.png" alt="Break down hard sentences" width="200" /></td>
+    <td align="center"><img src="assets/screenshots/en/04-listen-and-repeat.png" alt="Say it until it sticks" width="200" /></td>
   </tr>
   <tr>
-    <td align="center"><img src="assets/screenshots/06-retell.png" alt="Paragraph retelling" width="180" /><br/><sub>Retelling: turn comprehension into output</sub></td>
-    <td align="center"><img src="assets/screenshots/07-favorites.png" alt="Saved sentences" width="180" /><br/><sub>Saved hard sentences, practice to mastery</sub></td>
-    <td align="center"><img src="assets/screenshots/08-flashcard.png" alt="Flashcard review" width="180" /><br/><sub>Flashcard review with original context</sub></td>
-    <td align="center"><img src="assets/screenshots/09-freestyle.png" alt="Freestyle practice" width="180" /><br/><sub>Practice freely at your own pace</sub></td>
-    <td align="center"><img src="assets/icon/app-icon-1024-rounded.png" alt="Echo Loop" width="120" /></td>
+    <td align="center"><img src="assets/screenshots/en/05-retell.png" alt="Hide the text. Tell it your way." width="200" /></td>
+    <td align="center"><img src="assets/screenshots/en/06-flashcard.png" alt="Learn words in real sentences" width="200" /></td>
+    <td align="center"><img src="assets/screenshots/en/07-library.png" alt="Practice with audio you love" width="200" /></td>
+    <td align="center"><img src="assets/screenshots/en/08-progress.png" alt="A little a day adds up" width="200" /></td>
   </tr>
 </table>
 
@@ -118,7 +115,6 @@ We picked four English-learning apps most familiar to Chinese learners for compa
 | AI shadowing evaluation | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Local audio & video import | ✅ | ✅ | ❌ | ❌ | ⚠️ Manual cards |
 | Offline available | ✅ | ✅ | ✅ | ⚠️ Partial | ✅ |
-| Open source | ✅ | ❌ | ❌ | ❌ | ✅ |
 
 ---
 
@@ -172,8 +168,12 @@ Each piece of material is split into 1 first-pass session + 7 spaced reviews. Th
         <a href="https://play.google.com/store/apps/details?id=app.echoloop"><img src="assets/badges/google-play-en.png" alt="Get it on Google Play" height="48" /></a>
         &nbsp;
         <a href="https://github.com/echo-loop/Echo-Loop/releases"><img src="https://img.shields.io/badge/Android-Download%20APK-3DDC84?logo=android&logoColor=white&style=for-the-badge" alt="Android APK" height="48" /></a>
+        &nbsp;
+        <a href="https://github.com/echo-loop/Echo-Loop/releases/latest"><img src="https://img.shields.io/badge/macOS-Download-000000?logo=apple&logoColor=white&style=for-the-badge" alt="macOS" height="48" /></a>
+        &nbsp;
+        <a href="https://github.com/echo-loop/Echo-Loop/releases/latest"><img src="https://img.shields.io/badge/Windows-Download-0078D4?style=for-the-badge" alt="Windows" height="48" /></a>
       </p>
-      <p><sub>Desktop: macOS in development · Windows planned · Web not planned</sub></p>
+      <p><sub>Desktop: macOS 14+ · Windows 10+ (64-bit) · Web not planned</sub></p>
     </td>
     <td valign="middle" align="center" width="120">
       <img src="assets/qr/app-store.png" alt="App Store QR code" width="110" /><br/>
@@ -199,11 +199,10 @@ All core features are free, with no usage caps and no item limits:
 - **Unlimited favorites**: save as many hard sentences, words and sense groups as you like
 - **The full learning loop**: intensive listening, shadowing, blind listening and retelling, plus 7 rounds of spaced review with reminders
 - **Focused review of hard sentences + in-context flashcards**
-- **Shadowing evaluation**: uses system or on-device offline speech recognition, with no usage count
-- **Offline transcription**: download a model and generate subtitles on your device, no sign-in needed
-- **Dictionary lookup, learning statistics, PDF note export, backup & restore**
+- **Shadowing evaluation**: uses cloud speech recognition, with no usage count
+- **Dictionary lookup, learning statistics, PDF note export**
 
-AI explanation features come with a free monthly quota, which covers everyday study for most people. Only heavy AI users need to upgrade to a membership in the app.
+AI explanation features include a free monthly allowance. You can upgrade in the app if you need more.
 
 </details>
 
@@ -222,21 +221,21 @@ You can keep studying as usual. AI features come back when the quota resets next
 </details>
 
 <details>
-<summary><strong>Why does an open-source project charge anything?</strong></summary>
+<summary><strong>Why does Echo Loop have paid features?</strong></summary>
 
-The code is fully open source (AGPL-3.0). Every AI request costs us money paid to the model provider, and memberships cover that cost so the project can keep going.
+AI features have ongoing operating costs, and memberships help support the project.
 
 </details>
 
 <details>
 <summary><strong>Which platforms are supported?</strong></summary>
 
-Right now the focus is **iOS and Android**: get it from the App Store or Google Play, or download the Android APK from [Releases](https://github.com/echo-loop/Echo-Loop/releases). The native macOS version is in development, and a Windows version is planned; both will be officially released later.
+Echo Loop runs on iPhone, iPad, Android, macOS and Windows:
 
-To use it on a computer today:
-
-- **Mac (Apple silicon)**: search for Echo Loop in the Mac App Store and install the iOS version directly
-- **Windows**: install Tencent's YingYongBao (应用宝) app store, then install the Echo Loop Android APK inside it
+- **iPhone / iPad**: get it from the App Store; requires iOS 16 or later
+- **Android**: get it from Google Play, or download the APK from [Releases](https://github.com/echo-loop/Echo-Loop/releases/latest)
+- **macOS**: download the `.dmg` from the [website](https://www.echo-loop.top) or [Releases](https://github.com/echo-loop/Echo-Loop/releases/latest); requires macOS 14 or later, on Apple silicon or Intel
+- **Windows**: download the `.exe` installer from the [website](https://www.echo-loop.top) or [Releases](https://github.com/echo-loop/Echo-Loop/releases/latest); requires 64-bit Windows 10 or later
 
 </details>
 
@@ -276,14 +275,14 @@ After the first study session on a material, you'll understand it and be able to
 <details>
 <summary><strong>Can I use it offline?</strong></summary>
 
-Yes. The learning flow, reviews, favorites, shadowing evaluation and local transcription all work offline. Dictionary lookups and cloud AI features need a connection.
+Yes. The learning flow, reviews, favorites and playback work offline. Shadowing and retelling evaluations, AI subtitle transcription, and dictionary lookups need an internet connection.
 
 </details>
 
 <details>
 <summary><strong>Where is my data stored? What if I switch phones?</strong></summary>
 
-Your learning data is stored on your device. Before switching phones or reinstalling, export a backup from **Settings → Backup & Restore**, then restore it on the new device.
+Your learning data is stored on your device. Sign in and turn on **Settings → Multi-device sync** to sync favorites, learning progress and subscribed collections to the cloud; sign in with the same account on a new device to get them back.
 
 </details>
 
@@ -293,7 +292,7 @@ Your learning data is stored on your device. Before switching phones or reinstal
 
 Practice English alongside other committed learners: share methods, give feedback, and be the first to hear about new features.
 
-- [Join the QQ group (1109595757)](https://qm.qq.com/q/f4YeczPPUc): Share learning methods and resources with other committed learners.
+- [Join Echo Loop QQ Group 5](https://qm.qq.com/q/ZdLWsAVoom): Share learning methods and resources with other committed learners.
 - [Contact us on WeChat](https://i.postimg.cc/P5tVpPTV/echo-loop-wecom.jpg): Scan the QR code to contact Echo Loop.
 - [Follow us on Bilibili](https://space.bilibili.com/509449049/upload/video): Get English-learning content and feature updates.
 - [Follow us on Xiaohongshu](https://xhslink.cn/m/4zOdGUcDH4N): Get practical tips, feature updates, and English-learning content.
@@ -310,7 +309,7 @@ Practice English alongside other committed learners: share methods, give feedbac
 - [x] Saved hard sentences + focused review
 - [x] Contextualized flashcard review
 - [x] AI translation / sentence analysis
-- [x] iOS / macOS native ASR shadowing evaluation
+- [x] cloud-assisted shadowing evaluation
 - [x] Resume where you left off
 - [x] Learning statistics
 - [x] Video learning with subtitle masking
@@ -330,7 +329,7 @@ Practice English alongside other committed learners: share methods, give feedbac
 
 - [ ] Custom task flows
 - [ ] Streaks / learning badges
-- [ ] Official macOS / Windows desktop release
+- [x] Official macOS / Windows desktop release
 
 ### 🔭 4 · Content ecosystem
 
@@ -359,8 +358,7 @@ Thanks to [Yang Yan](https://sfs.muc.edu.cn/info/1063/3729.htm) (School of Forei
 
 **Core dependencies**
 
-- Audio & video: [just_audio](https://pub.dev/packages/just_audio) · [audio_session](https://pub.dev/packages/audio_session) · [media_kit](https://pub.dev/packages/media_kit) · [ffmpeg_kit_flutter_new_min](https://pub.dev/packages/ffmpeg_kit_flutter_new_min)
-- Speech: [flutter_tts](https://pub.dev/packages/flutter_tts) · [sherpa_onnx](https://pub.dev/packages/sherpa_onnx)
+- Audio & video: [media_kit](https://pub.dev/packages/media_kit) · [audio_service](https://pub.dev/packages/audio_service) · [audio_session](https://pub.dev/packages/audio_session) · [ffmpeg_kit_flutter_new_min](https://pub.dev/packages/ffmpeg_kit_flutter_new_min)
 - Data & state: [drift](https://pub.dev/packages/drift) · [flutter_riverpod](https://pub.dev/packages/flutter_riverpod)
 - Text processing: [subtitle](https://pub.dev/packages/subtitle) · [lemmatizerx](https://pub.dev/packages/lemmatizerx)
 - System capabilities: [file_picker](https://pub.dev/packages/file_picker) · [flutter_local_notifications](https://pub.dev/packages/flutter_local_notifications)
@@ -369,170 +367,17 @@ Thanks to [Yang Yan](https://sfs.muc.edu.cn/info/1063/3729.htm) (School of Forei
 
 ## 🧑‍💻 For developers
 
-<details open>
-<summary><strong>🚀 Quick start</strong></summary>
+Contributions are welcome. The app is built with Flutter and Dart. Clone the repository and install its Flutter dependencies to explore and work on the code. Do not commit credentials or local configuration files.
 
-```bash
-git clone git@github.com:echo-loop/Echo-Loop.git
-cd Echo-Loop
-cp .dev.env.template .dev.env   # fill in Supabase / Google settings
-flutter pub get
-dart run build_runner build
-flutter run -d <ios|android|macos> --dart-define-from-file=.dev.env
-```
-
-> Supabase, Google, and other compile-time settings live in `.dev.env` (debug) / `.prod.env`
-> (release) and are injected via `--dart-define-from-file`. Both files are gitignored.
-> The global API defaults to `https://www.echo-loop.top` and can be overridden at compile time
-> with `API_BASE_URL`. The static CDN addresses are configured in
-> `lib/config/regional_service_endpoints.dart`.
-> The China API defaults to `https://www.echo-loop.cn` and can be overridden with
-> `API_CHINA_BASE_URL`. Local builds can override them in `.prod.env`; GitHub Actions CI/Release
-> passes the corresponding GitHub Variables directly to the build commands.
-> release builds use one `isChinaUser` result: China Apple Storefront, device country, or
-> `/api/v1/client/config` `context.countryCode` set to `CN`/`CHN` selects China, so one package
-> contains both global and China API candidates and serves both regions. When there is no China
-> evidence, the first API request uses the global endpoint. When the region conclusion changes,
-> the app keeps its current API endpoint while a
-> config request probes the new preference. It tries the other region once on a network error or
-> 5xx. A successful probe activates the preferred region; alternate success keeps API requests on
-> the available endpoint for the session, and a later config refresh probes the preference again.
-> Model CDN routing always follows `isChinaUser`; source API defaults apply when no override is set.
-
-</details>
-
-<details>
-<summary><strong>🤝 How to contribute</strong></summary>
-
-Issues and PRs are welcome. Before submitting, please run:
+Before opening a pull request, run the checks relevant to your change:
 
 ```bash
 flutter analyze
 flutter test
 ```
 
-Commit titles follow the `PREFIX: content` format (check `git log` for common prefixes — FEAT / FIX / DOCS / MOD / OPT / CHORE / CI / RELEASE, etc.). A detailed contribution guide will live in [CONTRIBUTING.md](#) (TBD). This project follows the [Contributor Covenant](https://www.contributor-covenant.org/) code of conduct.
-
-</details>
-
-<details>
-<summary><strong>🛠️ Tech stack</strong></summary>
-
-![Flutter](https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white)
-![Dart](https://img.shields.io/badge/Dart-0175C2?logo=dart&logoColor=white)
-![Riverpod](https://img.shields.io/badge/Riverpod-1F2937?logo=flutter&logoColor=white)
-![Drift](https://img.shields.io/badge/Drift-SQLite-003B57?logo=sqlite&logoColor=white)
-![Material 3](https://img.shields.io/badge/Material-3-757575?logo=materialdesign&logoColor=white)
-
-| Category | Technology | Purpose |
-|------|------|------|
-| UI framework | Flutter + Material 3 | Cross-platform UI |
-| State management | Riverpod (code generation) | Unidirectional data flow |
-| Audio playback | just_audio + audio_session | Audio engine layer |
-| Video & decoding | media_kit + FFmpeg (ffmpeg_kit_flutter_new_min) | Video playback, audio decoding, waveform generation and clip export |
-| Offline speech recognition | sherpa_onnx | On-device transcription and shadowing recognition |
-| Subtitle parsing | subtitle | SRT/VTT; LRC handled by an in-house parser |
-| PDF export | pdf + printing | Study materials and favorite notes |
-| Sign-in & subscriptions | Supabase · RevenueCat · Paddle | Account sign-in, memberships and AI quota |
-| File picker | file_picker | Local audio/video/subtitle import |
-| Persistence | Drift (SQLite) + shared_preferences | Progress, favorites, cache |
-| i18n | flutter_localizations + ARB | 简体中文 / English |
-| Testing | flutter_test + mocktail | Unit / widget / integration |
-| Static analysis | flutter_lints | Code style |
-
-</details>
-
-<details>
-<summary><strong>📁 Project structure</strong></summary>
-
-```
-lib/
-├── database/          # Drift database: table definitions and DAOs
-├── features/          # Feature modules by domain (subtitle editing, media trim, subscriptions, daily goals, AI chat assistant, etc.)
-├── l10n/              # i18n files (ARB format)
-├── models/            # Data models (AudioItem, Sentence, Collection, etc.)
-├── providers/         # Riverpod state management (audio_engine, media_engine, listening_practice, etc.)
-├── screens/           # Pages
-├── services/          # Service layer (ASR, dictionary, TTS, backup, PDF export, etc.)
-├── router/            # Routing
-└── widgets/           # Reusable components
-
-integration_test/      # End-to-end tests
-test/                  # Unit / widget tests
-maestro/               # Maestro UI smoke flows
-```
-
-</details>
-
-<details>
-<summary><strong>⌨️ Dev commands cheat sheet</strong></summary>
-
-**Run**
-
-```bash
-flutter run -d ios            # iOS
-flutter run -d android        # Android
-flutter run -d macos          # macOS (in development, unreleased)
-flutter run -d chrome         # Web (debug only, no release plan)
-
-# iOS Simulator
-xcrun simctl list devices available
-xcrun simctl boot <DEVICE_UDID>
-open -a Simulator
-```
-
-**Test / quality checks**
-
-```bash
-flutter analyze                          # Static analysis
-flutter test                             # All tests
-flutter test integration_test -d macos   # Integration tests
-# Maestro UI smoke test (start a device and install the dev build first)
-MAESTRO_APP_ID=app.echoloop.dev scripts/test_maestro.sh
-# Android device: build, install the dev build, then run the Study tests
-scripts/test_maestro_android.sh
-# With multiple devices, specify the target; alternatively export MAESTRO_ANDROID_DEVICE=<adb-serial> once
-scripts/test_maestro_android.sh --device <adb-serial>
-dart format .                            # Format
-```
-
-> Install the Maestro CLI with `curl -fsSL https://get.maestro.mobile.dev | bash`.
-> For the iOS dev build, use `MAESTRO_APP_ID=top.echo-loop.dev`; flows live in `maestro/`.
-
-**Code generation** (after modifying Riverpod providers)
-
-```bash
-dart run build_runner build
-```
-
-**Build**
-
-```bash
-# Supabase / Google compile-time variables are injected from an env file (.prod.env for release)
-flutter build macos --dart-define-from-file=.prod.env
-flutter build apk   --dart-define-from-file=.prod.env
-flutter build ios   --dart-define-from-file=.prod.env
-
-# Run on device
-flutter run --release -d <DEVICE_ID> --dart-define-from-file=.dev.env
-```
-
-> The release scripts `scripts/run_simulator.sh` (reads `.dev.env`) and
-> `scripts/release_{android,ios,macos}.sh` (read `.prod.env`) already pass
-> `--dart-define-from-file` for you.
-
-**Requirements**
-
-- Flutter 3.47.9+ / Dart 3.13+ (see `pubspec.yaml`)
-- iOS Simulator / Android emulator / physical devices
-- Desktop: macOS / Windows / Linux dev environment
-
-</details>
+Please open an issue first for larger changes so we can discuss the intended behavior.
 
 ---
 
 AtomGit mirror for users in China: <a href="https://atomgit.com/echo-loop/Echo-Loop">Echo Loop on AtomGit</a>
-
-## 📄 License
-
-[AGPL-3.0](./LICENSE)

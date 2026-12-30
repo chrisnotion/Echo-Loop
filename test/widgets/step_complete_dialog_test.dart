@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lottie/lottie.dart';
+import 'package:echo_loop/widgets/dialogs/completion_dialog_parts.dart';
 import 'package:echo_loop/widgets/dialogs/step_complete_dialog.dart';
 
 import '../helpers/test_app.dart';
 
 void main() {
   group('StepCompleteDialog', () {
-    /// 非末步骤（有下一步可继续）
-    testWidgets('非末步骤 — 显示步骤进度、内容、双按钮（无难度选择器）', (tester) async {
+    /// 非末步骤：完成后统一回计划页，只有「完成」按钮
+    testWidgets('非末步骤 — 显示步骤进度、内容、单个完成按钮（无继续）', (tester) async {
       await tester.pumpWidget(
         createTestApp(
           Builder(
@@ -21,7 +22,6 @@ void main() {
                   stepIndex: 0,
                   totalSteps: 4,
                   stageName: 'First Round',
-                  nextStepName: 'Listen & Repeat',
                 );
               },
               child: const Text('Open'),
@@ -46,9 +46,9 @@ void main() {
       expect(find.text('Very Easy'), findsNothing);
       expect(find.text('Hard'), findsNothing);
 
-      // 验证两个按钮
-      expect(find.text('Done'), findsOneWidget);
-      expect(find.text('Continue'), findsOneWidget);
+      // 只有「完成」按钮，不再提供「继续」自动进入下一步
+      expect(find.widgetWithText(FilledButton, 'Done'), findsOneWidget);
+      expect(find.text('Continue'), findsNothing);
 
       // 右上角关闭按钮
       expect(find.byIcon(Icons.close), findsOneWidget);
@@ -61,93 +61,6 @@ void main() {
         tester.getSize(find.byKey(const Key('completion-dialog-done-check'))),
         const Size(160, 160),
       );
-    });
-
-    testWidgets('非末步骤 — 按钮直接可用', (tester) async {
-      await tester.pumpWidget(
-        createTestApp(
-          Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () {
-                showStepCompleteDialog(
-                  context: context,
-                  title: 'Listening sentence by sentence Complete',
-                  stepIndex: 0,
-                  totalSteps: 4,
-                  stageName: 'First Round',
-                  nextStepName: 'Listen & Repeat',
-                );
-              },
-              child: const Text('Open'),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Open'));
-      await tester.pump(const Duration(milliseconds: 300));
-
-      final continueButton = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Continue'),
-      );
-      expect(continueButton.onPressed, isNotNull);
-
-      final doneButton = tester.widget<OutlinedButton>(
-        find.widgetWithText(OutlinedButton, 'Done'),
-      );
-      expect(doneButton.onPressed, isNotNull);
-    });
-
-    testWidgets('中文非末步骤使用简短的继续文案', (tester) async {
-      await tester.pumpWidget(
-        createTestApp(
-          Builder(
-            builder: (context) => StepCompleteDialog(
-              onResult: (_) {},
-              title: '完成',
-              nextStepName: '听写练习',
-            ),
-          ),
-          locale: const Locale('zh'),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(find.text('继续'), findsOneWidget);
-      expect(find.text('继续：听写练习'), findsNothing);
-    });
-
-    testWidgets('非末步骤 — 点击"继续"返回 continueNext', (tester) async {
-      StepCompleteResult? result;
-
-      await tester.pumpWidget(
-        createTestApp(
-          Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () async {
-                result = await showStepCompleteDialog(
-                  context: context,
-                  title: 'Listening sentence by sentence Complete',
-                  stepIndex: 0,
-                  totalSteps: 4,
-                  stageName: 'First Round',
-                  nextStepName: 'Listen & Repeat',
-                );
-              },
-              child: const Text('Open'),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Open'));
-      await tester.pump(const Duration(milliseconds: 300));
-
-      await tester.tap(find.text('Continue'));
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(result, isNotNull);
-      expect(result!.action, StepCompleteAction.continueNext);
     });
 
     testWidgets('非末步骤 — 点击"完成"返回 back', (tester) async {
@@ -164,7 +77,6 @@ void main() {
                   stepIndex: 0,
                   totalSteps: 4,
                   stageName: 'First Round',
-                  nextStepName: 'Listen & Repeat',
                 );
               },
               child: const Text('Open'),
@@ -197,7 +109,6 @@ void main() {
                   stepIndex: 0,
                   totalSteps: 2,
                   stageName: 'First Round',
-                  nextStepName: 'Next',
                 );
               },
               child: const Text('Open'),
@@ -276,6 +187,30 @@ void main() {
 
       expect(result, isNotNull);
       expect(result!.action, StepCompleteAction.back);
+    });
+
+    testWidgets('宽屏下卡片宽度有上限，不随窗口无限拉宽', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        createTestApp(
+          Builder(
+            builder: (context) => StepCompleteDialog(
+              onResult: (_) {},
+              title: 'Listening sentence by sentence Complete',
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(
+        tester.getSize(find.byType(CompletionHeroHeader)).width,
+        kCompletionDialogConstraints.maxWidth,
+      );
     });
   });
 }

@@ -8,7 +8,7 @@ import '../../models/audio_item.dart';
 import '../../models/media_engine_state.dart';
 import '../../models/sentence_playback_result.dart';
 import '../../models/word_highlight_binding.dart';
-import '../../services/background_audio_handler.dart';
+import '../../services/background_media_session.dart';
 import '../../services/echo_loop_media_handler.dart';
 import '../../services/app_logger.dart';
 import '../../services/media_kit_player_backend.dart';
@@ -27,7 +27,8 @@ MediaPlayerBackend Function() mediaBackendFactory(Ref ref) {
 
 /// 测试缝：默认读全局 router，测试 override 成纯 Dart router。
 @Riverpod(keepAlive: true)
-MediaSessionRouter mediaSessionRouter(Ref ref) => echoLoopMediaSessionRouter;
+MediaSessionRouter mediaSessionRouter(Ref ref) =>
+    backgroundMediaSessionCoordinator.router;
 
 @Riverpod(keepAlive: true)
 class MediaEngine extends _$MediaEngine {
@@ -39,6 +40,11 @@ class MediaEngine extends _$MediaEngine {
   int _rangeRequestId = 0;
   bool _hasActiveRangeRequest = false;
   Duration? _activeRangeStart;
+
+  /// 最近一次被取消的区间请求及其取消时刻的位置。返回日志用它，避免读到取消之后
+  /// （例如下一句 seek 之后）的实时位置。
+  int? _invalidatedRangeRequestId;
+  Duration? _invalidatedRangePosition;
 
   /// backend 上是否设置了区间原生终点；任何非区间播放前都必须撤销。
   bool _rangeEndArmed = false;
@@ -293,7 +299,7 @@ class MediaEngine extends _$MediaEngine {
     // media_kit 前台播放不依赖 AudioService；测试 fake backend 也不应触发
     // 真实平台媒体会话初始化，否则 flutter_tester 会访问不存在的平台插件。
     if (publishToSystemMediaSession && _backend is MediaKitPlayerBackend) {
-      retryEchoLoopAudioServiceOnPlayback();
+      retryBackgroundMediaSessionOnPlayback();
     }
     state = state.copyWith(
       isLoading: true,
@@ -493,6 +499,16 @@ class MediaEngine extends _$MediaEngine {
     'detach-screen',
     () => _detachFromScreen(reason: 'screen-release'),
   );
+
+  /// 卸载当前媒体并关闭其文件，保留 native Player 供后续复用。
+  ///
+  /// 页面退出只暂停播放，文件仍被占用；批量删除素材文件前调用，否则 Windows 上无法删除。
+  Future<void> unloadMedia() async {
+    await releaseFromScreen();
+    await _enqueueLifecycle('unload-media', () async {
+      await _backend?.stop();
+    });
+  }
 
   /// 释放页面所有权，但不销毁全局共享的 native Player。
   Future<void> _detachFromScreen({required String reason}) async {
@@ -714,18 +730,26 @@ class MediaEngine extends _$MediaEngine {
           '${end.inMilliseconds}ms speed=$speed',
     );
 
-    final setupResult = await _enqueueRangeControl(
-      'range-setup-$requestId',
-      () async {
-        final handler = _handler;
-        final backend = _backend;
-        if (handler == null || backend == null) {
-          return (
-            result: SentencePlaybackResult.cancelled,
-            backend: backend,
-            startWaiter: null,
-          );
-        }
+    final setupResult = await _enqueueRangeControl('range-setup-$requestId', () async {
+      final handler = _handler;
+      final backend = _backend;
+      if (handler == null || backend == null) {
+        return (
+          result: SentencePlaybackResult.cancelled,
+          backend: backend,
+          startWaiter: null,
+        );
+      }
+      if (!_isActiveRangeRequest(requestId)) {
+        return (
+          result: SentencePlaybackResult.cancelled,
+          backend: backend,
+          startWaiter: null,
+        );
+      }
+      _RangeStartWaiter? startWaiter;
+      try {
+        await handler.pauseBackend();
         if (!_isActiveRangeRequest(requestId)) {
           return (
             result: SentencePlaybackResult.cancelled,
@@ -733,71 +757,55 @@ class MediaEngine extends _$MediaEngine {
             startWaiter: null,
           );
         }
-        _RangeStartWaiter? startWaiter;
-        try {
-          await handler.pauseBackend();
-          if (!_isActiveRangeRequest(requestId)) {
-            return (
-              result: SentencePlaybackResult.cancelled,
-              backend: backend,
-              startWaiter: null,
-            );
-          }
-          await handler.setSpeed(speed);
-          if (!_isActiveRangeRequest(requestId)) {
-            return (
-              result: SentencePlaybackResult.cancelled,
-              backend: backend,
-              startWaiter: null,
-            );
-          }
-          // 旧终点可能早于新起点，seek 越过它会立即触发 EOF，必须先撤销。
-          await _disarmRangeEnd('range-setup-$requestId');
-          // 先订阅位置流，再发 seek，确保不会漏掉 seek 后首个有效位置事件。
-          startWaiter = _awaitRangeStartPosition(
-            backend,
-            start,
-            end,
-            requestId,
-          );
-          await handler.seek(start);
-          if (!_isActiveRangeRequest(requestId)) {
-            await startWaiter.cancel();
-            return (
-              result: SentencePlaybackResult.cancelled,
-              backend: backend,
-              startWaiter: null,
-            );
-          }
-          await _armRangeEnd(backend, end, requestId);
-          AppLogger.log(
-            'MediaEngine Range',
-            'seek-ack: id=$requestId targetStartMs=${start.inMilliseconds} '
-                'cachedPositionMs=${backend.position.inMilliseconds} '
-                'deltaMs=${backend.position.inMilliseconds - start.inMilliseconds} '
-                'sessionId=$rangeSessionId',
-          );
+        await handler.setSpeed(speed);
+        if (!_isActiveRangeRequest(requestId)) {
           return (
-            result: SentencePlaybackResult.completed,
-            backend: backend,
-            startWaiter: startWaiter,
-          );
-        } catch (error) {
-          await startWaiter?.cancel();
-          AppLogger.log(
-            'MediaEngine Range',
-            'failed: id=$requestId setup-error=$error',
-          );
-          await _disarmRangeEnd('range-setup-failed-$requestId');
-          _invalidateRangeRequest('setup-failed');
-          return (
-            result: SentencePlaybackResult.failed,
+            result: SentencePlaybackResult.cancelled,
             backend: backend,
             startWaiter: null,
           );
         }
-      },
-    );
+        // 旧终点可能早于新起点，seek 越过它会立即触发 EOF，必须先撤销。
+        await _disarmRangeEnd('range-setup-$requestId');
+        // 先订阅位置流，再发 seek，确保不会漏掉 seek 后首个有效位置事件。
+        startWaiter = _awaitRangeStartPosition(backend, start, end, requestId);
+        await handler.seek(start);
+        if (!_isActiveRangeRequest(requestId)) {
+          await startWaiter.cancel();
+          return (
+            result: SentencePlaybackResult.cancelled,
+            backend: backend,
+            startWaiter: null,
+          );
+        }
+        await _armRangeEnd(backend, end, requestId);
+        AppLogger.log(
+          'MediaEngine Range',
+          'seek-ack: id=$requestId targetStartMs=${start.inMilliseconds} '
+              'cachedPositionMs=${backend.position.inMilliseconds} '
+              'deltaMs=${backend.position.inMilliseconds - start.inMilliseconds} '
+              'sessionId=$rangeSessionId',
+        );
+        return (
+          result: SentencePlaybackResult.completed,
+          backend: backend,
+          startWaiter: startWaiter,
+        );
+      } catch (error) {
+        await startWaiter?.cancel();
+        AppLogger.log(
+          'MediaEngine Range',
+          'failed: id=$requestId setup-error=$error',
+        );
+        await _disarmRangeEnd('range-setup-failed-$requestId');
+        _invalidateRangeRequest('setup-failed');
+        return (
+          result: SentencePlaybackResult.failed,
+          backend: backend,
+          startWaiter: null,
+        );
+      }
+    });
 
     final backend = setupResult.backend;
     final startWaiter = setupResult.startWaiter;
@@ -871,10 +879,17 @@ class MediaEngine extends _$MediaEngine {
         }
       });
     }
+    // 被取消的请求以取消时刻的位置为准；此时 backend 可能已被下一句 seek 改写。
+    final cancelPosition =
+        result != SentencePlaybackResult.completed &&
+            _invalidatedRangeRequestId == requestId
+        ? _invalidatedRangePosition
+        : null;
+    final returnPosition = cancelPosition ?? backend.position;
     AppLogger.log(
       'MediaEngine Range',
-      'return: id=$requestId position=${backend.position.inMilliseconds}ms '
-          'result=$result',
+      'return: id=$requestId position=${returnPosition.inMilliseconds}ms '
+          'result=$result positionSource=${cancelPosition != null ? 'cancel' : 'live'}',
     );
     _completeRangeRequest(requestId);
     return result;
@@ -983,6 +998,8 @@ class MediaEngine extends _$MediaEngine {
   void _invalidateRangeRequest(String reason) {
     if (!_hasActiveRangeRequest) return;
     final previous = _rangeRequestId;
+    _invalidatedRangeRequestId = previous;
+    _invalidatedRangePosition = currentPosition;
     _rangeRequestId += 1;
     _hasActiveRangeRequest = false;
     _activeRangeStart = null;

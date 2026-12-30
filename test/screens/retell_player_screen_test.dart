@@ -1,4 +1,3 @@
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:echo_loop/providers/practice_media_split_provider.dart';
 import 'package:echo_loop/features/rating_prompt/data/rating_prompt_task_completion_store.dart';
 import 'package:echo_loop/features/rating_prompt/rating_prompt_providers.dart';
@@ -21,7 +20,6 @@ import 'package:echo_loop/models/sentence.dart';
 import 'package:echo_loop/models/retell_settings.dart';
 import 'package:echo_loop/widgets/common/shimmer_placeholder.dart';
 import 'package:echo_loop/features/auth/providers/auth_providers.dart';
-import 'package:echo_loop/features/subscription/providers/feature_access_provider.dart';
 import 'package:echo_loop/providers/sentence_translation_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Session, User;
 import 'package:echo_loop/models/speech_practice_models.dart';
@@ -29,9 +27,6 @@ import 'package:echo_loop/screens/retell_player_screen.dart';
 import 'package:echo_loop/screens/sentence_detail_screen.dart';
 import 'package:echo_loop/providers/learning_settings_provider.dart';
 import 'package:echo_loop/providers/new_user_guide_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
-import 'package:echo_loop/providers/audio_engine/foreground_audio_engine_provider.dart';
 import 'package:echo_loop/providers/media_engine/media_engine_provider.dart';
 import 'package:echo_loop/providers/media_engine/media_sense_group_range_playback.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
@@ -57,6 +52,7 @@ import 'package:echo_loop/widgets/common/countdown_ring.dart';
 import 'package:echo_loop/widgets/common/playback_controls.dart';
 import 'package:echo_loop/widgets/common/recording_button.dart';
 import 'package:echo_loop/widgets/common/masked_sentence_tile.dart';
+import 'package:echo_loop/widgets/common/paragraph_sentence_list_card.dart';
 import 'package:echo_loop/widgets/study/study_activity_detector.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -103,12 +99,11 @@ class _FakeSpeechPermissionService implements SpeechPermissionService {
       );
 
   @override
-  Future<SpeechPracticePermissionState> request({
-    required bool onlyMic,
-  }) async => const SpeechPracticePermissionState(
-    microphone: SpeechPracticePermissionStatus.granted,
-    speech: SpeechPracticePermissionStatus.granted,
-  );
+  Future<SpeechPracticePermissionState> request() async =>
+      const SpeechPracticePermissionState(
+        microphone: SpeechPracticePermissionStatus.granted,
+        speech: SpeechPracticePermissionStatus.granted,
+      );
 
   @override
   Future<void> openAppSettings() async {}
@@ -316,7 +311,6 @@ Future<List<Override>> _translationAvailableOverrides() async {
     sharedPreferencesProvider.overrideWithValue(prefs),
     isAuthenticatedProvider.overrideWithValue(true),
     supabaseSessionProvider.overrideWithValue(AsyncData<Session?>(_session())),
-    featureAccessProvider.overrideWith((ref, feature) => true),
   ];
 }
 
@@ -407,19 +401,9 @@ void main() {
 
     return ProviderScope(
       overrides: dedupeOverrides([
+        isAuthenticatedProvider.overrideWithValue(true),
         ...learningSettingsOverrides(),
         guideRegistryProvider.overrideWithValue(_SeenGuideRegistry()),
-        listeningPracticeProvider.overrideWith(
-          () => TestListeningPractice(
-            ListeningPracticeState(
-              sentences: testParagraphs.expand((p) => p).toList(),
-            ),
-          ),
-        ),
-        audioEngineProvider.overrideWith(() => TestAudioEngine()),
-        foregroundAudioEngineProvider.overrideWith(
-          () => TestForegroundAudioEngine(),
-        ),
         mediaEngineProvider.overrideWith(MediaEngine.new),
         learningProgressProvider.overrideWith(
           () => TestLearningProgressNotifier(),
@@ -480,6 +464,7 @@ void main() {
           extraOverrides: [
             retellReviewEvaluationProvider.overrideWith(() => reviewController),
             subscriptionAvailabilityProvider.overrideWithValue(true),
+            subscriptionEntitlementOverride(pro: false),
             sharedPreferencesProvider.overrideWithValue(prefs),
           ],
         ),
@@ -764,7 +749,7 @@ void main() {
         RetellPromptLanguage.translation,
       );
       expect(
-        find.text('AI translation quota used up. Tap to subscribe.'),
+        find.text('Not enough AI credits. Tap to upgrade.'),
         findsNWidgets(3),
       );
       expect(find.byType(AlertDialog), findsNothing);
@@ -1113,6 +1098,35 @@ void main() {
       expect(find.text('Recording...'), findsOneWidget);
     });
 
+    testWidgets('录音中检测到人声时录音按钮切换为声波条', (tester) async {
+      await tester.pumpWidget(
+        createTestWidget(
+          playerState: RetellPlayerState(
+            currentParagraphIndex: 0,
+            totalParagraphs: 1,
+            phase: RetellPhase.retelling,
+            settings: const RetellSettings(keywordMethod: KeywordMethod.random),
+          ),
+          recordingState: const RetellRecordingState(
+            phase: RetellRecordingPhase.recording,
+          ),
+          playerFactory: _StaticRetellPlayer.new,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final voiceBars = find.byKey(const ValueKey('recording-voice-bars'));
+      expect(voiceBars, findsNothing);
+
+      final notifier = ProviderScope.containerOf(
+        tester.element(find.byType(RecordingButton)),
+      ).read(retellRecordingControllerProvider.notifier);
+      notifier.state = notifier.state.copyWith(isVoiceActive: true);
+      await tester.pump();
+      expect(voiceBars, findsOneWidget);
+    });
+
     testWidgets('段间倒计时期间录音按钮可用，主按钮显示暂停与环形倒计时', (tester) async {
       await tester.pumpWidget(
         createTestWidget(
@@ -1445,82 +1459,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(player.postEvaluationPauseCalls, 1);
-    });
-
-    testWidgets('关闭复述评级时显示录音 badge 且段间停顿不传评分', (tester) async {
-      SharedPreferences.setMockInitialValues({
-        LearningSettingsKeys.retellAutoPlaybackPromptShown: true,
-        LearningSettingsKeys.autoPlayRetellRecordingAfterCompletion: true,
-        LearningSettingsKeys.retellRatingEnabled: false,
-      });
-      final prefs = await SharedPreferences.getInstance();
-      final service = _BlockingAudioPlaybackService();
-      final testParagraphs = createTestParagraphs();
-      final player = _StaticRetellPlayer(
-        RetellPlayerState(
-          currentParagraphIndex: 0,
-          totalParagraphs: testParagraphs.length,
-          phase: RetellPhase.retelling,
-          settings: const RetellSettings(
-            keywordMethod: KeywordMethod.random,
-            autoPlayRecordingAfterCompletion: true,
-          ),
-        ),
-        testParagraphs,
-        const {},
-      );
-      final recordingController = TestRetellRecordingController(
-        const RetellRecordingState(phase: RetellRecordingPhase.processing),
-      );
-
-      await tester.pumpWidget(
-        createTestWidget(
-          paragraphs: testParagraphs,
-          playerFactory: (_, __, ___) => player,
-          recordingState: const RetellRecordingState(
-            phase: RetellRecordingPhase.processing,
-          ),
-          extraOverrides: [
-            sharedPreferencesProvider.overrideWithValue(prefs),
-            initialLearningSettingsProvider.overrideWithValue(
-              LearningSettings.fromPrefsSync(prefs),
-            ),
-            retellRecordingPreviewProvider.overrideWithValue(
-              AudioPreviewController(service: service),
-            ),
-            retellRecordingControllerProvider.overrideWith(
-              () => recordingController,
-            ),
-          ],
-        ),
-      );
-      await tester.pump();
-
-      recordingController.setState(
-        const RetellRecordingState(
-          phase: RetellRecordingPhase.idle,
-          currentAttempt: SpeechPracticeAttempt(
-            promptId: 'retell:a1:0',
-            filePath: '/tmp/retell.m4a',
-            status: SpeechPracticeAttemptStatus.unavailable,
-          ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-
-      expect(service.playedFiles, ['/tmp/retell.m4a']);
-      expect(find.text('Recording'), findsOneWidget);
-      expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.volume_up_outlined), findsNothing);
-      expect(player.postEvaluationPauseCalls, 0);
-
-      service.playCompleter?.complete();
-      await tester.pumpAndSettle();
-
-      expect(find.byIcon(Icons.volume_up_outlined), findsOneWidget);
-      expect(player.postEvaluationPauseCalls, 1);
-      expect(player.lastPostEvaluationScore, isNull);
     });
 
     testWidgets('已开启自动回听时 badge 显示停止态，停止后才启动倒计时', (tester) async {
@@ -2122,4 +2060,48 @@ void main() {
       expect(trackingPlayer.waitingCalls, 0);
     });
   });
+
+  group('RetellPlayerScreen — 播放跟随', () {
+    testWidgets('播放句切到列表下方时，字幕列表滚动到当前句', (tester) async {
+      final paragraphs = [createTestSentences(count: 30)];
+      final initialState = RetellPlayerState(
+        currentParagraphIndex: 0,
+        totalParagraphs: paragraphs.length,
+        phase: RetellPhase.listening,
+        isPlaying: true,
+        playingSentenceIndex: 0,
+        displayMode: RetellDisplayMode.hideAll,
+        settings: const RetellSettings(keywordMethod: KeywordMethod.random),
+      );
+      final trackingPlayer = _TrackingRetellPlayer(
+        initialState,
+        paragraphs,
+        const {},
+      );
+
+      await tester.pumpWidget(
+        createTestWidget(
+          playerState: initialState,
+          paragraphs: paragraphs,
+          playerFactory: (_, __, ___) => trackingPlayer,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      trackingPlayer.emit(
+        trackingPlayer.state.copyWith(playingSentenceIndex: 15),
+      );
+      await tester.pumpAndSettle();
+
+      final sentenceFinder = find.byWidgetPredicate(
+        (w) => w is MaskedSentenceTile && w.sentence.index == 15,
+      );
+      expect(sentenceFinder, findsOneWidget, reason: '第 15 句应滚动到可见区域');
+      final list = tester.getRect(find.byType(ParagraphSentenceListCard));
+      final tile = tester.getRect(sentenceFinder);
+      expect(tile.top, greaterThanOrEqualTo(list.top));
+      expect(tile.bottom, lessThanOrEqualTo(list.bottom));
+    });
+  });
+
 }

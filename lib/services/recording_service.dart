@@ -10,15 +10,13 @@ import 'dart:math' as math;
 
 import '../models/speech_practice_models.dart';
 import 'app_logger.dart';
+import 'speech_vad_pipeline.dart';
 import '../services/speech_practice_platform.dart';
 
 /// 录音结果。
 class RecordingResult {
   /// 录音文件路径。
   final String? filePath;
-
-  /// 最终识别文本。
-  final String? finalTranscript;
 
   /// 错误码（null 表示成功）。
   final String? errorCode;
@@ -29,20 +27,13 @@ class RecordingResult {
   /// 本次录音实际计入统计的时长。
   final Duration recordedDuration;
 
-  /// 是否成功（有 final transcript 且无错误）。
-  bool get isSuccess => errorCode == null && finalTranscript != null;
-
   const RecordingResult({
     this.filePath,
-    this.finalTranscript,
     this.errorCode,
     this.errorMessage,
     this.recordedDuration = Duration.zero,
   });
 }
-
-/// 等待 final transcript 的超时时长。
-const _finalTranscriptTimeout = Duration(seconds: 5);
 
 /// 通用录音服务。
 ///
@@ -53,8 +44,6 @@ class RecordingService {
   final SpeechPracticeBackend _backend;
 
   StreamSubscription<SpeechPracticeEvent>? _eventSub;
-  Completer<SpeechPracticeEvent>? _finalEventCompleter;
-  String? _finalEventPromptId;
   final StreamController<SpeechPracticeEvent> _eventController =
       StreamController<SpeechPracticeEvent>.broadcast();
 
@@ -90,60 +79,35 @@ class RecordingService {
   /// 当前权限状态。
   SpeechPracticePermissionState get permissions => _permissions;
 
-  /// 原生事件流（partial transcript / speechStarted / silenceProgress）。
+  /// 原生录音事件流，语音活动事件由 Silero 生成。
   Stream<SpeechPracticeEvent> get events => _eventController.stream;
 
-  /// 确保已获取所需录音权限。
-  ///
-  /// [requirePlatformSpeechRecognition]：是否要求 iOS/macOS 平台原生
-  /// `SFSpeechRecognizer` 权限。仅当用户启用 ASR 且 backend 为
-  /// `AsrBackend.platform` 时为 true；关闭 ASR / Echo Loop 离线后端时为 false。
-  /// 为 false 时只检查麦克风权限，speech recognition 状态被忽略。
-  ///
+  /// 确保已获取麦克风权限。
   /// 每次都查询原生层获取实时权限状态，防止用户在系统设置中撤销权限后
   /// 缓存过期导致判断错误。
-  Future<bool> ensurePermissions({
-    required bool requirePlatformSpeechRecognition,
-  }) async {
+  Future<bool> ensurePermissions() async {
     if (!_backend.isSupported) return false;
 
     var perms = await _backend.getPermissionStatus();
-    if (!_isCovered(
-      perms,
-      requirePlatformSpeechRecognition: requirePlatformSpeechRecognition,
-    )) {
-      // 不需要平台 ASR 时只请求麦克风，避免触发无关的 SFSpeechRecognizer 弹窗
-      perms = await _backend.requestPermissions(
-        onlyMic: !requirePlatformSpeechRecognition,
-      );
+    if (!_isCovered(perms)) {
+      perms = await _backend.requestPermissions();
     }
     _permissions = perms;
-    return _isCovered(
-      perms,
-      requirePlatformSpeechRecognition: requirePlatformSpeechRecognition,
-    );
+    return _isCovered(perms);
   }
 
   /// 判断当前权限快照是否覆盖本次录音所需。
-  bool _isCovered(
-    SpeechPracticePermissionState perms, {
-    required bool requirePlatformSpeechRecognition,
-  }) {
-    final micOk = perms.microphone == SpeechPracticePermissionStatus.granted;
-    final speechOk =
-        !requirePlatformSpeechRecognition ||
-        perms.speech == SpeechPracticePermissionStatus.granted;
-    return micOk && speechOk;
+  bool _isCovered(SpeechPracticePermissionState perms) {
+    return perms.microphone == SpeechPracticePermissionStatus.granted;
   }
 
   /// 开始录音。
   ///
-  /// 自动执行 setRecognitionEnabled → 权限检查 → warmup → startSession。
-  /// [recognitionEnabled] 控制平台原生 ASR 是否启动（Apple Speech 时为 true）。
+  /// 自动执行权限检查 → warmup → startSession。
   /// 返回录音文件路径，失败时抛出 [SpeechPracticePlatformException]。
   Future<String> startRecording({
     required String promptId,
-    bool recognitionEnabled = false,
+    bool streamAudio = false,
   }) async {
     if (_disposed) {
       throw const SpeechPracticePlatformException(
@@ -174,7 +138,7 @@ class RecordingService {
     _cancelRequested = false;
     final operation = _startRecording(
       promptId: promptId,
-      recognitionEnabled: recognitionEnabled,
+      streamAudio: streamAudio,
     );
     _startOperation = operation;
     try {
@@ -186,25 +150,18 @@ class RecordingService {
 
   Future<String> _startRecording({
     required String promptId,
-    required bool recognitionEnabled,
+    required bool streamAudio,
   }) async {
     try {
       // 权限检查（必须在 warmup 之前，否则 iOS/macOS 原生 warmup
       // 会把 notDetermined 当作 denied 直接返回错误）。
-      // 仅在启用平台原生 ASR（recognitionEnabled == true）时才要求
-      // speech recognition 权限；纯录音 / Echo Loop 离线 ASR 只需 mic。
-      final granted = await ensurePermissions(
-        requirePlatformSpeechRecognition: recognitionEnabled,
-      );
+      final granted = await ensurePermissions();
       if (!granted) {
         throw const SpeechPracticePlatformException(
           'permissionDenied',
-          'Microphone or speech recognition permission denied.',
+          'Microphone permission denied.',
         );
       }
-
-      // 设置平台 ASR 模式（必须在 warmup 之前）
-      await _backend.setRecognitionEnabled(recognitionEnabled);
 
       // warmup 引擎
       await _backend.warmup();
@@ -214,7 +171,10 @@ class RecordingService {
       _eventSub ??= _backend.events.listen(_handleEvent);
 
       // 开始录音
-      final filePath = await _backend.startSession(promptId: promptId);
+      final filePath = await _backend.startSession(
+        promptId: promptId,
+        streamAudio: streamAudio,
+      );
       if (_cancelRequested || _disposed) {
         await _cancelBackendSession(filePath);
         throw const SpeechPracticePlatformException(
@@ -254,13 +214,11 @@ class RecordingService {
     }
   }
 
-  /// 停止录音，返回文件路径。不等待转录结果。
-  ///
-  /// 录音时长在此处计算，并由上层学习任务决定如何记录统计。
-  /// 调用后需调用 [waitForTranscript] 获取转录结果，或直接存录音。
+  /// 停止录音并返回文件路径与时长；转录由云端识别服务处理。
   Future<RecordingResult> stopSession({
     required String promptId,
     int? effectiveDurationMs,
+    SpeechVadPipeline? vadPipeline,
   }) async {
     AppLogger.log(
       'Recording',
@@ -286,9 +244,6 @@ class RecordingService {
         (startedAt == null
             ? 0
             : DateTime.now().difference(startedAt).inMilliseconds);
-    _finalEventPromptId = promptId;
-    _finalEventCompleter = Completer<SpeechPracticeEvent>();
-
     AppLogger.log('Recording', '│ backend.stopSession() ...');
     late final SpeechPracticeStopResult stopResult;
     try {
@@ -296,7 +251,6 @@ class RecordingService {
     } on Object catch (error, stackTrace) {
       _recordingPromptId = null;
       _recordingStartedAt = null;
-      _clearFinalCompleter();
       await _shutdown();
       AppLogger.log(
         'Recording',
@@ -319,6 +273,9 @@ class RecordingService {
       '└ stopSession done filePath=${filePath ?? '(null)'}',
     );
 
+    if (vadPipeline != null && filePath != null && filePath.isNotEmpty) {
+      await _trimRecording(filePath, vadPipeline);
+    }
     final recordedDuration = Duration(milliseconds: math.max(0, durationMs));
     return RecordingResult(
       filePath: filePath,
@@ -326,95 +283,28 @@ class RecordingService {
     );
   }
 
-  /// 等待转录结果并释放引擎。
-  ///
-  /// 必须在 [stopSession] 之后调用。等待平台或离线引擎返回 finalTranscript。
-  Future<RecordingResult> waitForTranscript({
-    required String filePath,
-    Duration? timeout,
-  }) async {
-    try {
-      final effectiveTimeout = timeout ?? _finalTranscriptTimeout;
-      AppLogger.log(
-        'Recording',
-        '┌ waitForTranscript timeout=${effectiveTimeout.inSeconds}s ...',
-      );
-      final completer = _finalEventCompleter;
-      if (completer == null) {
-        return RecordingResult(
-          filePath: filePath,
-          errorCode: 'invalidState',
-          errorMessage: 'Transcript wait was not started.',
+  /// 停止原生采集后等待本轮推理完成，回放和上传共用同一份文件。
+  Future<void> _trimRecording(
+    String filePath,
+    SpeechVadPipeline vadPipeline,
+  ) async {
+    await vadPipeline.drain();
+    final range = vadPipeline.trimRange;
+    if (range == null || _cancelRequested || _currentFilePath != filePath) {
+      AppLogger.log('RecordingDiag', '保留原录音：无可用语音范围或录音已取消');
+    } else if (range.startMs == 0 && range.endMs == range.inputMs) {
+      AppLogger.log('RecordingDiag', '保留完整语音 inputMs=${range.inputMs}');
+    } else {
+      try {
+        final result = await _backend.trimRecording(filePath, range);
+        AppLogger.log('RecordingDiag', 'Silero 裁剪 range=$range $result');
+      } on SpeechPracticePlatformException catch (error) {
+        AppLogger.log(
+          'RecordingDiag',
+          '裁剪失败，保留原录音 range=$range code=${error.code}',
         );
       }
-      final event = await completer.future.timeout(effectiveTimeout);
-      _clearFinalCompleter();
-      await _shutdown();
-
-      AppLogger.log(
-        'Recording',
-        '│ final event type=${event.type.name} '
-            'transcriptLen=${event.transcript?.trim().length ?? 0} '
-            'errorCode=${event.errorCode ?? '(null)'}',
-      );
-
-      if (event.type == SpeechPracticeEventType.error) {
-        AppLogger.log('Recording', '└ waitForTranscript: ASR error');
-        return RecordingResult(
-          filePath: filePath,
-          errorCode: event.errorCode,
-          errorMessage: event.errorMessage,
-        );
-      }
-
-      AppLogger.log('Recording', '└ waitForTranscript: done');
-      return RecordingResult(
-        filePath: filePath,
-        finalTranscript: (event.transcript ?? '').trim(),
-      );
-    } on TimeoutException {
-      _clearFinalCompleter();
-      await _shutdown();
-      AppLogger.log('Recording', '└ waitForTranscript: timeout');
-      return RecordingResult(
-        filePath: filePath,
-        errorCode: 'timeout',
-        errorMessage: 'Final transcript timed out.',
-      );
-    } on SpeechPracticePlatformException catch (e) {
-      _clearFinalCompleter();
-      await _shutdown();
-      AppLogger.log(
-        'Recording',
-        '└ waitForTranscript: platform ${e.code} ${e.message}',
-      );
-      return RecordingResult(
-        filePath: filePath,
-        errorCode: e.code,
-        errorMessage: e.message,
-      );
     }
-  }
-
-  /// 停止录音并等待转录（便捷方法，保持向后兼容）。
-  Future<RecordingResult> stopRecording({
-    required String promptId,
-    int? effectiveDurationMs,
-  }) async {
-    final stopResult = await stopSession(
-      promptId: promptId,
-      effectiveDurationMs: effectiveDurationMs,
-    );
-    if (stopResult.errorCode != null) return stopResult;
-    final filePath = stopResult.filePath;
-    if (filePath == null || filePath.isEmpty) {
-      await _shutdown();
-      return const RecordingResult(
-        errorCode: 'noFile',
-        errorMessage: 'Recording file missing.',
-      );
-    }
-    return waitForTranscript(filePath: filePath);
   }
 
   /// 取消当前录音并释放麦克风。
@@ -435,7 +325,6 @@ class RecordingService {
     if (promptId == null) {
       final filePath = discardStoppedRecording ? _currentFilePath : null;
       if (discardStoppedRecording) _currentFilePath = null;
-      _completeTranscriptWaitAsCancelled();
       if (filePath != null && filePath.isNotEmpty) {
         await deleteRecording(filePath);
       }
@@ -445,8 +334,6 @@ class RecordingService {
 
     _recordingPromptId = null;
     _recordingStartedAt = null;
-
-    _completeTranscriptWaitAsCancelled();
 
     try {
       await _backend.cancelSession();
@@ -493,7 +380,6 @@ class RecordingService {
     await cancelRecording();
     await _eventSub?.cancel();
     _eventSub = null;
-    _completeTranscriptWaitAsCancelled();
     await _eventController.close();
     if (_backend.isSupported) await _backend.shutdown();
   }
@@ -512,48 +398,15 @@ class RecordingService {
     }
   }
 
-  void _clearFinalCompleter() {
-    _finalEventCompleter = null;
-    _finalEventPromptId = null;
-  }
-
-  void _completeTranscriptWaitAsCancelled() {
-    final completer = _finalEventCompleter;
-    if (completer != null && !completer.isCompleted) {
-      completer.complete(
-        SpeechPracticeEvent(
-          type: SpeechPracticeEventType.error,
-          promptId: _finalEventPromptId ?? '',
-          errorCode: 'cancelled',
-          errorMessage: 'Recording was cancelled.',
-        ),
+  void _handleEvent(SpeechPracticeEvent event) {
+    if (event.type != SpeechPracticeEventType.realtimeAudioChunk) {
+      AppLogger.log(
+        'Recording',
+        '│ event type=${event.type.name} promptId=${event.promptId} '
+            'transcriptLen=${event.transcript?.trim().length ?? 0} '
+            'errorCode=${event.errorCode ?? '(null)'}',
       );
     }
-    _clearFinalCompleter();
-  }
-
-  void _handleEvent(SpeechPracticeEvent event) {
-    AppLogger.log(
-      'Recording',
-      '│ event type=${event.type.name} promptId=${event.promptId} '
-          'transcriptLen=${event.transcript?.trim().length ?? 0} '
-          'errorCode=${event.errorCode ?? '(null)'} '
-          'silenceMs=${event.silenceDuration?.inMilliseconds ?? -1}',
-    );
-    switch (event.type) {
-      case SpeechPracticeEventType.partialTranscriptUpdated ||
-          SpeechPracticeEventType.speechStarted ||
-          SpeechPracticeEventType.silenceProgress:
-        // 转发给调用方
-        _eventController.add(event);
-      case SpeechPracticeEventType.finalTranscriptReady ||
-          SpeechPracticeEventType.error:
-        final completer = _finalEventCompleter;
-        if (_finalEventPromptId == event.promptId &&
-            completer != null &&
-            !completer.isCompleted) {
-          completer.complete(event);
-        }
-    }
+    _eventController.add(event);
   }
 }

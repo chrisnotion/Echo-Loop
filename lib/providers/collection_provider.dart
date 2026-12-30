@@ -8,16 +8,17 @@ import '../database/app_database.dart' as db;
 import '../database/providers.dart';
 import '../features/collection_cover/collection_cover_edit.dart';
 import '../features/collection_cover/collection_cover_store.dart';
+import '../features/manual_order/collection_list_preferences.dart';
+import '../features/manual_order/collection_order_key.dart';
+import '../features/manual_order/manual_order.dart';
+import '../features/user_preferences/domain/user_preferences_sync_events.dart';
 import '../models/collection.dart';
 import '../services/app_logger.dart';
 import 'audio_library_provider.dart';
 
 part 'collection_provider.g.dart';
 
-/// 合集排序方式持久化存储键
-const _collectionSortTypeKey = 'collection_sort_type';
-
-enum CollectionSortType { nameAsc, nameDesc, dateAsc, dateDesc }
+enum CollectionSortType { nameAsc, nameDesc, dateAsc, dateDesc, manual }
 
 /// 把持久化字符串解析为 [CollectionSortType]
 ///
@@ -36,6 +37,9 @@ class CollectionState {
   final bool isLoading;
   final CollectionSortType sortType;
 
+  /// 手动排序的完整顺序（[CollectionOrderKey]）；切换到其它排序方式后仍保留。
+  final List<String> manualOrder;
+
   /// 缓存每个合集的音频 ID 列表（从 junction 表加载）
   final Map<String, List<String>> audioIdsMap;
 
@@ -43,10 +47,19 @@ class CollectionState {
     this.rawCollections = const [],
     this.isLoading = false,
     this.sortType = CollectionSortType.dateDesc,
+    this.manualOrder = const [],
     this.audioIdsMap = const {},
   });
 
   bool get isEmpty => rawCollections.isEmpty;
+
+  /// 资源库等首次资料补全后再展示订阅卡片。发现页仍能读取订阅关系。
+  List<Collection> get libraryCollections =>
+      collections.where((c) => !c.isAwaitingLibraryContent).toList();
+
+  /// 加载中且没有可展示的合集（首次加载或空库刷新）。已有合集时的后台刷新保留列表，
+  /// 不应替换为加载占位，否则同步刷新时资源库会闪成空白。
+  bool get isLoadingWithoutContent => isLoading && isEmpty;
 
   /// 获取合集的音频 ID 列表
   List<String> getAudioIds(String collectionId) {
@@ -79,7 +92,7 @@ class CollectionState {
           .where((c) => c.id == collectionId)
           .firstOrNull;
       if (collection != null &&
-          (collection.isCommunity || collection.isPodcast)) {
+          (collection.isCommunity || collection.isSubscription)) {
         return collection;
       }
     }
@@ -118,6 +131,8 @@ class CollectionState {
         sorted.sort((a, b) => a.createdDate.compareTo(b.createdDate));
       case CollectionSortType.dateDesc:
         sorted.sort((a, b) => b.createdDate.compareTo(a.createdDate));
+      case CollectionSortType.manual:
+        _sortManually(sorted);
     }
     // 置顶项始终排在最前面（稳定排序保持原有顺序）
     sorted.sort((a, b) {
@@ -127,16 +142,28 @@ class CollectionState {
     return sorted;
   }
 
+  /// 按手动顺序排列；尚未排过序的新合集放在最前面，便于用户发现。
+  void _sortManually(List<Collection> collections) {
+    final ranks = {for (final (index, key) in manualOrder.indexed) key: index};
+    int rankOf(Collection c) => ranks[CollectionOrderKey.of(c)] ?? -1;
+    collections.sort((a, b) {
+      final byRank = rankOf(a).compareTo(rankOf(b));
+      return byRank != 0 ? byRank : b.createdDate.compareTo(a.createdDate);
+    });
+  }
+
   CollectionState copyWith({
     List<Collection>? rawCollections,
     bool? isLoading,
     CollectionSortType? sortType,
+    List<String>? manualOrder,
     Map<String, List<String>>? audioIdsMap,
   }) {
     return CollectionState(
       rawCollections: rawCollections ?? this.rawCollections,
       isLoading: isLoading ?? this.isLoading,
       sortType: sortType ?? this.sortType,
+      manualOrder: manualOrder ?? this.manualOrder,
       audioIdsMap: audioIdsMap ?? this.audioIdsMap,
     );
   }
@@ -144,35 +171,46 @@ class CollectionState {
 
 @Riverpod(keepAlive: true)
 class CollectionList extends _$CollectionList {
+  /// 列表偏好的变更次数，用于丢弃晚于用户操作返回的异步读取。
+  int _listPreferencesRevision = 0;
+
+  /// 文件顺序的变更次数，用于发现加载期间发生的拖拽。
+  int _itemOrderRevision = 0;
+
   @override
   CollectionState build() {
-    // 异步恢复持久化的排序方式（独立于合集数据加载）
-    _loadSortType();
+    // 异步恢复持久化的排序方式与手动顺序（独立于合集数据加载）
+    reloadListPreferences();
     return const CollectionState();
   }
 
-  /// 从 SharedPreferences 恢复上次选择的排序方式
+  /// 从 SharedPreferences 恢复排序方式与手动顺序；云端偏好写回后也由此刷新。
   ///
   /// 非法或缺省值回退到默认 [CollectionSortType.dateDesc]。
-  Future<void> _loadSortType() async {
+  Future<void> reloadListPreferences() async {
+    final revision = ++_listPreferencesRevision;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      state = state.copyWith(
-        sortType: collectionSortTypeFromName(
-          prefs.getString(_collectionSortTypeKey),
-        ),
+      final stored = CollectionListPreferences(
+        await SharedPreferences.getInstance(),
       );
-    } catch (_) {
+      if (revision != _listPreferencesRevision) return;
+      state = state.copyWith(
+        sortType: collectionSortTypeFromName(stored.sortType),
+        manualOrder: stored.manualOrder,
+      );
+    } catch (error) {
       // 读取失败（如 prefs 不可用）：保持默认排序，不影响合集加载
+      AppLogger.log('ManualOrder', '合集排序偏好读取失败 error=$error');
     }
   }
 
   Future<void> loadCollections() async {
     state = state.copyWith(isLoading: true);
+    final itemOrderRevision = _itemOrderRevision;
 
     try {
       final dao = ref.read(collectionDaoProvider);
-      final dbCollections = await dao.getAllActive();
+      final dbCollections = await dao.getAllVisible();
       AppLogger.log(
         'StartupLoad',
         'collections query ok: dbRows=${dbCollections.length}',
@@ -194,8 +232,24 @@ class CollectionList extends _$CollectionList {
               authorNickname: row.authorNickname,
               publishedAt: row.publishedAt,
               deprecatedAt: row.deprecatedAt,
+              communityContentPending: row.communityContentPending,
+              itemOrderMode: CollectionItemOrderMode.fromString(
+                row.itemOrderMode,
+              ),
               localCoverPath: row.localCoverPath,
               podcastInputUrl: row.podcastInputUrl,
+              cloudFolder: switch ((
+                row.cloudProvider,
+                row.cloudAccountId,
+                row.cloudFolderPath,
+              )) {
+                (final provider?, final accountId?, final path?) => (
+                  provider: provider,
+                  accountId: accountId,
+                  path: path,
+                ),
+                _ => null,
+              },
               podcastFeedUrl: row.podcastFeedUrl,
               podcastMetaJson: row.podcastMetaJson,
               podcastLastRefreshedAt: row.podcastLastRefreshedAt,
@@ -210,7 +264,15 @@ class CollectionList extends _$CollectionList {
         audioIdsMap[c.id] = await dao.getAudioIds(c.id);
       }
 
+      // 读取期间用户调整过文件顺序时，已读到的顺序可能过期，重新读取。
+      if (itemOrderRevision != _itemOrderRevision) {
+        return await loadCollections();
+      }
+
       final localCount = collections.where((c) => !c.isCommunity).length;
+      final awaitingContentCount = collections
+          .where((c) => c.isAwaitingLibraryContent)
+          .length;
       final communityCount = collections.where((c) => c.isCommunity).length;
       final deprecatedCount = collections.where((c) => c.isDeprecated).length;
       final linkedAudioCount = audioIdsMap.values.fold<int>(
@@ -221,6 +283,7 @@ class CollectionList extends _$CollectionList {
         'StartupLoad',
         'collections mapped: visible=${collections.length}, local=$localCount, '
             'community=$communityCount, deprecated=$deprecatedCount, '
+            'awaitingContent=$awaitingContentCount, '
             'linkedAudios=$linkedAudioCount',
       );
 
@@ -274,7 +337,7 @@ class CollectionList extends _$CollectionList {
     ref.read(analyticsServiceProvider).track(Events.collectionCreate);
   }
 
-  /// 编辑本地合集的名称与封面（合集菜单「编辑」）。
+  /// 编辑本地与网盘合集的名称与封面（合集菜单「编辑」）。
   ///
   /// 换图时新文件写入成功且数据库更新后才删除旧文件；写库失败则删除新文件、保留旧封面。
   /// 名称与封面都未变化时不写库，也不刷新「更新于」时间。
@@ -287,8 +350,8 @@ class CollectionList extends _$CollectionList {
     if (current == null) {
       throw StateError('合集不存在: $id');
     }
-    if (!current.isLocal) {
-      throw ArgumentError.value(id, 'id', '只有本地合集可以编辑封面');
+    if (!current.canEditCover) {
+      throw ArgumentError.value(id, 'id', '此合集不支持编辑封面');
     }
     if (name == current.name && cover is CollectionCoverUnchanged) {
       AppLogger.log('CollectionCover', 'update skipped, unchanged: id=$id');
@@ -458,9 +521,43 @@ class CollectionList extends _$CollectionList {
     await _touchCollectionUpdatedAt(collectionId, audioIdsMap: newMap);
   }
 
+  /// 从当前合集移除音频；若它不再属于任何合集，则清理音频及其关联数据。
+  Future<void> removeAudioFromCollectionAndCleanupOrphan(
+    String collectionId,
+    String audioId,
+  ) async {
+    await removeAudiosFromCollectionAndCleanupOrphans(collectionId, {audioId});
+  }
+
+  /// 批量从当前合集移除音频，并清理不再属于任何合集的音频及关联数据。
+  Future<void> removeAudiosFromCollectionAndCleanupOrphans(
+    String collectionId,
+    Set<String> audioIds,
+  ) async {
+    if (audioIds.isEmpty) return;
+
+    final collectionAudioIds =
+        state.audioIdsMap[collectionId]?.toSet() ?? <String>{};
+    final idsToRemove = audioIds.intersection(collectionAudioIds);
+    if (idsToRemove.isEmpty) return;
+
+    final audioIdsInOtherCollections = state.audioIdsMap.entries
+        .where((entry) => entry.key != collectionId)
+        .expand((entry) => entry.value)
+        .toSet();
+    final orphanAudioIds = idsToRemove.difference(audioIdsInOtherCollections);
+
+    await removeAudiosFromCollection(collectionId, idsToRemove);
+    if (orphanAudioIds.isNotEmpty) {
+      await ref
+          .read(audioLibraryProvider.notifier)
+          .removeAudioItems(orphanAudioIds);
+    }
+  }
+
   /// 从指定合集中批量移除多个音频引用。
   ///
-  /// 用于合集详情页的多选删除「仅从合集移除」分支。DAO 单条 SQL 删除 junction，
+  /// 只解除当前合集关联的基础操作。DAO 单条 SQL 删除 junction，
   /// 内存 `audioIdsMap` 只更新一次，避免逐条 [removeAudioFromCollection] 触发多次
   /// state 重建。
   Future<void> removeAudiosFromCollection(
@@ -538,11 +635,121 @@ class CollectionList extends _$CollectionList {
     }
   }
 
-  /// 设置并持久化排序方式
+  /// 设置并持久化排序方式。首次选择手动排序时，以当前显示的顺序作为起点。
   Future<void> setSortType(CollectionSortType type) async {
+    if (type == CollectionSortType.manual && state.manualOrder.isEmpty) {
+      return reorderCollections(state.collections);
+    }
+    _listPreferencesRevision++;
     state = state.copyWith(sortType: type);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_collectionSortTypeKey, type.name);
+    await _saveListPreferences();
+  }
+
+  /// 保存拖拽后的合集顺序，并切换到手动排序。
+  ///
+  /// [reordered] 是界面上展示的合集；未展示的合集保留原来的位置。
+  Future<void> reorderCollections(List<Collection> reordered) async {
+    _listPreferencesRevision++;
+    state = state.copyWith(
+      sortType: CollectionSortType.manual,
+      manualOrder: mergeManualOrder(
+        previous: state.manualOrder,
+        reordered: reordered.map(CollectionOrderKey.of).toList(),
+      ),
+    );
+    AppLogger.log(
+      'ManualOrder',
+      '合集顺序已调整 visible=${reordered.length} '
+          'total=${state.manualOrder.length}',
+    );
+    await _saveListPreferences();
+  }
+
+  Future<void> _saveListPreferences() async {
+    final sortType = state.sortType;
+    final manualOrder = state.manualOrder;
+    final stored = CollectionListPreferences(
+      await SharedPreferences.getInstance(),
+    );
+    await stored.saveSortType(sortType.name);
+    if (manualOrder.isNotEmpty) await stored.saveManualOrder(manualOrder);
+    userPreferencesSyncEvents.notifyLocalChange();
+  }
+
+  /// 合集内文件切换到手动排序。
+  ///
+  /// 曾经手动排过序时恢复原来的顺序，否则以当前显示的 [displayedItemIds] 作为起点。
+  Future<void> activateManualItemOrder(
+    String collectionId,
+    List<String> displayedItemIds,
+  ) async {
+    final mode = getCollectionById(collectionId)?.itemOrderMode;
+    if (mode == null || mode == CollectionItemOrderMode.manual) return;
+    await _saveItemOrder(
+      collectionId,
+      CollectionItemOrderMode.manual,
+      mode == CollectionItemOrderMode.automatic ? displayedItemIds : const [],
+    );
+  }
+
+  /// 合集内文件改用全局排序方式，保留手动顺序供以后恢复。
+  Future<void> deactivateManualItemOrder(String collectionId) async {
+    final mode = getCollectionById(collectionId)?.itemOrderMode;
+    if (mode != CollectionItemOrderMode.manual) return;
+    await _saveItemOrder(
+      collectionId,
+      CollectionItemOrderMode.manualInactive,
+      const [],
+    );
+  }
+
+  /// 保存拖拽后的文件顺序。顺序只属于本机自建合集，不参与同步。
+  Future<void> reorderItems(String collectionId, List<String> reorderedIds) =>
+      _saveItemOrder(
+        collectionId,
+        CollectionItemOrderMode.manual,
+        reorderedIds,
+      );
+
+  /// 先更新界面再写库，避免落下时条目跳回原位；写库失败时恢复数据库中的顺序并抛出。
+  Future<void> _saveItemOrder(
+    String collectionId,
+    CollectionItemOrderMode mode,
+    List<String> reorderedIds,
+  ) async {
+    final orderedItemIds = mergeManualOrder(
+      previous: state.getAudioIds(collectionId),
+      reordered: reorderedIds,
+    );
+    _itemOrderRevision++;
+    state = state.copyWith(
+      rawCollections: [
+        for (final c in state.rawCollections)
+          c.id == collectionId ? c.copyWith(itemOrderMode: mode) : c,
+      ],
+      audioIdsMap: {...state.audioIdsMap, collectionId: orderedItemIds},
+    );
+    try {
+      await ref
+          .read(collectionDaoProvider)
+          .saveItemOrder(
+            collectionId,
+            itemOrderMode: mode.name,
+            orderedItemIds: orderedItemIds,
+          );
+      AppLogger.log(
+        'ManualOrder',
+        '文件顺序已保存 collectionId=$collectionId mode=${mode.name} '
+            'count=${orderedItemIds.length}',
+      );
+    } catch (error) {
+      AppLogger.log(
+        'ManualOrder',
+        '文件顺序保存失败 collectionId=$collectionId error=$error',
+      );
+      await loadCollections();
+      rethrow;
+    }
   }
 
   /// 将 Collection 模型写入 Drift 数据库
@@ -564,6 +771,9 @@ class CollectionList extends _$CollectionList {
         deprecatedAt: Value(collection.deprecatedAt),
         localCoverPath: Value(collection.localCoverPath),
         podcastInputUrl: Value(collection.podcastInputUrl),
+        cloudProvider: Value(collection.cloudFolder?.provider),
+        cloudAccountId: Value(collection.cloudFolder?.accountId),
+        cloudFolderPath: Value(collection.cloudFolder?.path),
         podcastFeedUrl: Value(collection.podcastFeedUrl),
         podcastMetaJson: Value(collection.podcastMetaJson),
         podcastLastRefreshedAt: Value(collection.podcastLastRefreshedAt),

@@ -108,8 +108,7 @@ class PodcastSearchResult {
 /// 用户粘贴链接」三种来源共用同一预览页与订阅主干：
 /// - 展示字段（[title]/[imageUrl]/[description]/[author]）供 header 首帧渲染，
 ///   feed 拉取成功后再用 [PodcastFeedMeta] 覆盖。
-/// - [subscriptionInputUrl] 作为订阅输入 URL（交给 `createAndFetch`）与预览
-///   provider 的 family key：RSS 优先，否则 Apple 链接。
+/// - [subscriptionInputUrl] 用于预览；[sourceUrlForSubscription] 用于订阅。
 class PodcastPreviewArg {
   final String title;
   final String? imageUrl;
@@ -122,6 +121,9 @@ class PodcastPreviewArg {
   /// Apple Podcasts 网页地址，无 RSS 时用于解析。
   final String? applePodcastUrl;
 
+  /// 用户粘贴的来源链接，保留它的原始写法。
+  final String? sourceUrl;
+
   const PodcastPreviewArg({
     required this.title,
     this.imageUrl,
@@ -129,14 +131,42 @@ class PodcastPreviewArg {
     this.author,
     this.feedUrl,
     this.applePodcastUrl,
+    this.sourceUrl,
   });
 
-  /// 订阅输入 URL / 预览 provider family key：RSS 优先，否则 Apple。
+  /// 预览 provider family key：RSS 优先，否则 Apple。
   String get subscriptionInputUrl {
     final feed = feedUrl?.trim() ?? '';
     if (feed.isNotEmpty) return feed;
     return applePodcastUrl?.trim() ?? '';
   }
+
+  /// 订阅保留用户选中的来源地址。
+  String get sourceUrlForSubscription {
+    final pasted = sourceUrl?.trim() ?? '';
+    if (pasted.isNotEmpty) return pasted;
+    final apple = applePodcastUrl?.trim() ?? '';
+    return apple.isNotEmpty ? apple : subscriptionInputUrl;
+  }
+}
+
+/// 订阅前已从搜索/精选/预览得到的展示信息。
+///
+/// 合集创建时即用它展示，无需等待 Feed 拉取；Feed 元信息与单集在后台补全后覆盖。
+class PodcastSubscriptionSeed {
+  final String title;
+  final String? imageUrl;
+  final String? description;
+
+  /// 已知 RSS 地址；为空时创建前需先解析订阅输入 URL。
+  final String? feedUrl;
+
+  const PodcastSubscriptionSeed({
+    required this.title,
+    this.imageUrl,
+    this.description,
+    this.feedUrl,
+  });
 }
 
 /// 单个 podcast episode

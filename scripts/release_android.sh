@@ -105,7 +105,7 @@ fi
 # 安装包名字只用 versionName。versionCode 已经隐藏在 APK 元数据里，
 # 对外分发不需要暴露。同 versionName 重发会覆盖。
 VERSION="${BUILD_NAME}"
-ARCH="arm64"
+ARCH="arm64-v8a"
 APK_NAME="Echo-Loop-${VERSION}-${ARCH}.apk"
 APK_PATH="build/release/$APK_NAME"
 
@@ -123,7 +123,11 @@ if [[ "$SKIP_BUILD" == false ]]; then
 
   log "Building release APK..."
   [[ -f "$ENV_FILE" ]] || fail "$ENV_FILE not found. Copy .dev.env.template to $ENV_FILE and fill in values."
-  DART_DEFINES=("--dart-define-from-file=$ENV_FILE")
+  # 本脚本产出直装 APK，渠道与 CI 的 APK 构建保持一致
+  DART_DEFINES=(
+    "--dart-define-from-file=$ENV_FILE"
+    "--dart-define=DISTRIBUTION_CHANNEL=direct"
+  )
 
   FLUTTER_ARGS=(
     build

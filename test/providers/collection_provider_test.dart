@@ -149,6 +149,49 @@ void main() {
       );
     }
 
+    test('名称仍是占位的社区订阅等资料补全后再展示，已有名称的订阅立即展示', () {
+      final podcast = Collection(
+        id: 'podcast',
+        name: Collection.syncedPodcastPlaceholderName,
+        createdDate: now,
+        source: CollectionSource.podcast,
+      );
+      final placeholder = Collection(
+        id: 'placeholder',
+        name: Collection.syncedCommunityPlaceholderName,
+        createdDate: now,
+        source: CollectionSource.community,
+        communityContentPending: true,
+      );
+      final named = Collection(
+        id: 'named',
+        name: '共享合集',
+        createdDate: now,
+        source: CollectionSource.community,
+        communityContentPending: true,
+      );
+      final pending = CollectionState(
+        rawCollections: [podcast, placeholder, named],
+      );
+      expect(pending.rawCollections, hasLength(3));
+      expect(pending.collections, hasLength(3));
+      expect(pending.libraryCollections.map((collection) => collection.id), [
+        'named',
+      ]);
+
+      final ready = CollectionState(
+        rawCollections: [
+          podcast.copyWith(name: '播客标题', podcastMetaJson: '{}'),
+          placeholder.copyWith(communityContentPending: false),
+          named.copyWith(communityContentPending: false),
+        ],
+      );
+      expect(
+        ready.libraryCollections.map((collection) => collection.id),
+        unorderedEquals(['podcast', 'placeholder', 'named']),
+      );
+    });
+
     group('默认值', () {
       test('所有默认值符合预期', () {
         const state = CollectionState();

@@ -20,7 +20,7 @@ import '../../models/word_highlight_binding.dart';
 import '../../services/app_logger.dart';
 import '../../services/study_session_timer.dart';
 import '../../services/storage_service.dart';
-import '../audio_engine/audio_engine_provider.dart';
+import '../audio_sentences_provider.dart';
 import '../listening_practice/bookmark_manager.dart';
 import '../favorite_sentence_lifecycle_provider.dart';
 import '../listening_practice/playback_reducer.dart';
@@ -29,14 +29,15 @@ import '../listening_practice/sentence_tracker.dart';
 import '../media_engine/media_engine_provider.dart';
 import '../media_engine/media_sense_group_range_playback.dart';
 import '../settings_provider.dart';
+import '../../models/sentence_playback_ranges.dart';
+import '../sentence_playback_ranges_resolver.dart';
 
 final mediaPlaybackProvider =
     NotifierProvider<MediaPlayback, MediaPlaybackState>(MediaPlayback.new);
 
 /// media_kit 随心听控制器。
 ///
-/// 音频与视频随心听共用此控制器，由 [MediaEngine] 统一驱动播放；其他学习任务继续
-/// 使用 ListeningPractice 和 AudioEngine。
+/// 音频与视频随心听共用此控制器，由 [MediaEngine] 统一驱动播放。
 class MediaPlayback extends Notifier<MediaPlaybackState> {
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<bool>? _playingSub;
@@ -100,6 +101,9 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     _studySessionTimer?.setPlaybackActive(state.isPlaying);
     return generation;
   }
+
+  /// 随心听页面本次累计的有效学习时长。
+  Duration get elapsed => _studySessionTimer?.elapsed ?? Duration.zero;
 
   /// 标记媒体随心听页面上的用户活动。
   void markStudyActivity() {
@@ -343,6 +347,16 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
       state.playlistMode == PlaylistMode.bookmarks ||
       state.settings.loopSentence;
 
+  /// 按当前设置与素材类型解析句子播放范围；播放间隔关闭时保持原始 cue 边界。
+  SentencePlaybackRanges _playbackRanges() {
+    final item = state.audioItem;
+    return playbackRangesFor(
+      settings: ref.read(appSettingsProvider),
+      mediaType: item?.mediaType ?? MediaType.audio,
+      sentences: state.sentences,
+    );
+  }
+
   int? get _currentPos => state.currentPlayablePosition;
 
   /// 准备随心听媒体及其业务数据。
@@ -372,6 +386,11 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     _playbackGen++;
     _pauseAfterPosition = null;
     _pendingFullSentenceFocus = null;
+    if (state.audioItem?.id != item.id) {
+      // 控制器跨媒体复用；上一个媒体的续播位置和播完标记不能决定新媒体的起播点。
+      _sentenceResumePosition = null;
+      _awaitingReplayFromStart = false;
+    }
     await _positionSub?.cancel();
     await _playingSub?.cancel();
     await _landscapeVideoSub?.cancel();
@@ -400,10 +419,7 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
 
     try {
       _engineCache = engine;
-      final audioEngine = ref.read(audioEngineProvider.notifier);
       final playbackRestoreFuture = _loadPlaybackState(item);
-      if (audioEngine.isPlaying) await audioEngine.pause();
-      if (!isCurrentGeneration()) return MediaLoadResult.cancelled;
 
       final settingsStore = await StorageService.loadSettings();
       if (!isCurrentGeneration()) return MediaLoadResult.cancelled;
@@ -414,7 +430,7 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
 
       // 字幕读取与 media_kit 初始化互不依赖，应并行启动。字幕通常更快，完成后
       // 立即更新列表；外挂字幕轨仍在 backend 打开完成后再设置。
-      final transcriptFuture = _loadTranscriptData(item, audioEngine);
+      final transcriptFuture = _loadTranscriptData(item);
       // 断点必须在打开视频前就绪：页面先显示正确进度，Media(start) 也能直接
       // 解码目标帧，避免先露出第 0 帧再执行一次可见 seek。
       final playbackRestore = await playbackRestoreFuture;
@@ -536,8 +552,8 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
       String? subtitleSrt,
     })
   >
-  _loadTranscriptData(AudioItem item, AudioEngine audioEngine) async {
-    final sentencesFuture = audioEngine.loadTranscript(item);
+  _loadTranscriptData(AudioItem item) async {
+    final sentencesFuture = _loadSentences(item.id);
     final subtitleSrtFuture = _loadSubtitleTrackData(item);
     final sentences = await sentencesFuture;
     final subtitleSrt = await subtitleSrtFuture;
@@ -553,12 +569,24 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
         AppLogger.log('MediaPlayback', '⚠ load bookmarks failed: $e');
       }
     }
-    BookmarkManager.updateSentenceBookmarkStatus(sentences, bookmarkedIndices);
     return (
-      sentences: sentences,
+      sentences: BookmarkManager.createSentenceBookmarkSnapshot(
+        sentences,
+        bookmarkedIndices,
+      ),
       bookmarkedIndices: bookmarkedIndices,
       subtitleSrt: subtitleSrt,
     );
+  }
+
+  /// 读取字幕句子；失败时记录日志并按没有字幕继续播放。
+  Future<List<Sentence>> _loadSentences(String audioItemId) async {
+    try {
+      return await ref.read(audioSentencesProvider(audioItemId).future);
+    } catch (error) {
+      AppLogger.log('MediaPlayback', '⚠ load sentences failed: $error');
+      return const [];
+    }
   }
 
   void _onPositionChanged(Duration position) {
@@ -734,12 +762,19 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
       final sentence = pos != null && pos >= 0 && pos < playable.length
           ? playable[pos]
           : null;
+      final ranges = _playbackRanges();
       _sentenceResumePosition =
-          sentence != null &&
-              position >= sentence.startTime &&
-              position < sentence.endTime
+          sentence != null && ranges.contains(sentence, position)
           ? (resumeFromSentenceStart ? sentence.startTime : position)
           : null;
+      AppLogger.log(
+        'PlayGap',
+        'event=pause-position source=freePlayer gap=${ranges.isEnabled ? 'on' : 'off'} '
+            'positionMs=${position.inMilliseconds} '
+            'sentenceIndex=${sentence?.index ?? 'none'} '
+            'saved=${_sentenceResumePosition != null} '
+            'resumeMs=${_sentenceResumePosition?.inMilliseconds ?? 'none'}',
+      );
     } else if (resumeFromSentenceStart) {
       // 整篇播放没有“当前句”概念，按暂停位置所在的字幕句吸附到句首；
       // 落在句间空隙时保持精确续播。
@@ -983,7 +1018,10 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     );
 
     // 讲解页可能使用共享媒体引擎播放句子或意群；先暂停并使其在途回调失效。
+    // 此时引擎停在讲解页的位置，pause 据此算出的续播位置无效，保留进入前的值。
+    final resumePosition = _sentenceResumePosition;
     await pause();
+    _sentenceResumePosition = resumePosition;
     final currentPosition = _engine.currentPosition;
     if (currentPosition != returnPosition) {
       await _engine.seek(returnPosition);
@@ -1008,6 +1046,9 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     final bookmarksBecameEmpty =
         state.playlistMode == PlaylistMode.bookmarks &&
         bookmarkedIndices.isEmpty;
+    if (currentBookmarkRemoved && !bookmarksBecameEmpty) {
+      _sentenceResumePosition = null;
+    }
     state = state.copyWith(
       sentences: sentences,
       bookmarkedIndices: bookmarkedIndices,
@@ -1080,6 +1121,8 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
           await pause();
         } else if (replacementIndex != null &&
             newBookmarks.contains(replacementIndex)) {
+          // 续播位置属于被取消的句子，不能带给接替的收藏句。
+          _sentenceResumePosition = null;
           state = state.copyWith(
             bookmarkedIndices: newBookmarks,
             sentences: newSentences,
@@ -1167,6 +1210,8 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     try {
       await pause();
       if (_released) return;
+      // 暂停记录的续播位置属于切换前的列表；新列表从自己的当前句开始。
+      _sentenceResumePosition = null;
       state = state.copyWith(playlistMode: mode);
       _ensureValidIndex();
       await _applyTransportSpeed();
@@ -1342,6 +1387,23 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     final checkpointPosition =
         engine?.currentPosition ??
         (ref.mounted ? state.position : Duration.zero);
+    // 自然完成后 UI 可继续停在终点展示完成态，但持久化断点必须保持为开头；
+    // 否则退出页面会用 state.position 的终点值覆盖刚写入的 0:00。持久化失败
+    // 不能阻止 engine detach，否则页面 owner 已销毁而 native Player 仍在工作。
+    // 必须先于学习会话结束保存：会话结束会触发多端同步，晚保存会上传旧断点。
+    if (saveProgress) {
+      try {
+        await saveCurrentPlaybackState(
+          silent: true,
+          position: preserveStartCheckpoint
+              ? Duration.zero
+              : checkpointPosition,
+        );
+      } catch (error) {
+        releaseError ??= error;
+        AppLogger.log('MediaPlayback', 'release progress save failed: $error');
+      }
+    }
     if (shouldEndStudyPage) {
       if (studyPageGeneration != null) {
         await endStudyPage(studyPageGeneration);
@@ -1359,22 +1421,6 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
     } catch (error) {
       releaseError ??= error;
       AppLogger.log('MediaPlayback', 'release subscriptions failed: $error');
-    }
-    // 自然完成后 UI 可继续停在终点展示完成态，但持久化断点必须保持为开头；
-    // 否则退出页面会用 state.position 的终点值覆盖刚写入的 0:00。持久化失败
-    // 不能阻止 engine detach，否则页面 owner 已销毁而 native Player 仍在工作。
-    if (saveProgress) {
-      try {
-        await saveCurrentPlaybackState(
-          silent: true,
-          position: preserveStartCheckpoint
-              ? Duration.zero
-              : checkpointPosition,
-        );
-      } catch (error) {
-        releaseError ??= error;
-        AppLogger.log('MediaPlayback', 'release progress save failed: $error');
-      }
     }
     try {
       await engine?.releaseFromScreen();
@@ -1485,6 +1531,9 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
         state = state.copyWith(position: target.startTime);
       }
     }
+    // 意群试听会把共享引擎切到自己的速度，整篇播放前恢复会话速度。
+    await _applyTransportSpeed();
+    if (gen != _playbackGen) return;
     _resetGaplessStatsPosition(_engine.currentPosition);
     _setPlaying(true);
     AppLogger.log(
@@ -1510,6 +1559,11 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
       }
       _autoSaveProgress();
       await _delay(settings.wholeInterval, playbackGeneration: gen);
+      // 遍间停顿不可取消；停顿期间若用户暂停、点选句子或重新播放，新的播放代际已接管，
+      // 旧循环必须放弃回卷，否则会把新播放的位置拉回开头。
+      if (gen != _playbackGen || !_engine.isActiveSession(_playbackSessionId)) {
+        return;
+      }
       await _engine.seek(Duration.zero);
       _resetGaplessStatsPosition(_engine.currentPosition);
       state = state.copyWith(position: Duration.zero);
@@ -1600,17 +1654,23 @@ class MediaPlayback extends Notifier<MediaPlaybackState> {
       }
       final sentence = playable[pos];
       _setCurrentFromSentence(sentence);
+      final ranges = _playbackRanges();
+      final range = ranges.rangeOf(sentence);
       AppLogger.log(
         'MediaPlayback',
         'sentence range dispatch begin item=${state.audioItem?.id} '
             'sentence=${sentence.index} '
-            'range=${sentence.startTime.inMilliseconds}-'
-            '${sentence.endTime.inMilliseconds}ms generation=$gen '
+            'range=${range.start.inMilliseconds}-'
+            '${range.end.inMilliseconds}ms '
+            'originalMs=${sentence.startTime.inMilliseconds}-'
+            '${sentence.endTime.inMilliseconds} '
+            'gap=${ranges.isEnabled ? 'on' : 'off'} '
+            'resumeMs=${startFromPosition?.inMilliseconds ?? 'none'} generation=$gen '
             'session=$_playbackSessionId',
       );
       final result = await _engine.playRange(
-        startFromPosition ?? sentence.startTime,
-        sentence.endTime,
+        startFromPosition ?? range.start,
+        range.end,
         speed: state.settings.playbackSpeed,
         onRangeReady: () => AppLogger.log(
           'MediaPlayback',

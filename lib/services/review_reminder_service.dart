@@ -23,9 +23,9 @@ const String _logTag = 'ReviewReminder';
 
 /// 单条音频复习通知的 channel
 const String _perAudioChannelId = 'per_audio_review';
-const String _perAudioChannelName = 'Per-Audio Review Reminder';
+const String _perAudioChannelName = 'Audio & Video Review';
 const String _perAudioChannelDescription =
-    'Individual reminder when an audio review is due';
+    'Get notified when an audio or video is due for review.';
 
 /// `open_audio:` payload 前缀，后跟 audioId
 const String _openAudioPrefix = 'open_audio:';
@@ -142,7 +142,7 @@ class ReviewReminderService {
       await _ensureTimezoneReady();
 
       const initSettings = InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('ic_stat_logo'),
         iOS: DarwinInitializationSettings(
           requestAlertPermission: false,
           requestBadgePermission: false,

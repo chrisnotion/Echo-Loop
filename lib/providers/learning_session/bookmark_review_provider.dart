@@ -16,10 +16,13 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../analytics/analytics_providers.dart';
 import '../../analytics/models/event_names.dart';
 import '../../database/providers.dart';
+import '../../features/media_readiness/media_readiness.dart';
+import '../../features/media_readiness/media_readiness_provider.dart';
 import '../../features/memory_scheduler/domain/memory_rating.dart';
 import '../../features/memory_scheduler/domain/memory_scheduler_results.dart';
 import '../../features/memory_scheduler/providers/memory_scheduler_providers.dart';
 import '../../config/ai_prewarm_config.dart';
+import '../../features/scheduled_flashcard/application/flashcard_auto_advance.dart';
 import '../../features/scheduled_flashcard/application/scheduled_flashcard_controller.dart';
 import '../../features/scheduled_flashcard/domain/scheduled_flashcard.dart';
 import '../../features/scheduled_flashcard/domain/review_session_summary.dart';
@@ -33,8 +36,6 @@ import '../../models/favorite_review_settings.dart';
 import '../../models/study_stage.dart';
 import '../../services/app_logger.dart';
 import '../../services/study_session_timer.dart';
-import '../audio_engine/audio_engine_provider.dart';
-import '../audio_engine/foreground_audio_engine_provider.dart';
 import '../media_engine/media_engine_provider.dart';
 import '../../models/audio_item.dart';
 import '../../models/sentence_playback_result.dart';
@@ -72,6 +73,7 @@ class BookmarkReviewState {
     this.playbackState = BookmarkReviewPlaybackState.idle,
     this.isRemoving = false,
     this.mediaError,
+    this.sourceDownloadNotice,
     this.removeError,
     this.preview,
     this.isSubmittingRating = false,
@@ -81,9 +83,13 @@ class BookmarkReviewState {
     this.videoPhase = BookmarkReviewVideoPhase.none,
     this.isVideoVisualVisible = true,
     this.videoAspectRatio,
+    this.autoAdvance = FlashcardAutoAdvanceState.idle,
   });
 
   final BookmarkSentence? currentCard;
+
+  /// 自动模式的倒计时与用户接管状态；手动模式下始终为 idle。
+  final FlashcardAutoAdvanceState autoAdvance;
 
   /// 当前卡片的视频画面阶段；[BookmarkReviewVideoPhase.none] 时页面与改动前一致。
   final BookmarkReviewVideoPhase videoPhase;
@@ -102,6 +108,9 @@ class BookmarkReviewState {
   final BookmarkReviewPlaybackState playbackState;
   final bool isRemoving;
   final String? mediaError;
+
+  /// 最近一次因素材未下载而没有播放原声的通知，由页面负责提示。
+  final SourceDownloadNotice? sourceDownloadNotice;
   final String? removeError;
   final MemoryRatingPreviewSet? preview;
   final bool isSubmittingRating;
@@ -121,6 +130,7 @@ class BookmarkReviewState {
     bool? isRemoving,
     String? mediaError,
     bool clearMediaError = false,
+    SourceDownloadNotice? sourceDownloadNotice,
     String? removeError,
     bool clearRemoveError = false,
     MemoryRatingPreviewSet? preview,
@@ -133,6 +143,7 @@ class BookmarkReviewState {
     BookmarkReviewVideoPhase? videoPhase,
     bool? isVideoVisualVisible,
     double? videoAspectRatio,
+    FlashcardAutoAdvanceState? autoAdvance,
   }) => BookmarkReviewState(
     currentCard: clearCurrentCard ? null : currentCard ?? this.currentCard,
     initialTotal: initialTotal ?? this.initialTotal,
@@ -141,6 +152,7 @@ class BookmarkReviewState {
     playbackState: playbackState ?? this.playbackState,
     isRemoving: isRemoving ?? this.isRemoving,
     mediaError: clearMediaError ? null : mediaError ?? this.mediaError,
+    sourceDownloadNotice: sourceDownloadNotice ?? this.sourceDownloadNotice,
     removeError: clearRemoveError ? null : removeError ?? this.removeError,
     preview: clearPreview ? null : preview ?? this.preview,
     isSubmittingRating: isSubmittingRating ?? this.isSubmittingRating,
@@ -152,6 +164,7 @@ class BookmarkReviewState {
     videoPhase: videoPhase ?? this.videoPhase,
     isVideoVisualVisible: isVideoVisualVisible ?? this.isVideoVisualVisible,
     videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
+    autoAdvance: autoAdvance ?? this.autoAdvance,
   );
 }
 
@@ -172,6 +185,11 @@ class BookmarkReview extends _$BookmarkReview {
   /// 视频同步的 generation：切卡、改设置或退出后，旧的加载结果不得改写状态。
   int _videoGeneration = 0;
   StreamSubscription<double?>? _videoAspectRatioSubscription;
+
+  late final FlashcardAutoAdvance _autoAdvance;
+
+  /// 应用退到后台时不启动自动推进倒计时，回到前台再按当前卡面重新计时。
+  bool _isAppInBackground = false;
 
   /// 页面借用的视频会话；仅当前卡片的画面就绪时可用，其余情况走音频路径。
   ///
@@ -196,9 +214,19 @@ class BookmarkReview extends _$BookmarkReview {
 
   @override
   BookmarkReviewState build() {
+    _autoAdvance = FlashcardAutoAdvance(
+      onChanged: (autoAdvance) {
+        if (ref.mounted) state = state.copyWith(autoAdvance: autoAdvance);
+      },
+      onElapsed: _handleAutoAdvanceElapsed,
+      log: (message) => AppLogger.log('FavoriteSentenceReview', message),
+    );
     ref.listen(favoriteReviewSettingsProvider, (previous, next) {
       if (previous != null && previous.order != next.order) {
         unawaited(_applyReviewOrder(next));
+      }
+      if (previous != null && previous.isAutoAdvance && !next.isAutoAdvance) {
+        _autoAdvance.reset();
       }
     });
     ref.listen(bookmarkReviewSettingsProvider, (previous, next) {
@@ -214,26 +242,26 @@ class BookmarkReview extends _$BookmarkReview {
       );
       unawaited(_applyShowVideoChange());
     });
-    final audioEngine = ref.read(audioEngineProvider.notifier);
-    final foregroundEngine = ref.read(foregroundAudioEngineProvider.notifier);
     final shortAudioPlayer = ref.read(shortAudioPlayerProvider);
     _lifecycleListener = AppLifecycleListener(
       onStateChange: (value) {
         if (value == AppLifecycleState.paused ||
             value == AppLifecycleState.hidden ||
             value == AppLifecycleState.detached) {
+          _isAppInBackground = true;
+          _autoAdvance.cancel('app-background');
           unawaited(interruptPlayback());
+        } else if (value == AppLifecycleState.resumed && _isAppInBackground) {
+          _isAppInBackground = false;
+          _maybeStartAutoAdvance();
         }
       },
     );
     ref.onDispose(() {
       _generation++;
+      _autoAdvance.dispose();
       _lifecycleListener.dispose();
       _controller?.dispose();
-      unawaited(audioEngine.stop());
-      if (foregroundEngine.isPlaying) {
-        unawaited(foregroundEngine.stop());
-      }
       unawaited(shortAudioPlayer.stop());
       unawaited(_studySessionTimer?.dispose());
       _videoGeneration++;
@@ -244,26 +272,30 @@ class BookmarkReview extends _$BookmarkReview {
 
   /// 建立只含 FSRS 到期收藏句的本次复习快照。
   Future<void> initialize() async {
+    // 上次会话的收尾会清空 controller 与状态；等它结束再建新会话，避免退出后
+    // 立即重新打开时新会话被旧收尾清掉。
+    await _disposeSessionInFlight;
     await _studySessionTimer?.dispose();
     _studySessionTimer = null;
     _summary = const ReviewSessionSummary();
     _generation++;
-    unawaited(ref.read(audioEngineProvider.notifier).stop());
-    unawaited(_stopForegroundPlaybackIfActive());
+    _autoAdvance.reset();
     unawaited(ref.read(shortAudioPlayerProvider).stop());
 
     _controller?.dispose();
     _hasSession = true;
     _orderGeneration++;
     final scheduler = ref.read(memorySchedulerProvider);
+    final reviewSettings = ref.read(favoriteReviewSettingsProvider);
     final controller = ScheduledFlashcardController<BookmarkSentence>(
       deckSource: FavoriteSentenceDeckSource(
         favoriteReviewDao: ref.read(favoriteReviewDaoProvider),
         scheduler: scheduler,
-        settings: ref.read(favoriteReviewSettingsProvider),
+        settings: reviewSettings,
       ),
       ratingPort: MemorySchedulerFlashcardRatingPort(scheduler),
       operationIdGenerator: ref.read(memoryIdGeneratorProvider),
+      retryPolicy: favoriteReviewRetryPolicy(reviewSettings),
       logger: (message) => AppLogger.log('FavoriteSentenceReview', message),
     );
     _controller = controller;
@@ -332,6 +364,7 @@ class BookmarkReview extends _$BookmarkReview {
             'first=${orderedDeck.isEmpty ? 'none' : orderedDeck.first.subject.subjectId}',
       );
       if (controller.reorderPending(orderedDeck)) {
+        _autoAdvance.cancel('reorder');
         state = _stateFromController(controller);
         unawaited(_syncVideoForCurrentCard());
       } else {
@@ -350,26 +383,46 @@ class BookmarkReview extends _$BookmarkReview {
   /// 仅在共享偏好开启时自动播放正面；手动重播不受该偏好影响。
   ///
   /// 视频卡片先准备画面（加载或定位到句首），就绪后再自动播放，保证声音与
-  /// 画面来自同一个播放器。
+  /// 画面来自同一个播放器。自动模式下不自动播放时直接开始翻面倒计时。
   Future<void> startCurrentCard() async {
     final card = state.currentCard;
     await _syncVideoForCurrentCard();
     if (!identical(state.currentCard, card)) return;
     if (ref.read(favoriteReviewSettingsProvider).autoPlayFront) {
       await replayCurrent();
+    } else {
+      _maybeStartAutoAdvance();
     }
   }
 
   /// 立即废弃旧播放，再从当前句起点播放。
+  ///
+  /// 自动模式下重播会先停止倒计时，播放结束（含用户停止）后重新计时；
+  /// 播放失败或被其它播放抢占时不计时。素材尚未下载时不播放，只通知页面提示下载；
+  /// 用户没听到原声，本面不再自动推进，避免自动评成「听懂了」。
   Future<void> replayCurrent() async {
     final card = state.currentCard;
     if (card == null) return;
+    _autoAdvance.cancel('replay');
     final generation = ++_generation;
     final player = ref.read(shortAudioPlayerProvider);
-    await _stopForegroundPlaybackIfActive();
     await player.stop();
     if (!_isCurrent(generation, card)) return;
     markStudyActivity();
+    if (ref.read(mediaReadinessProvider(card.audioItemId)).isAwaitingDownload) {
+      AppLogger.log(
+        'FavoriteSentenceReview',
+        'playback skipped reason=awaiting-download '
+            'card=${card.memorySubjectId} item=${card.audioItemId}',
+      );
+      takeOverAutoAdvance('awaiting-download');
+      state = state.copyWith(
+        playbackState: BookmarkReviewPlaybackState.idle,
+        clearMediaError: true,
+        sourceDownloadNotice: SourceDownloadNotice(card.audioItemId),
+      );
+      return;
+    }
     state = state.copyWith(
       playbackState: BookmarkReviewPlaybackState.loading,
       clearMediaError: true,
@@ -387,7 +440,14 @@ class BookmarkReview extends _$BookmarkReview {
           state = state.copyWith(
             playbackState: BookmarkReviewPlaybackState.idle,
           );
+          _maybeStartAutoAdvance();
         case AudioPlaybackResult.cancelled:
+          // 用户停止会先使 generation 失效，由 toggleCurrentPlayback 开始倒计时；
+          // 走到这里说明被其它播放抢占，句子没有播完，不能自动推进。
+          AppLogger.log(
+            'FavoriteSentenceReview',
+            'play preempted card=${card.memorySubjectId}',
+          );
           state = state.copyWith(
             playbackState: BookmarkReviewPlaybackState.idle,
           );
@@ -416,6 +476,8 @@ class BookmarkReview extends _$BookmarkReview {
     if (playbackState == BookmarkReviewPlaybackState.loading ||
         playbackState == BookmarkReviewPlaybackState.playing) {
       await interruptPlayback();
+      // 用户停止播放也算本面播放结束，自动模式下开始倒计时。
+      _maybeStartAutoAdvance();
       return;
     }
     await replayCurrent();
@@ -429,6 +491,8 @@ class BookmarkReview extends _$BookmarkReview {
         state.face != BookmarkReviewFace.front) {
       return;
     }
+    // 每张卡的正反面各自独立判断自动 / 接管：翻到背面时清除正面的接管状态。
+    _autoAdvance.reset();
     await interruptPlayback();
     controller.revealAnswer();
     state = state.copyWith(face: BookmarkReviewFace.back, clearPreview: true);
@@ -438,6 +502,8 @@ class BookmarkReview extends _$BookmarkReview {
       state = state.copyWith(preview: controller.state.preview);
       if (ref.read(favoriteReviewSettingsProvider).autoPlayBack) {
         unawaited(replayCurrent());
+      } else {
+        _maybeStartAutoAdvance();
       }
     }
   }
@@ -454,6 +520,7 @@ class BookmarkReview extends _$BookmarkReview {
       return;
     }
     if (state.isSubmittingRating || state.preview == null) return;
+    _autoAdvance.cancel('rating');
     state = state.copyWith(isSubmittingRating: true);
     // 评分是当前卡片生命周期的终点，不能依赖下一张卡的自动播放间接停止旧媒体。
     try {
@@ -474,6 +541,8 @@ class BookmarkReview extends _$BookmarkReview {
     final submitted = await controller.submitRating(rating);
     if (!identical(_controller, controller)) return;
     if (submitted) {
+      // 进入下一张卡：清除上一张卡的用户接管，恢复自动推进。
+      _autoAdvance.reset();
       _summary = _summary.recordRating(
         subjectId: card.memorySubjectId,
         rating: rating,
@@ -489,6 +558,8 @@ class BookmarkReview extends _$BookmarkReview {
         'FavoriteSentenceReview',
         'rating submission failed error=${controller.state.error}',
       );
+      // 评分失败时停在背面交给用户重试，避免自动评分反复失败。
+      _autoAdvance.takeOver('rating-failed');
       if (!identical(controller.state.current?.content, card)) {
         state = _stateFromController(
           controller,
@@ -508,6 +579,7 @@ class BookmarkReview extends _$BookmarkReview {
     final controller = _controller;
     final card = state.currentCard;
     if (controller == null || card == null || state.isRemoving) return;
+    _autoAdvance.cancel('unsave');
     await interruptPlayback();
     state = state.copyWith(isRemoving: true, clearRemoveError: true);
     try {
@@ -516,6 +588,7 @@ class BookmarkReview extends _$BookmarkReview {
           .removeBySubjectId(card.memorySubjectId);
       if (!identical(_controller, controller)) return;
       controller.removeCurrent();
+      _autoAdvance.reset();
       state = _stateFromController(
         controller,
         completionSummary: _completionSummaryIfFinished(controller),
@@ -530,22 +603,60 @@ class BookmarkReview extends _$BookmarkReview {
     }
   }
 
+  /// 用户在当前卡面上做了需要思考的操作（查词、AI 讲解、打开设置等），
+  /// 本面不再自动推进，翻面或进入下一张卡后恢复。手动模式下不影响任何流程。
+  void takeOverAutoAdvance(String reason) {
+    if (!ref.read(favoriteReviewSettingsProvider).isAutoAdvance) return;
+    _autoAdvance.takeOver(reason);
+  }
+
+  /// 自动模式下，当前卡面播放空闲时开始倒计时：正面到点查看答案，背面到点选择「听懂了」。
+  ///
+  /// 播放失败、提交中、用户接管、已有倒计时或应用在后台时不启动。
+  void _maybeStartAutoAdvance() {
+    final settings = ref.read(favoriteReviewSettingsProvider);
+    if (!settings.isAutoAdvance ||
+        !_hasSession ||
+        _isAppInBackground ||
+        _autoAdvance.isCountingDown) {
+      return;
+    }
+    final current = state;
+    if (current.currentCard == null ||
+        current.completionSummary != null ||
+        current.isRemoving ||
+        current.isSubmittingRating ||
+        current.playbackState != BookmarkReviewPlaybackState.idle) {
+      return;
+    }
+    final action = switch (current.face) {
+      BookmarkReviewFace.front => FlashcardAutoAdvanceAction.revealAnswer,
+      BookmarkReviewFace.back =>
+        current.preview == null ? null : FlashcardAutoAdvanceAction.rateGood,
+    };
+    if (action == null) return;
+    _autoAdvance.start(action, settings.autoAdvanceDelay);
+  }
+
+  /// 倒计时结束：自动推进视为学习活动，避免无触摸时计时器判定空闲。
+  void _handleAutoAdvanceElapsed(FlashcardAutoAdvanceAction action) {
+    if (!ref.mounted) return;
+    markStudyActivity();
+    switch (action) {
+      case FlashcardAutoAdvanceAction.revealAnswer:
+        unawaited(revealBack());
+      case FlashcardAutoAdvanceAction.rateGood:
+        unawaited(selectRating(MemoryRating.good));
+    }
+  }
+
   Future<void> interruptPlayback() async {
     _generation++;
     if (state.playbackState != BookmarkReviewPlaybackState.idle) {
       state = state.copyWith(playbackState: BookmarkReviewPlaybackState.idle);
     }
-    await _stopForegroundPlaybackIfActive();
     await ref.read(shortAudioPlayerProvider).stop();
     await _videoSession?.cancelPlayback();
-  }
-
-  /// 仅清理确实正在播放的旧 just_audio 会话，避免 media_kit 播放时产生误导日志。
-  Future<void> _stopForegroundPlaybackIfActive() async {
-    final engine = ref.read(foregroundAudioEngineProvider.notifier);
-    if (engine.isPlaying) {
-      await engine.stop();
-    }
   }
 
   /// 幂等结束复习会话，确保退出路由和页面回调不会重复清理资源或漏刷统计。
@@ -568,6 +679,7 @@ class BookmarkReview extends _$BookmarkReview {
   Future<void> _disposeSessionImpl() async {
     _orderGeneration++;
     _hasSession = false;
+    _autoAdvance.reset();
     try {
       await interruptPlayback();
     } catch (error, stackTrace) {
@@ -641,6 +753,7 @@ class BookmarkReview extends _$BookmarkReview {
     videoPhase: state.videoPhase,
     isVideoVisualVisible: state.isVideoVisualVisible,
     videoAspectRatio: state.videoAspectRatio,
+    autoAdvance: _autoAdvance.state,
   );
 
   List<BookmarkSentence> _upcomingCards(
@@ -796,7 +909,6 @@ class BookmarkReview extends _$BookmarkReview {
     }
     final session = _videoSession ??= FavoriteSentenceVideoSession(
       engine: ref.read(mediaEngineProvider.notifier),
-      audioEngine: ref.read(audioEngineProvider.notifier),
       audioItemDao: ref.read(audioItemDaoProvider),
     );
     if (session.isLoaded(item.id)) {
@@ -855,12 +967,12 @@ class BookmarkReview extends _$BookmarkReview {
     }
   }
 
-  /// 读取需要显示画面的视频材料；音频材料或记录缺失时返回 null。
+  /// 读取需要显示画面的视频材料；音频材料、尚未下载的视频或记录缺失时返回 null。
   Future<AudioItem?> _readVideoItem(String audioItemId) async {
     final row = await ref.read(audioItemDaoProvider).getById(audioItemId);
     if (row == null) return null;
     final item = audioItemFromDatabaseRow(row);
-    return item.isVideo ? item : null;
+    return item.isVideo && item.isAudioReady ? item : null;
   }
 
   /// 首次加载成功后监听画面显示 / 隐藏与视频宽高比，同步进页面状态。

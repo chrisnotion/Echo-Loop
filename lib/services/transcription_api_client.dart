@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:universal_io/io.dart';
+
 import '../features/auth/providers/auth_providers.dart';
 import '../config/api_config.dart';
 import '../models/word_timestamp.dart';
@@ -228,7 +229,8 @@ class TranscriptionApiClient {
     int? fileSize,
     required String language,
     required String accessToken,
-    bool mergeSentences = true,
+    bool mergeSentences = false,
+    int? durationSeconds,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/api/v2/user-audio/submit-transcription',
@@ -239,6 +241,8 @@ class TranscriptionApiClient {
         if (publicUrl != null) 'publicUrl': publicUrl,
         if (mimeType != null) 'mimeType': mimeType,
         if (fileSize != null) 'fileSize': fileSize,
+        if (durationSeconds != null && durationSeconds > 0)
+          'durationSeconds': durationSeconds,
         'language': language,
         // 关闭「自动合并短句」时传 false，后端返回未合并基线
         'mergeSentences': mergeSentences,
@@ -265,13 +269,15 @@ class TranscriptionApiClient {
     String sha256,
     String language, {
     required String accessToken,
-    bool mergeSentences = true,
+    String? jobId,
+    bool mergeSentences = false,
   }) async {
     final response = await _dio.get<Map<String, dynamic>>(
       '/api/v2/user-audio/transcript',
       queryParameters: {
         'sha256': sha256,
         'language': language,
+        if (jobId != null) 'jobId': jobId,
         // 关闭「自动合并短句」时传 false，后端返回未合并基线
         'mergeSentences': mergeSentences,
       },

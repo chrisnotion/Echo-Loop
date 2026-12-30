@@ -33,6 +33,19 @@ class Collections extends Table {
   /// 与 [source]=community 联合唯一。
   TextColumn get remoteId => text().nullable()();
 
+  /// 社区订阅的账号归属；历史订阅在首次选择时认领，本地和播客保持 null。
+  TextColumn get syncOwnerUserId => text().nullable()();
+
+  /// 新订阅尚未取得完整资料，重启后仍需补全，不受常规刷新节流限制。
+  BoolColumn get communityContentPending =>
+      boolean().withDefault(const Constant(false))();
+
+  /// 合集内文件的排序来源，取值见 `CollectionItemOrderMode`。
+  ///
+  /// 手动顺序本身保存在 `collection_audio_items.sort_order`。
+  TextColumn get itemOrderMode =>
+      text().withDefault(const Constant('automatic'))();
+
   /// 社区合集封面图 URL；用户自建合集目前为 null。
   TextColumn get coverUrl => text().nullable()();
 
@@ -42,7 +55,7 @@ class Collections extends Table {
   /// 本地合集的自定义封面，相对应用数据目录的路径（如 `collection_covers/x.jpg`）。
   ///
   /// 只对 source='local' 有效；存相对路径是因为 iOS 容器绝对路径会随安装变化。
-  /// 文件仅存本机，不同步后端，随本地备份一起导出。
+  /// 文件仅存本机，不同步后端。
   TextColumn get localCoverPath => text().nullable()();
 
   /// 社区合集描述；用户自建合集目前为 null。
@@ -58,13 +71,18 @@ class Collections extends Table {
   /// source='local' 永远为 null。
   DateTimeColumn get deprecatedAt => dateTime().nullable()();
 
-  // ── Podcast 字段（source='podcast' 时有效）────────────────────────────
+  // ── 订阅字段（播客和网盘）────────────────────────────
 
   /// 用户输入的原始 URL（Apple Podcasts 链接或直接 RSS 链接）
   TextColumn get podcastInputUrl => text().nullable()();
 
   /// 解析后的 RSS Feed URL（Apple 链接经 iTunes lookup 后得到；直接 RSS 直通）
   TextColumn get podcastFeedUrl => text().nullable()();
+
+  /// 网盘订阅按服务商、账号和目录定位，账号标识按字符串保存。
+  TextColumn get cloudProvider => text().nullable()();
+  TextColumn get cloudAccountId => text().nullable()();
+  TextColumn get cloudFolderPath => text().nullable()();
 
   /// Feed 元信息 JSON（title / author / imageUrl / description 等）
   TextColumn get podcastMetaJson => text().nullable()();

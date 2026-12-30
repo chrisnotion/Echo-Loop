@@ -8,12 +8,10 @@ import 'package:echo_loop/models/audio_item.dart';
 import 'package:echo_loop/models/collection.dart';
 import 'package:echo_loop/models/learning_progress.dart';
 import 'package:echo_loop/providers/audio_library_provider.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/collection_provider.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
 import 'package:echo_loop/providers/learning_session/blind_listen_player_provider.dart';
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
 import 'package:echo_loop/providers/settings_provider.dart';
 import 'package:echo_loop/providers/tag_provider.dart';
 import 'package:echo_loop/features/audio_import/audio_import_models.dart';
@@ -22,6 +20,7 @@ import 'package:echo_loop/features/community_collections/download/download_progr
 import 'package:echo_loop/features/community_collections/download/community_download_notifier.dart';
 import 'package:echo_loop/features/auth/providers/auth_providers.dart';
 import 'package:echo_loop/widgets/audio_list_tile.dart';
+import 'package:echo_loop/widgets/common/pinned_badge.dart';
 import 'package:echo_loop/widgets/learning_progress_bar.dart';
 import 'package:echo_loop/widgets/media_type_icon.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -31,6 +30,7 @@ import '../helpers/svg_icon_finder.dart';
 
 import '../helpers/mock_providers.dart';
 import '../helpers/test_app.dart';
+import '../helpers/toast_helpers.dart';
 
 /// 包装器：从 Provider 读取第一个音频项，传给 AudioListTile
 /// 模拟真实场景中父组件 watch provider → 传 item 给子组件的模式
@@ -78,6 +78,21 @@ class _DownloadingCommunity extends CommunityDownload {
   };
 }
 
+class _RecordingSubtitleUpdateCommunity extends CommunityDownload {
+  final List<String> updatedAudioIds = [];
+
+  @override
+  Map<String, DownloadProgress> build() => const {};
+
+  @override
+  Future<SubtitleUpdateResult> updateTranscript({
+    required String audioItemId,
+  }) async {
+    updatedAudioIds.add(audioItemId);
+    return SubtitleUpdateResult.updated;
+  }
+}
+
 class _CountingAudioImportController extends PodcastDownloadController {
   int downloadCalls = 0;
 
@@ -107,6 +122,11 @@ Session _signedInSession() {
     refreshToken: 'refresh',
   );
 }
+
+/// 按无障碍文案查找只显示图标的下载状态。
+Finder _findSemantics(String label) => find.byWidgetPredicate(
+  (widget) => widget is Semantics && widget.properties.label == label,
+);
 
 void main() {
   group('AudioListTile 字幕标签', () {
@@ -381,7 +401,7 @@ void main() {
 
       final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
-        find.descendant(of: status, matching: find.text('Not downloaded')),
+        find.descendant(of: status, matching: _findSemantics('Not downloaded')),
         findsOneWidget,
       );
       expect(
@@ -390,7 +410,7 @@ void main() {
       );
     });
 
-    testWidgets('已订阅素材已下载时元信息行显示已下载状态', (tester) async {
+    testWidgets('已订阅素材已下载时不显示下载状态', (tester) async {
       final item = createTestAudioItem(name: 'Downloaded audio')
           .copyWith(remoteAudioId: 'remote-1');
 
@@ -402,11 +422,40 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
-        find.descendant(of: status, matching: find.text('Downloaded')),
-        findsOneWidget,
+        find.byKey(const Key('audio_list_tile_download_status')),
+        findsNothing,
       );
+    });
+
+    testWidgets('有字幕和难度徽章且宽度不足时，下载状态仍在同一行完整显示', (tester) async {
+      final item = createTestAudioItem(name: 'Remote audio').copyWith(
+        audioPath: null,
+        remoteAudioId: 'remote-1',
+        difficulty: 'B1',
+        originalDate: DateTime(2026, 12, 16),
+      );
+
+      await tester.pumpWidget(
+        buildTileInCollection(
+          item,
+          subscribedCollection(CollectionSource.community),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final metadata = find.byKey(const Key('audio_list_tile_metadata_row'));
+      final status = find.byKey(const Key('audio_list_tile_download_status'));
+      final metadataRect = tester.getRect(metadata);
+      final statusRect = tester.getRect(status);
+      final progressRect = tester.getRect(find.byType(LearningProgressBar));
+      expect(
+        (statusRect.center.dy - metadataRect.center.dy).abs(),
+        lessThan(2),
+      );
+      expect(statusRect.left, greaterThanOrEqualTo(metadataRect.right));
+      expect(statusRect.right, lessThanOrEqualTo(progressRect.right));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('已订阅素材下载中显示进度环和下载中状态', (tester) async {
@@ -445,7 +494,7 @@ void main() {
           ]),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
 
       final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
@@ -673,9 +722,9 @@ void main() {
           ]),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.byKey(const Key('audio_list_tile_menu_hit_area')));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.text('Cancel Download'), findsOneWidget);
       await tester.tap(find.text('Cancel Download'));
@@ -705,9 +754,9 @@ void main() {
           ]),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.byKey(const Key('audio_list_tile_menu_hit_area')));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.text('Cancel Download'), findsOneWidget);
       await tester.tap(find.text('Cancel Download'));
@@ -1006,7 +1055,7 @@ void main() {
           ]),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
 
       final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
@@ -1088,7 +1137,7 @@ void main() {
 
       final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
-        find.descendant(of: status, matching: find.text('Not downloaded')),
+        find.descendant(of: status, matching: _findSemantics('Not downloaded')),
         findsOneWidget,
       );
     });
@@ -1121,7 +1170,7 @@ void main() {
           ]),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
 
       final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
@@ -1137,7 +1186,7 @@ void main() {
       );
     });
 
-    testWidgets('已下载单集元信息行显示已下载状态', (tester) async {
+    testWidgets('已下载单集不显示下载状态', (tester) async {
       final item =
           createTestAudioItem(
             name: 'Podcast Episode',
@@ -1164,10 +1213,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
-        find.descendant(of: status, matching: find.text('Downloaded')),
-        findsOneWidget,
+        find.byKey(const Key('audio_list_tile_download_status')),
+        findsNothing,
       );
     });
 
@@ -1194,7 +1242,7 @@ void main() {
 
       final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
-        find.descendant(of: status, matching: find.text('Not downloaded')),
+        find.descendant(of: status, matching: _findSemantics('Not downloaded')),
         findsOneWidget,
       );
     });
@@ -1221,7 +1269,7 @@ void main() {
           ]),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
 
       final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
@@ -1237,7 +1285,7 @@ void main() {
       );
     });
 
-    testWidgets('已下载社区音频元信息行显示已下载状态', (tester) async {
+    testWidgets('已下载社区音频不显示下载状态', (tester) async {
       final item =
           createTestAudioItem(
             name: 'Official Audio',
@@ -1262,10 +1310,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final status = find.byKey(const Key('audio_list_tile_download_status'));
       expect(
-        find.descendant(of: status, matching: find.text('Downloaded')),
-        findsOneWidget,
+        find.byKey(const Key('audio_list_tile_download_status')),
+        findsNothing,
       );
     });
 
@@ -1308,7 +1355,7 @@ void main() {
       await tester.pump();
 
       expect(find.textContaining('Audio too long'), findsOneWidget);
-      expect(find.byType(SnackBar), findsNothing);
+      expect(appToastFinder, findsNothing);
 
       await tester.pump(const Duration(seconds: 12));
       await tester.pumpAndSettle();
@@ -1349,7 +1396,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('audio_list_tile_menu_hit_area')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('More actions'));
+      await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Episode Info'));
       await tester.pumpAndSettle();
@@ -1408,7 +1455,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('audio_list_tile_menu_hit_area')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('More actions'));
+      await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Episode Info'));
       await tester.pumpAndSettle();
@@ -1467,28 +1514,30 @@ void main() {
       expect(svgIcon('assets/icon/pin.svg'), findsNothing);
     });
 
-    testWidgets('已置顶时使用淡背景色标记', (tester) async {
+    testWidgets('已置顶时右上角显示图钉角标，背景不变', (tester) async {
       final pinnedItem = baseItem.copyWith(isPinned: true);
       await tester.pumpWidget(
         buildTile(AudioLibraryState(audioItems: [pinnedItem])),
       );
       await tester.pumpAndSettle();
 
+      expect(find.byType(PinnedBadge), findsOneWidget);
       final card = tester.widget<Card>(find.byType(Card).first);
-      expect(card.color, isNotNull);
+      expect(card.color, isNull);
     });
 
-    testWidgets('未置顶时卡片保持默认背景', (tester) async {
+    testWidgets('未置顶时不显示图钉角标', (tester) async {
       await tester.pumpWidget(
         buildTile(AudioLibraryState(audioItems: [baseItem])),
       );
       await tester.pumpAndSettle();
 
+      expect(find.byType(PinnedBadge), findsNothing);
       final card = tester.widget<Card>(find.byType(Card).first);
       expect(card.color, isNull);
     });
 
-    testWidgets('菜单内点击置顶触发 togglePin 并更新背景', (tester) async {
+    testWidgets('菜单内点击置顶触发 togglePin 并显示图钉角标', (tester) async {
       await tester.pumpWidget(
         buildCompactTile(AudioLibraryState(audioItems: [baseItem])),
       );
@@ -1501,8 +1550,9 @@ void main() {
       await tester.tap(find.text('Pin to Top'));
       await tester.pumpAndSettle();
 
+      expect(find.byType(PinnedBadge), findsOneWidget);
       final card = tester.widget<Card>(find.byType(Card).first);
-      expect(card.color, isNotNull);
+      expect(card.color, isNull);
     });
 
     testWidgets('菜单首项根据状态显示 pin 或 unpin', (tester) async {
@@ -1619,6 +1669,23 @@ void main() {
       expect(find.text('Edit subtitles'), findsNothing);
     });
 
+    testWidgets('已下载的网盘素材菜单隐藏重命名', (tester) async {
+      final item = baseItem.copyWith(
+        audioPath: 'audio/cloud.mp3',
+        podcastEnclosureUrl: 'cloud://baidu/1/2.mp3',
+      );
+      await tester.pumpWidget(
+        buildCompactTile(AudioLibraryState(audioItems: [item])),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('audio_list_tile_menu_hit_area')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rename'), findsNothing);
+      expect(find.text('Subtitles'), findsOneWidget);
+    });
+
     testWidgets('用户音频有字幕时仅显示统一字幕菜单', (tester) async {
       final item = baseItem.copyWith(transcriptPath: 'transcripts/user.srt');
       await tester.pumpWidget(
@@ -1629,6 +1696,7 @@ void main() {
       await tester.tap(find.byKey(const Key('audio_list_tile_menu_hit_area')));
       await tester.pumpAndSettle();
 
+      expect(find.text('Rename'), findsOneWidget);
       expect(find.text('Subtitles'), findsOneWidget);
       expect(find.text('Edit subtitles'), findsNothing);
     });
@@ -1664,7 +1732,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('audio_list_tile_menu_hit_area')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('More actions'));
+      await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
 
       // 单集由 feed 统一管理，删除后刷新会重新插回，故隐藏删除项。
@@ -1691,13 +1759,26 @@ void main() {
       expect(find.byType(Divider), findsOneWidget);
     });
 
-    testWidgets('点击社区更新字幕先弹出清空进度确认框', (tester) async {
+    testWidgets('点击社区更新字幕直接替换字幕，不弹确认框', (tester) async {
       final communityItem = baseItem.copyWith(
         remoteAudioId: 'remote-audio-1',
         transcriptPath: 'transcripts/official_x.srt',
       );
+      final community = _RecordingSubtitleUpdateCommunity();
       await tester.pumpWidget(
-        buildCompactTile(AudioLibraryState(audioItems: [communityItem])),
+        createTestApp(
+          Center(
+            child: SizedBox(width: 360, child: const _AudioListTileWrapper()),
+          ),
+          overrides: dedupeOverrides([
+            audioLibraryProvider.overrideWith(
+              () => TestAudioLibrary(
+                AudioLibraryState(audioItems: [communityItem]),
+              ),
+            ),
+            communityDownloadProvider.overrideWith(() => community),
+          ]),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -1706,11 +1787,9 @@ void main() {
       await tester.tap(find.text('Update Subtitles'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Update subtitles?'), findsOneWidget);
-      expect(
-        find.textContaining('clearing all saved sentences'),
-        findsOneWidget,
-      );
+      expect(find.text('Update subtitles?'), findsNothing);
+      expect(community.updatedAudioIds, [communityItem.id]);
+      await dismissToasts(tester);
     });
   });
 
@@ -1732,12 +1811,6 @@ void main() {
           ),
           collectionListProvider.overrideWith(() => TestCollectionList()),
           tagListProvider.overrideWith(() => TestTagList()),
-          listeningPracticeProvider.overrideWith(
-            () => TestListeningPractice(
-              ListeningPracticeState(currentAudioItem: baseItem),
-            ),
-          ),
-          audioEngineProvider.overrideWith(() => TestAudioEngine()),
           learningProgressProvider.overrideWith(
             () => TestLearningProgressNotifier(),
           ),
@@ -1800,7 +1873,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('audio_list_tile_menu_hit_area')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('More actions'));
+      await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
 
       expect(find.text('Pause'), findsOneWidget);
@@ -1825,7 +1898,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('audio_list_tile_menu_hit_area')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('More actions'));
+      await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
 
       expect(find.text('Resume Learning'), findsOneWidget);

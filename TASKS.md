@@ -1,297 +1,603 @@
-# Echo Loop 当前任务清单
+# Echo Loop 路线图
 
-> 仅列未完成事项。已完成记录见 [2026-11-12 归档](./docs/tasks-archive/tasks-2026-11-12-completed.md)、[2026-10-29 归档](./docs/tasks-archive/tasks-2026-10-29-completed.md)、[2026-09-29 归档](./docs/tasks-archive/tasks-2026-09-29-completed.md)。
+本清单汇总 Echo Loop 的近期改进方向，欢迎使用者和贡献者通过 GitHub Issues 参与讨论。
+
+## 已完成
+
+- [x] 合并上游 v1.1.6 并保留自定义 AI / Deepgram 与免登录特性（2026-12-30）：同步 `upstream/main` 至 v1.1.6（`54a8c100`，含听力测评、统一 AI 积分计费、移除 just_audio、桌面版更新、多端同步改进、移除本地备份等），完整保留自定义 OpenAI 兼容 API、Deepgram 转写、连接测试、API 密钥同步持久化、永久会员解锁、固定 Release 签名密钥及 GitHub Actions APK 构建；为手动查词页 `DictionaryLookupScreen._openLookup` 补充自定义 AI 免登录放行；移除 `android/build.gradle.kts` 中已过时的 `posthog-android:3.38.0` 锁定（上游已升级 `posthog_flutter: ^6.6.0`）；接受上游移除 `feature_access_provider.dart` 与应用内 `.elbak` 备份恢复相关文件。**完成时间**: 2026-12-30
 
 - [x] 合并上游 v1.0.49 并修复自定义 AI 与 Deepgram API 密钥丢失问题（2026-11-29）：同步 `upstream/main` 至 v1.0.49（含手动查词、音视频剪辑、字幕遮罩、复述看译文等全部新特性），保留自定义 AI / Deepgram / 免登录 / 永久特权及固定签名密钥。为 `CustomAiSettingsNotifier` 改为同步读取 `sharedPreferencesProvider` 并采用串行写入队列，同时修复 `CustomAiSettingsScreen` 未编辑即退出覆盖写入、以及 `BackupService._restorePreferences` 恢复旧备份时清除 `custom_ai_*` 配置的问题；补充新版本复述看译文等登录入口的自定义 AI 放行。**完成时间**: 2026-11-29
 
-- [x] 修复视频全屏时播放控件不会自动隐藏：共享 `MediaVisualSurface` 不再因全屏状态强制显示控件；用户点击 / 触屏、鼠标移动或操作控件后显示并重置 3 秒计时，静止后自动隐藏。保留开启字幕遮罩后立即收起控件的行为。新增全屏隐藏、点击恢复、鼠标移动恢复与按钮重置计时回归用例。**完成时间**: 2026-11-20
-- [x] 随心听加入循环间隙环形倒计时：整篇循环每遍之间、单句循环每次重复之间，主播放按钮外圈显示 `PlaybackCountdownRing`，时长取自循环间隔设置；间隔期间图标仍为暂停，点击即暂停并取消续播。`MediaPlaybackState` 新增 `playbackInterval`，间隔开始时写入、走完后清除（播放态仍保持到下一遍真正起播）。新增 2 个 provider 用例（间隔时长暴露并在暂停后清除；间隔走完后收起圆环且播放态保持）。相关 177 项测试与新增用例通过。未覆盖：屏幕层圆环渲染未加测试，需真机目测。**完成时间**: 2026-11-20
-- [x] 循环页面统一为“间隙保持播放态 + 主按钮环形倒计时”：全文盲听、精听盲听、难句补练盲听、跟读、难句跟读、复述的遍间 / 句间 / 段间倒计时，主按钮显示暂停图标，圆环与秒数统一画在主播放按钮上（`PlaybackCountdownRing`），`CountdownChip` 删除。点击间隙主按钮 = 停止自动推进、进入等待用户（与原 chip 点击一致），热键与主按钮同入口。跟读 / 难句跟读 / 复述的间隙保留录音按钮（间隙内可直接点录音，打断倒计时）；盲听卡片下方倒计时行在间隙期间留空，布局高度不变。手动模式不显示圆环、图标仍为播放。新增圆环、盲听、精听、难句补练回归测试；相关 232 项测试通过。未运行：`integration_test/groups/blind_listen_tests.dart`；未在真机目测各页间隙的圆环、秒数与布局。后续：provider 层 `pauseCountdown` / `resumeCountdown` / `pauseInterval` / `resumeInterval` 已无 UI 调用，待单独清理。**完成时间**: 2026-11-20
-- [x] 讲解页循环间隙主播放按钮环形倒计时：按钮外侧绕一圈 64pt 圆环（与句子卡片倒计时同源，随时长推进），圆环顶部压一枚秒数胶囊（tabular 数字，随文字撑开）。圆环与动画抽为共享 `CountdownRing`，`CountdownChip` 改为复用它；修复 `CountdownRing` 在总时长变化时重建动画控制器触发的 ticker 冲突（原 `CountdownChip` 同样存在，未被测试覆盖）。仅讲解页自动循环间隙显示，手动模式与盲听不显示。新增 `test/widgets/countdown_ring_test.dart` 与讲解页主按钮秒数测试；相关 292+ 项测试通过。**完成时间**: 2026-11-20
-  - 修正：圆环外径由 64 改为与按钮同尺寸（56，贴合按钮外缘），秒数标签仍压在顶边；64 时在窄屏带速度按钮的控制栏右侧溢出 4px。新增窄屏回归测试（修复前失败）。**完成时间**: 2026-11-20
-- [x] 逐句精听讲解页循环播放间隙图标：开启「讲解页按循环次数播放」后，遍与遍之间的倒计时期间播放按钮变为播放图标（`isPlaying` 被置 false），点击会立即重播而非停止。改为循环未结束时（含间隙）保持播放态：图标为暂停，点击走 `pause()` 停止循环；间隙中暂停不记录续播位置，循环最后一遍播完后才变回播放图标。“继续”流程的倒计时行为不变。新增 2 个 provider 回归用例（间隙保持播放态且暂停后不再起播；最后一遍播完后结束），第一个在修复前失败。相关测试 124 项通过；改动文件 `dart format` 与 `flutter analyze` 无问题。**完成时间**: 2026-11-20
-  - 补充修复：讲解重播在异步设置速度前未置位播放态，快速连续点击时第二次点击被当作“播放”而重新开始、显示倒计时。启动时立即置为播放态，第二次点击改为暂停；新增回归用例（修复前失败）。**完成时间**: 2026-11-20
-  - 清理已删除“继续”流程的残留代码：`_finishAnnotationReplay`、`advanceAfterReplay`、`WaitingAnnotationPageTransition` 及其页面自动翻页逻辑、`commitPendingAnnotationAdvance`；`replayDuringCountdown` 仅保留盲听分支。行为不变，相关测试 123 项通过（删除依赖旧流程的两个翻页用例）。**完成时间**: 2026-11-20
-  - 暂停后继续播放不再显示“再听一遍，巩固记忆”，与播放按钮循环保持一致：移除 `ReplayingWithSubtitle` 阶段、`isAnnotationReplay` 与 `annotationReplay*` 状态、`showReplayStatus` 参数、提示文案（arb 与生成文件）以及讲解页主体倒计时（仅旧路径可达）。相关测试 117 项通过；`integration_test/groups/intensive_listen_tests.dart` 未在本机运行。**完成时间**: 2026-11-20
+- [x] 支持自定义 OpenAI 兼容 API 与 Deepgram 转录，并永久解锁所有付费功能（2026-11-09）：新增 `lib/features/custom_ai/` 模块，包含 `CustomAiSettings` 模型（Base URL、API Key、Model ID、Deepgram 配置与持久化）、`CustomAiService`（封装翻译、解析、意群拆分、查词、聊天与 Deepgram 长音频转写）、`CustomAiSettingsScreen`（带连通性测试按钮、明文切换）。解除付费门禁：`entitlement.isActive` 恒为 true，`openPaywall` 改为空操作，设置页新增自定义服务入口。`SentenceAiApiClient`、`ChatApiClient`、`transcription_task_provider` 接入自定义服务分流，免除 Supabase 登录依赖。Android 构建配置支持无 release 证书自动降级为 debug 签名，并配置 `.github/workflows/build-apk.yml` 自动化构建工作流。**完成时间**: 2026-11-09
 
-- [x] 升级应用版本至 1.0.49：将 `pubspec.yaml` 中的版本从 1.0.48 提升至 1.0.49。纯版本元数据变更，无需运行测试。**完成时间**: 2026-11-20
+- [x] 应用版本号更新为 1.1.6。**完成时间**：2026-12-29 15:37
 
-- [x] 支持自定义 OpenAI 兼容 API 与 Deepgram 转录，并永久解锁所有付费功能（2026-11-09）：新增 `lib/features/custom_ai/` 模块，包含 `CustomAiSettings` 模型（Base URL、API Key、Model ID、Deepgram 配置与持久化）、`CustomAiService`（封装翻译、解析、意群拆分、查词、聊天与 Deepgram 长音频转写）、`CustomAiSettingsScreen`（带连通性测试按钮、明文切换）。解除付费门禁：`featureAccess` 恒为 true，`entitlement.isActive` 恒为 true，`openPaywall` 改为空操作，设置页新增自定义服务入口。`SentenceAiApiClient`、`ChatApiClient`、`transcription_task_provider` 接入自定义服务分流，免除 Supabase 登录依赖。Android 构建配置支持无 release 证书自动降级为 debug 签名，并配置 `.github/workflows/build-apk.yml` 自动化构建工作流。**完成时间**: 2026-11-09
+- [x] 应用更新支持桌面版：macOS 与 Windows 按各自平台的版本号、最低版本和安装包地址检查更新，中国用户优先使用国内下载地址，文件不存在时回退到默认地址；此前 Windows 点「立即更新」只能打开官网，下载地址为空时按钮没有反应。README 同步改为桌面版已正式发布。更新仍是下载安装包后手动安装。**完成时间**：2026-12-29 15:04
+  - 本地验证：新增 11 项测试，应用更新、设置页与关于页相关 111 项测试通过，改动的源码格式检查通过、静态分析无新增问题。未跑全量测试，未在 macOS 与 Windows 真机验收。
 
-- [x] 学习首页推荐卡与任务卡去掉「继续 / 开始」按钮，整张卡片即入口（`study_screen.dart`）。按钮原先字号 16 w600、内边距 24，偏大；两张卡的按钮与点击卡片都进入学习计划页，任务卡按钮仅多一次语音就绪检查并自动弹出开始面板，判定为冗余，一并删除。学习计划页内部的开始操作仍会做语音检查。测试：删除按钮相关断言，改为点击卡片；`usageOverride()` 补入 `createTestWidget`。验证：`study_screen_test`、`test/widgets/study/`、`study_task_provider_test`、`learning_plan_screen_test` 共 `+151` 通过；改动文件 `flutter analyze` 无问题，格式检查通过。**待真机验证**：首页卡片点击区域与无按钮后的视觉是否满意。**完成时间**: 2026-11-10
+- [x] 修复多端同步可能一直失败、报「收藏复习数据包含未知字段」的问题：其它设备删除收藏后，本机还没收到删除就重建同步基线（例如升级后首次同步）时，此前每次同步都会中止，待上传的修改也传不上去。现在能正常完成同步，已受影响的设备更新后自动恢复，待上传的修改保留并照常上传。**完成时间**：2026-12-28 20:20
+  - 本地验证：新增 3 项测试（升级后重建基线、Cursor 过期两个多设备场景，以及删除记录带完整数据时的投影；修复前均失败、修复后通过），多端同步与记忆调度目录 334 项测试通过、12 项跳过，改动文件静态分析与格式检查通过。未跑全量测试，未与真实后端联调，未在真机验收。
 
-- [x] 备份 / 恢复进度弹窗内容未垂直居中：无标题无按钮的 `AlertDialog` 默认上 16 / 下 24 内边距，卡片内容偏上。进度弹窗抽为 `BackupProgressDialog`，统一为上下 24 对称内边距。新增 `test/screens/backup_progress_content_test.dart` 校验卡片上下留白对称、图标与文案垂直对齐（去掉修复后失败：上 16 / 下 24）。**完成时间**: 2026-11-19
+- [x] 修复开启多端同步后离开设置页就不再提示首次同步方式的问题：云端检查完成时，会在同步设置页或主界面提示一次；首次检查失败时保留提示，重试成功后再展示；关闭同步则取消提示。**完成时间**：2026-12-28 19:37
+  - 本地验证：新增 2 项、改写 1 项测试（离开设置页与失败重试两项修复前失败、修复后通过），多端同步、设置页与路由相关 394 项测试通过、12 项跳过，改动文件静态分析无新增问题，格式检查通过。未跑全量测试，未与真实后端联调，未在真机验收。
 
-- [x] 修复同一版本导出的备份恢复时提示「此备份由更新版本的应用创建」：升级迁移链已到 v12（1.0.46 起），但 `currentAppUpdateMigrationVersion` 仍为 11，备份 manifest 记录的 12 被判定为更新版本。常量改为 12，并新增两类测试：迁移链末尾版本与常量一致（修复前失败）、同一应用导出的备份可直接恢复（修复前报 `Unsupported app update migration version: 12`），另补一条迁移进度超过迁移链时仍拒绝恢复的回归。相关备份与迁移测试 `All tests passed`，改动文件 `dart analyze` 仅余沿用的 `prefer_initializing_formals` info。见 [排障记录 7.63](./docs/troubleshooting.md)。**完成时间**: 2026-11-19
+- [x] 设置同步的失败重试和账号切换与英语水平保持一致：拉取、上传失败或冲突重试达到上限后每分钟自动重试；登录另一个账号时，确认清空本机数据后才切换成新账号的设置，取消则保持不变。**完成时间**：2026-12-28 18:10
+  - 本地验证：新增 4 项失败重试测试并扩展 2 项账号切换测试（修复前失败、修复后通过），偏好同步、账号切换、英语水平、每日打卡与登录相关 267 项测试通过，改动文件静态分析无新增问题，格式检查通过。启动监听改用归属账号的一行没有自动化测试。未跑全量测试，未与真实后端联调，未在真机验收。
 
-- [x] 修复 HONOR YAL-AL00（Android 10）视频剪辑保存失败。真机对照定位到 FFmpeg 8.0 为 MP4 全局头部预探测时发送 EOS 并 flush MediaCodec 编码器，导致后续提交帧失败或只产出一帧。Android 跳过预探测，由 MP4 封装器从实际码流提取 H.264 配置，并单独校验视频轨时长。原真机集成用例修复前失败，修复后音频/视频、有/无字幕四种场景全部通过，视频保留 H.264 并验证应用播放器出画；剪辑相关单元和组件测试 56 项通过。见 [排障记录](./docs/troubleshooting.md#762-honor-上视频剪辑保存失败或视频轨只有一帧)。**完成时间**: 2026-11-19
+- [x] 开发者选项新增「重置英语水平测评」：确认后删除本机与云端的英语水平，并清除首页提醒记录，不用重启即可重新验证测评提醒。云端删除失败时提示失败，本机保持不变；未登录时只重置本机。需后端先部署对应的删除接口。**完成时间**：2026-12-28 17:51
+  - 本地验证：新增 5 项测试（重启后不恢复、删除失败、上传途中重置、未登录、重置后重新提醒），英语水平、听力测评、账号切换、设置页与首页提醒相关 147 项测试通过，改动文件静态分析无错误、格式检查通过。未跑全量测试，未与真实后端联调，未在真机验收。
 
-- [x] 评价提醒埋点：真正向系统发起原生评分请求时上报 `rating_prompt_requested`（已加入 PostHog 白名单），参数 `check_in_days`（上次提醒之后的打卡天数）与 `is_repeat`（0 / 1）。埋点放在冷却落盘与二次条件检查之后、`requestReview` 之前，条件不满足或冷却回滚的请求不上报；`RatingPromptCoordinator` 注入 `AnalyticsService`。新增 3 个埋点用例（首次 / 冷却后再次 / 条件未满足）并在冷却回滚用例中断言不上报；白名单测试同步。复审修复：`main_shell_rating_prompt_test` 的 `_RecordingCoordinator` 未传入新增的 `analytics` 参数导致编译失败，已补测试替身。回归范围（router、评价提醒、analytics、四类学习页与收藏复习页测试）共 445 项全部通过；改动文件 `dart format` 无变更，`flutter analyze` 无 error / warning（仅沿用的 `prefer_initializing_formals` info）。**完成时间**: 2026-11-18
+- [x] 修复自行设置英语水平的弹窗在内容可滚动时，选项贴着底部按钮的问题：间距改由按钮区承担，不再随内容滚走。**完成时间**：2026-12-28 17:45
+  - 本地验证：新增 1 项测试（修复前失败、修复后通过），英语水平与听力测评相关测试通过，改动文件格式检查通过。未在真机验收。
 
-- [x] 底部导航与侧边栏「资源库」图标改用 `assets/icon/library.svg`（替换 Material `library_music`，选中态仍为 `navActiveColor`）；「学习」图标改用 `assets/icon/book-open.svg`（替换 Material `school`）；「收藏」改用 `assets/icon/bookmark.svg`、「我的」改用 `assets/icon/account-round.svg`（激活态与未激活态同形，仅靠颜色区分，VIP 角标保留）；同步更新 `main_shell_navigation_rail_test` 的图标查找方式。格式、分析与相关测试通过。**完成时间**: 2026-11-18
+- [x] 随心听底部状态行显示本次学习时长，样式与其他学习任务一致，数字与计入统计的学习时长同源，有无字幕都显示。同时固定状态行高度，内容较多被缩小时不再带动字幕列表移动。**完成时间**：2026-12-28 15:20
+  - 本地验证：新增 2 项测试（有字幕、无字幕），随心听及相关页面 128 项测试通过，改动文件格式检查通过。未跑全量测试，未在真机验收。
 
-- [x] 波形流式生成：FFmpeg 解码期间每 300ms 跟随增长中的 PCM 文件增量计算峰值（`WaveformPeaksBuilder`，`computeWaveformPeaksFromPcmFile` 复用同一实现），通过 `onPartial` 把已完成像素的快照推给剪辑页与字幕编辑页，边生成边显示；快照的 `length` 恒为整段像素数，`readyLength` 之后不绘制。只有完整波形写入缓存，解码失败或取消仍走原失败 / 取消路径。日志行由 `decode=…ms total=…ms` 简化为 `total=…ms`（解码与峰值已交织，不再单独计时）。单测 3 项（分段喂入与整文件一致、快照只含完整像素、未完成不能编码）；macOS 集成测试 6 种格式与取消 / 静音检测全部通过，新增 30 分钟音频流式用例（解码期间收到未完成快照，前缀与最终结果逐像素一致）。iOS / Android / Windows 真机待验证：边解码边读取 PCM 文件在 Windows 上的文件共享行为未验证。**完成时间**: 2026-11-18
+- [x] 修复随心听全文与收藏模式的播放进度互相影响：播放中切换模式后，会从另一模式的暂停位置开始播放。同时修复两处同类问题：收藏模式暂停后取消当前句，再播放仍从被取消的句子开始；开启「重播时从句首开始」时，从讲解页返回后可能从讲解中播放的句子继续。**完成时间**：2026-12-28 15:13
+  - 本地验证：新增 4 项测试（修复前均失败、修复后通过），随心听控制器与页面相关 115 项测试通过，格式检查无问题，静态分析仅有 1 条既有的重复导入警告。未跑全量测试，未在真机验收。
 
-- [x] 随心听视频偶发黑屏：`MediaKitBackend` 跨媒体复用同一 mpv 实例，上一段会话隐藏视频轨（`setVisualTrackVisible(false)`）后 vid 保持关闭；新会话 `load` 把界面显示状态重置为可见，却没有同步开启 mpv 视频轨，`VideoFrameGate` 收不到 video-size / vo-configured，画面一直隐藏。修复：加载新媒体前按 `visualTrackVisible` 同步视频轨。新增 1 个 provider 回归用例（隐藏视频轨后退出，再加载新媒体时视频轨恢复）。
-  - 后续复现：暂停打开随心听仍黑屏，点播放才出画面。日志显示 `vo-configured yes` 后纹理尺寸一直停在上一媒体尺寸，直到播放才被 mpv 出帧更新（`TextureGL: resize` 与播放同时出现）。修复：`VideoFrameGate.needsFrameRedraw`，VO 已配置且纹理未追上时，暂停中 seek 到打开时的起始位置触发一次重绘（每次打开只请求一次，不用播放器当前位置，避免断点丢失）。新增门控单元用例。待真机验证：日志应出现 `event=paused_redraw_requested`，随后 `current_media_visible trigger=texture-size`。**完成时间**: 2026-11-18
+- [x] 修复 Windows 桌面窗口没有最小宽度的问题：window_manager 截获了 Windows 原生层的 `WM_GETMINMAXINFO`，原生设置一直不生效。改为启动时由 Dart 统一调用 `setMinimumSize(400×600)`，三个桌面平台都由插件按 DPI 换算，并删除失效的 Windows 原生分支。**完成时间**：2026-12-28 12:35
+  - 本地验证：`app_window_service_test` 3 项通过（新增断言 Windows、macOS、Linux 初始化时发送 400×600），格式检查与静态分析无问题。Windows 真机（debug 构建，150% 缩放）：请求 300×300 物理像素后实际为 600×900，即 400×600 逻辑像素；请求 1000×800 时宽度保持，高度被夹到 900；截图布局正常。macOS 与 Linux 的原生设置保留未动，未重新实测。
 
-- [x] 随心听收藏句译文卡在加载中：译文流正常结束但没有任何非空译文（空终帧或无帧即结束）时，`sentenceTranslationProvider` 静默结束，骨架屏永久转圈。改为抛出 `SentenceTranslationEmptyException` 进入失败态，点击可重新请求，并记录「译文流结束但无内容」日志。新增 2 个 widget 回归用例（流无内容、终帧译文为空）。根因中「为何服务端返回空流」尚未从日志确认，待复现时看该日志行。**完成时间**: 2026-11-18
+- [x] 英语水平同步失败后不再只等回到前台才重试：上传或取回失败后每分钟自动重试，成功后停止；清空本机数据或页面销毁时取消。解决其它设备上的水平长时间不更新的问题。**完成时间**：2026-12-28 10:58
+  - 本地验证：新增 1 项测试（修复前失败、修复后通过），英语水平与听力测评相关 85 项测试通过，改动文件静态分析与格式检查无问题。未在真机或两台设备上验证。
 
-- [x] 随心听自动聚焦仅在播放时生效：暂停时用户手动滚动松手后，2 秒恢复计时器不再把字幕列表拉回当前句（原因：恢复逻辑未判断播放状态）。`ParagraphSentenceListCard` 新增 `isPlaying`（默认 true，段落盲听不受影响），随心听传入 `state.isPlaying`；暂停时仅解除手动滚动挂起，开始播放时立即（无动画）定位到当前句，手动滚动中不抢位置；点句子、进度条 seek、路由返回等显式定位在暂停时保持有效。新增 5 个播放门控回归用例（暂停滚动不回弹、播放中滚动恢复跟随、暂停点句定位、暂停后开始播放即时定位、两帧内完成定位）。相关测试 145 项通过。**完成时间**: 2026-11-18
+- [x] 修复 CI 测试偶发失败：锁屏封面在后台写入时，测试同时清理临时目录，导致目录删除失败。**完成时间**：2026-12-27 23:31
+  - 只改测试：媒体引擎、随心听和媒体裁剪的测试不再写入封面文件。修复前本地可复现，修复后连续 8 轮各 106 项全部通过。未跑全量测试。
 
-- [x] iOS 视频（mkv 等）字幕编辑「(-11828) 无法打开」：字幕编辑器的声音从 just_audio（AVPlayer 不能解封装 mkv/avi）切到编辑器独占的 media_kit 播放器 `SubtitleEditorAudioPlayer`（与剪辑页同一模式，不接入全局引擎），画面链路不变；撤回上一轮的 ffmpeg 抽音轨临时方案。顺带修复 mpv 原生终点丢弃 0.2s 输出缓冲导致句尾被截约 200ms（编辑器播放器缓冲设为 50ms）。波形改用剪辑页的 `MediaTrimWaveformLoader`（视频先抽代理音轨），修复 mkv 波形「ExtAudioOpenURL error 1954115647」生成失败。字幕读取抽为共享 `loadTranscriptSentences`，`pauseOtherPlaybackProvider` 由剪辑页与字幕编辑共用。新增 macOS 集成测试（mkv / avi 真实播放，按日志核对起播位置与实际播放时长）与播放器单测，字幕编辑相关单测全部迁移到 fake media_kit backend。iOS 真机验证待做。**完成时间**: 2026-11-18
+- [x] 核对各平台图标及其引用，修复升级后锁屏封面沿用旧图、Android 复习通知使用桌面图标的问题，为 Linux 窗口设置应用图标。**完成时间**：2026-12-27 22:10
+  - 已核对 59 个资源、Flutter 测试包中的 4 个品牌文件和 Windows 图标的 11 档尺寸。相关测试 92 项通过，Dart 格式检查通过，静态分析有 4 条既有构造参数风格提示。未进行各平台安装测试，当前环境缺少 GTK 开发库，未编译 Linux 窗口。
 
-- [x] 字幕编辑波形：单词块与它下方的词区间合并为同一个目标。轻点当前句的词区间改为试听该词（播放头不动），不再定位播放头；长按（鼠标为按住拖动）顶部单词块也能抓住该词整体拖动。相邻句的词区间轻点仍定位播放头（顶部只显示当前句的单词块）。新增 3 个 widget 回归用例（触摸 / 鼠标轻点词区间试听、长按单词块拖词），修复前均失败；集成测试改在时间轴行轻点定位。鼠标右键在波形任意位置拖动只平移（不抓词、边界或播放头），右键轻点不试听、不定位，新增 1 个回归用例（修复前失败）。**完成时间**: 2026-11-18
+- [x] 将新版 SVG 脸部曲线同步到 Android 12+ 启动图。**完成时间**：2026-12-27 22:03
+  - 已核对 9 条路径和填充色，启动页相关测试 3 项通过。
 
-- [x] 波形生成去掉 just_waveform：改为 FFmpeg 解码第一条音轨为 24kHz 单声道 PCM，后台 isolate 计算每像素 min/max（80px/s），自有缓存格式（旧 just_waveform 缓存读取时直接删除重建）。音频、mkv/avi 等视频走同一路径，不再依赖系统解码器，也不再编码 AAC 代理音轨；导入时静音检测复用同一计算，修复 mkv/avi 静音检测失效。删除 `WaveformSamples`（just_waveform 16 位错位补丁）。新增峰值计算单测与 macOS 集成测试（5 种格式按信号逐像素校验、缓存、取消、静音检测）。iOS / Android 真机待验证：首次打开波形日志应出现 `[MediaWaveform] 波形生成完成 … decode=…ms total=…ms`。**完成时间**: 2026-11-18
+- [x] 恢复 Web 两个可遮罩图标的圆角和主体占比。**完成时间**：2026-12-27 22:01
+  - 192、512 两档均与同尺寸普通图标逐字节一致，已核对深色背景预览。
 
-- [x] TTS 配置目标去重：控制器记录已应用的有效目标（引擎 + 发音参数），目标未变的重配置（无关设置变化、模型就绪状态变化）直接跳过，不再清空在途预热批次或通知页面重新提交。目标真正变化时仍整体重配。测试覆盖：无关设置变化、未选用模型就绪变化、被选用模型就绪变化均不改变目标；引擎切换仍清空批次。清理：有效引擎与模型就绪无关，移除就绪监听中的无效重配置与 `effectiveTtsEngine` 的无用参数（规则保持不变，改由 `tts_controller_gating_test` 单独覆盖）。**完成时间**: 2026-11-17
+- [x] 根据 18.png 的脸部边界重新拟合应用内 SVG 的额头、脸颊和下巴曲线。**完成时间**：2026-12-27 21:57
+  - Flutter 同尺寸渲染对比完成，启动页和关于页 3 项测试通过。
 
-- [x] 收藏词汇预热生命周期：复习页单词发音窗口为当前卡与后续 2 张；AI 查词只订阅当前卡（正面即开始，不再预取后续卡），加载成功后预热其例句，翻面不取消；切到下一张或离开复习页（含系统返回手势）立即取消当前卡的例句 TTS 与 AI 查询。退出后的会话收尾不再发起预热。收藏列表离开（含全屏页覆盖）取消，返回后重新预热。**完成时间**: 2026-11-17
+- [x] 微调应用内 SVG 鹦鹉脸颊至下巴的弧线，使其平滑过渡到喙根。**完成时间**：2026-12-27 21:55
+  - 已检查放大对比图和 SVG 语法，启动页、关于页相关测试 3 项通过。
 
-- [x] TTS 文本预热按所有者隔离取消：`prewarmTextsIncremental` / `prewarmWord` / `cancelTextsPrewarm` 改为带 `owner`，各页面（收藏词汇列表、收藏词汇复习、词典面板、词典详情）只取消自己的预热，不再互相作废（修复复习窗口预热在进入页面时被收藏列表取消、词典开关后丢失的问题）。去重记录按所有者保存并在配置切换时清空，被取消的文本不会被误记为已提交。协调器的后台取消按所有者代际与队列过滤，配置切换仍整体取消。**完成时间**: 2026-11-17
+- [x] 恢复新版通知栏鹦鹉的脸部镂空、白色眼睛和尾羽分隔。**完成时间**：2026-12-27 21:53
+  - 源图和 Android 五档密度均已核对透明度和深色底预览，媒体相关测试 11 项通过。未在真机验收。
 
-- [x] 收藏词汇复习发音预热：单词发音与「自动显示 AI 查词」解耦，当前卡与后续 2 张在进入窗口时预热（CDN 优先，缺失走 TTS）；AI 查词加载成功后预热其中的标题与例句，不再在翻面时才开始。离开复习页统一取消后台预热（`prewarmWord` 在 CDN 查询期间被取消时不再提交 TTS）。收藏列表保持按可见 tile 预热。相关测试 `favorite_vocabulary_review_screen_test` 与收藏预热测试通过。**完成时间**: 2026-11-17
+- [x] 修正鹦鹉图标的翅膀遮挡和鸟喙接缝，同步 Android 启动图，为 Web 可遮罩图标预留裁切空间。**完成时间**：2026-12-27 21:51
+  - 核对 59 个图标资源，包括 Windows 图标的 11 个尺寸。Flutter 实测 24、36、96、512 像素的 SVG 渲染，相关测试 53 项通过。未在真机验收。
 
-- [x] 图标统一（按审核结果 `icon-review-result.csv`）：「同意」的 19 组 Material / FontAwesome / Cupertino 图标替换为 `assets/icon` 中的 SVG（删除、撤销/重做、编辑、固定、刷新、分享、下载、添加、搜索、字幕、锁定、链接、标签、统计、视频、账号、用户组、完成）；「待定」项保持原样。相关组件与页面测试 pass，测试改按 `svgIcon()` 资源名查找。**完成时间**: 2026-11-17
+- [x] 更新鹦鹉图标：采用圆眼高光、整体横向收窄 5% 的版本，统一各平台应用图标、启动页、通知栏、应用内品牌图、分享图和 PDF 角标。**完成时间**：2026-12-27 21:45
+  - 本地验证：相关测试 53 项通过，已核对图片尺寸和矢量文件语法。未在真机验收。
 
-- [x] 句子 AI 对话入口不再依赖页面异步现算的句子编号：`SentenceChatTarget` 可携带来源句区间，打开对话时在当前字幕里定位编号与上下文（收藏复习、收藏词汇复习、查词详情、收藏来源句选词问 AI、句子讲解页字幕加载前）；查词页收藏记录读出前不显示入口。**完成时间**: 2026-11-17
+- [x] 录音按钮能看出是否检测到人声：等待开口时话筒缓慢明暗变化，说话时换成小幅起伏的声波条，停顿约半秒后恢复。动画只在按钮内部，避免分散注意力；系统减少动画时静止，仍以图标区分。跟读、难句补练和复述共用。**完成时间**：2026-12-27 18:29
+  - 本地验证：新增测试覆盖人声状态切换、词间短停顿、迟到的转录、减少动画，以及跟读和复述页面的按钮切换。相关测试 176 项通过、5 项跳过，改动文件静态分析无问题。未跑全量测试，未在真机验收。
 
-- [x] 收藏句子复习背面：讲解视图新增 `isSentenceIndexPending`，当前句编号算出前自动与手动翻译共用的上下文入口等待编号就绪、预热暂停（解析、意群照常），每句只发一次带上下文的翻译请求；后续卡片编号算出后才加入预热；复习页不再整块隐藏讲解区。**完成时间**: 2026-11-17
+- [x] 听力测评的埋点精简为开始和结束两个事件：开始事件区分用户主动进入还是由首页提醒进入；结束事件在离开测评时上报一次，包含逐题作答、是否得出水平和最终水平。原来的逐题作答、得出结果、中途退出和提醒选择事件已移除。**完成时间**：2026-12-27 13:35
+  - 本地验证：测试核对两个事件的次数与参数，覆盖再测几题、未得出水平退出、没有开始就离开和从提醒进入。全量测试 7145 项通过、21 项跳过，macOS 集成测试 3 项通过；改动文件静态分析无问题。未在 PostHog 后台核对数据到达。
 
-- [x] 音频列表与学习计划页将管理字幕、编辑字幕合并为“字幕”，使用 closed-captions.svg，打开原管理字幕弹窗。**完成时间**: 2026-11-17
+- [x] 新增应用商店截图工具 `tool/store_screenshots`：自动生成演示数据、构建截图专用包，并在 iPhone、iPad 和 iPhone Duo 模拟器上截取英文与简体中文截图，用法见目录内 README。**完成时间**：2026-12-27 12:30
+  - 同时修复：演示模式下收藏没有复习计划，学习页不显示待复习的句子和词汇，取消收藏会报错。
+  - 本地验证：演示数据新增 1 项测试，相关测试通过；未跑全量测试，未在真机验收。
 
-- [x] 管理字幕弹窗标题栏将编辑图标改为“图标 + 编辑字幕”文字按钮，保留删除入口。**完成时间**: 2026-11-17
+- [x] 重新设计英语水平页：页面只显示当前等级、刻度、该级说明和两个按钮，六个等级选项移到「自行设置」弹窗中，确认后才生效，因此去掉原来的撤销。未设置时说明可以测评或自行设置。结果展示与测评结果页共用同一组件。**完成时间**：2026-12-27 12:25
+  - 本地验证：测试覆盖弹窗取消、确认、默认选中当前等级、测评关闭以及小屏两倍字号；渲染检查了浅色、深色、英文与大字号。全量测试 7142 项通过、21 项跳过，macOS 集成测试 3 项通过；改动文件静态分析无问题。未在真机验收。
 
-- [x] 管理字幕弹窗删除按钮改用与编辑入口一致的中性色。**完成时间**: 2026-11-17
+- [x] 「我的」中的英语水平入口不再显示上次测评日期，日期只在英语水平页显示；从未测评过时仍提示去测评。**完成时间**：2026-12-27 11:34
+  - 本地验证：测评与英语水平 80 项测试通过，改动文件静态分析无问题。未重跑全量测试，未在真机验收。
 
-- [x] 音频列表菜单改为 MenuAnchor + SubmenuButton 二级结构：导出、更多操作分组，删除在底部独立分组，保留社区与播客操作限制。组件测试 64 项通过。**完成时间**: 2026-11-17
+- [x] 听力测评说明弹窗中的题目示例改为每行一个选项，字母和图标与正式答题页一致。**完成时间**：2026-12-27 11:29
+  - 本地验证：测评与英语水平 80 项测试通过；渲染检查了浅色、深色、英文与小屏两倍字号；改动文件静态分析无问题。未重跑全量测试，未在真机验收。
 
-- [x] 音频二级菜单复用原弹出菜单主题，恢复背景、18px 圆角、描边、阴影及 15px 字体与 44px 行高；补充主菜单与子菜单主题一致性断言，64 项测试通过。**完成时间**: 2026-11-17
+- [x] 补充听力测评的集成测试与边界测试，并修复发现的两个问题：（1）加载失败后重试，若很快加载成功，切换画面时会报错。（2）退出测评后马上重新进入，上一次未完成的提前加载会误删新测评的音频。**完成时间**：2026-12-27 11:23
+  - 本地验证：新增 3 项 macOS 集成测试（`integration_test/level_assessment_test.dart`，真实网络请求、下载和音频播放，题目由本机模拟服务提供），覆盖完整流程、备用线路与断网重试、播放中切到后台。新增 11 项单元与界面测试，覆盖切到后台、播放中换题或查看结果、连点、中途断网、加载途中退出、减少动画等；两个问题的回归测试在修复前均失败、修复后通过。全量测试 7141 项通过、21 项跳过，集成测试 3 项通过；改动文件静态分析无问题。未在真机验收。
 
-- [x] 学习计划页将音频/视频与 PDF 导出合并为“导出”子菜单；与音频列表复用菜单样式，保留字幕及重置入口和原可见性条件。相关组件测试 146 项通过。**完成时间**: 2026-11-17
+- [x] 重新设计听力测评界面：自评选项加水平图示；说明弹窗改为两步图文加题目示例；听第一遍时只显示居中的大播放按钮，播放时有光晕动画（系统减少动画时静止），听完后收为顶部播放卡片并显示带字母的选项；结果页用刻度突出所在等级或范围。**完成时间**：2026-12-27 10:45
+  - 本地验证：渲染检查了浅色、深色、英文、宽屏与小屏两倍字号；小屏大字号测试改为走完整个流程。全量测试 7130 项通过、21 项跳过；改动文件静态分析无问题。未在真机验收。
 
-<<<<<<< HEAD
-- [x] 今日一刻展示日期偏好键改为固定的 `daily_check_in_share_shown_date`，移除用户 ID 后缀并更新读写引用及回归测试；不增加清理或迁移逻辑。41 项偏好与弹窗测试通过，定向静态分析/类型检查、格式和 diff 检查通过。**完成时间**: 2026-11-09
+- [x] 优化听力测评的文案与答题交互：（1）自评页说明这是正式测评前的自评，删去出题方式和题数等说明，按钮改为“下一步”。（2）答题前新增说明弹窗，介绍盲听题型、音频时长、可听两遍、听不懂选“没听懂”和大约用时，并附题目示例。（3）完整听完一遍后才显示题干和选项，选项“不确定”改为“没听懂”。（4）播放按钮下显示进度条和音频时长。（5）选定自评后在后台提前加载第一题。**完成时间**：2026-12-27 10:23
+  - 本地验证：测评页测试覆盖题目显示时机、播放进度、第一遍中断、从说明弹窗返回、第一题提前加载及加载失败后重取；渲染检查了中英文与小屏两倍字号的界面。全量测试 7130 项通过、21 项跳过；改动文件静态分析无问题。未在真机验收。
 
-- [x] 学习设置新增「自动显示今日一刻」开关，位于每日学习目标下方，默认开启并在当前设备持久保存；关闭只阻止自动弹窗，手动入口继续可用，不写入自动展示标记。新增默认值、持久化、页面开关及自动/手动入口回归；63 项相关测试通过，定向静态分析/类型检查、格式及 diff 检查通过。**完成时间**: 2026-11-09
+- [x] 听力测评改用第二版算法：答对升一级，答错时该级正确率低于 60% 才降级；水平为至少答过 2 题且正确率达到 60% 的最高等级。水平首次确认后即可查看结果，也可继续测试；还不能排除上一级时显示范围（如 B1～B2），否则显示单一等级，Pre-A1 和 C1+ 始终显示单一等级；最多由 12 题改为 10 题。自评只决定第一题的等级，不再影响结果。算法说明见 `docs/level-assessment-algorithm.md`。**完成时间**：2026-12-27 09:31
+  - 本地验证：算法测试穷举了 7 种自评与 10 题全部对错组合，并覆盖门槛边界、偶然答错、最高与最低档、题目用完改用其他等级，单一等级与范围的判断，以及模拟准确率；测评页测试覆盖提前查看、继续测试后下调、范围显示与保存和答满结束。逐一改错 11 处规则，测试均能发现。全量测试 7125 项通过、21 项跳过；改动文件静态分析无问题。未在真机验收。
 
-- [x] 分享弹窗标题改为「今日一刻」，英文同步为「Today’s Moment」，准备提示沿用「今日卡片」；已重新生成本地化文件。验证：8 项现有弹窗测试通过，格式、定向静态分析/类型检查和 diff 检查通过。**完成时间**: 2026-11-09
+- [x] 修复 Windows 桌面快捷方式图标模糊：应用图标由单张 48 px 改为包含 16 到 256 px 共 11 种尺寸，安装包图标同步更新。**完成时间**：2026-12-27 00:30
+  - 本地验证：已检查图标文件的各个尺寸与渲染效果；未在 Windows 上编译和验收。
 
-- [x] 英语分享卡片隐藏译文（2026-11-09）：单词和句子两种模板在英语界面仅显示英文原文（单词音标保留），不因母语设置回退显示中文译文；中文界面继续显示译文。切换语言复用既有成品失效与重绘流程，背景和头像缓存保留。实际PNG回归先复现两种模板问题，修复后分享模块51项测试通过，定向静态分析/类型检查、格式与diff检查通过。**完成时间**: 2026-11-09
+- [x] 视频类型图标与默认封面的配色由青绿色改为亮橙色，浅色与深色主题同步调整。**完成时间**：2026-12-27 00:19
 
-- [x] 今日分享背景跨启动持久缓存（2026-11-09）：公开模板与背景按本地日期持久复用，同日重启不重新请求today或下载背景；语言/地区变化仅使合成成品失效，保留背景、头像和固定资源。首次请求合并，换卡渲染成功后记住选择；专用缓存目录使用原子清单、串行文件操作、SHA256及图片/大小校验，跨日和手动清缓存清理旧资源，防止旧请求写回。用户成品仍按账号隔离，不落盘个人信息。验证：106项相关回归通过；14项Provider测试再次验证语言切换不下载已有头像或背景。**完成时间**: 2026-11-09
+- [x] 收藏句复习时，素材未下载、正在下载或下载失败不再显示「音频不可用」，改为提示当前状态，点击提示即可下载，网盘素材先检查授权。自动模式下没有听到原声的卡片不会自动翻面或评分。**完成时间**：2026-12-26 23:36
+  - 本地验证：新增 2 项测试；未在真机验收。
 
-- [x] 今日打卡分享性能优化（2026-11-09）：后台刷新保留当天成品，失败不清空；展示不等待资料和偏好网络同步，头像按账号/URL后台加载并复用，固定资源及字体复用；按实际显示分钟等输入去重，无视觉变化零重绘，连续变化合并且丢弃过期结果。新增有界解码缓存（头像54px、Logo80px、二维码106px），PNG/预览共享快照并保留账号/日期/数据库/语言地区失效与清理。增加分阶段计时及自动跳过原因日志。验证：160项相关回归通过，定向静态分析/类型检查无问题、格式及diff检查通过；两张生成卡片经系统Vision成功识别二维码。Debug测试冷/暖合成中位数222/204ms，仅为测试样本；Profile/Release实机200ms目标仍待测量。详见 [优化计划](./docs/superpowers/plans/2026-11-09-daily-share-performance.md)。**完成时间**: 2026-11-09
+- [x] 置顶的合集和素材不再使用特殊背景色，统一在卡片右上角显示图钉角标。**完成时间**：2026-12-26 22:49
 
-- [x] Onboarding Referral 新增「AI 助手」来源（ECH-39，2026-11-09）：来源渠道新增编码 `ai_assistant`（中文「AI 助手」/ 英文「AI Assistant」），位于通用渠道区，中英文列表均可见；沿用现有 `referral_source` 答案、SP 存储、埋点与云端同步，无新增流程。英文渠道由 `google_search` 统一并入 `search_engine`（旧编码经 `normalize` 映射，老用户答案不丢失），删除 `google_search` 对应的品牌图标与 ARB 文案；渠道网格行距收紧到 8、卡片最小高度降到 80，保证 11 个选项在 iPhone SE 尺寸下「其他」仍一屏可见。测试：`test/features/onboarding_survey` 全部 60 项通过（新增中文 AI 助手选择并保存为 `ai_assistant` 用例、英文列表断言）；`flutter analyze` 改动文件无新增问题（`user_onboarding_sync_service.dart` 3 条 info 为既有）。后端需确认接受 `ai_assistant` 编码。**完成时间**: 2026-11-09
-- [x] 今日打卡卡片分享（2026-11-09）：仅登录用户可用；自动打卡后后台获取模板、下载背景并完成 PNG 渲染，返回学习首页时仅展示已就绪卡片，未就绪不补弹，手动入口只 toast。支持保存到相册（macOS 另存图片）、系统分享、换卡及失败保留原图；生成逻辑集中在 `generateDailyCheckInShareImage`，使用指定透明 Logo、双语副标题及按用户地区选择的本地二维码。展示日期按账号立即落盘并通过既有偏好同步跨平台去重；跨日、换号、切库及清缓存释放图片；分享临时文件按最近使用租约保护 24 小时后清理。详情见 [实现说明](./docs/daily-check-in-share.md)。验证：194 项相关回归通过，改动文件格式与 diff 检查通过，定向静态分析无错误/警告（同步服务原有 3 条风格提示保留），macOS Debug 构建通过，iOS Pods 安装完成。全量静态分析仍存在未改动集成测试的 5 处既有类型错误及其它旧 lint。**待真机确认**：iOS/Android 相册授权、系统分享接收端、跨设备云同步实际体验。**完成时间**: 2026-11-09
-- [x] 统一 toast 接口（2026-11-08）：`lib/widgets/app_toast.dart` 的 `showAppToast` 作为应用唯一的胶囊 toast 入口，可控 `position`（top/center/bottom）、`duration`（默认 3 秒）、`icon`（可空）、`background` / `foreground`（缺省取主题 inverseSurface / onInverseSurface）、`dismissOnTap`。`overlayState` 由调用方传入，以便位于 Navigator 之上的 MaterialApp.builder 也能调用。打卡 toast 改为调用该接口。未迁移：`TextContextMenu.showFeedback`（底部 1 秒，用于词典、意群文本的复制提示，以及句子卡片的收藏/失败提示）仍是独立实现；现有 SnackBar 未迁移。测试：新增 `app_toast_test`（底部位置与自定义时长、dismissOnTap 关闭）。**完成时间**: 2026-11-08
-- [x] 账号页邮箱复制菜单（2026-11-08）：账号页登录方式卡片（Apple / Google / 邮箱）桌面右键、移动端长按在指针处弹出「复制」菜单（复用 `TextContextMenu.show`，与其他文本的交互一致），点击后复制完整邮箱并用统一 toast（`showAppToast`）提示「已复制到剪贴板」；`TextContextMenu.show` 新增可选 `onCopied`，缺省仍走底部提示；邮箱不可用的占位文案不提供菜单。打卡 toast 的胶囊外壳抽到通用 `lib/widgets/app_toast.dart`（`showAppToast`），供打卡 toast 使用。测试：`auth_flow_screens_test` 覆盖右键与长按两种入口的复制用例，`daily_goal_toast_test` 回归通过。**待真机确认**：iOS 长按触发时长与菜单位置。**完成时间**: 2026-11-08
-- [x] 用户自定义头像与昵称（2026-11-07）：账号页顶部可更换头像（拍照仅移动端，相册/文件选择三端通用，裁剪为圆形 512×512 JPEG）与修改昵称（1–30 码点，与后端一致）；设置页账号入口已登录时显示头像、副标题显示昵称。登录、换号、登出自动刷新；保存以服务端响应整体替换状态；回前台静默刷新以同步 Web 端修改。选型：`image_picker` + `crop_your_image`（`image_cropper` 不支持 macOS）。后端接口 `/api/v1/me/profile`（`../fluency-frontend/docs/api-me-profile.md`）。新增 `lib/features/profile/`；iOS 相机权限文案改为头像用途。测试：`test/features/profile` 35 项通过；`auth`、`screens/settings_screen_test`、`providers`、`user_preferences` 回归通过。**待 macOS 实机确认**：桌面选图与裁剪交互、移除头像后两处即时刷新、换号不串号、Web 改昵称后回前台同步；**待真机确认**：拍照入口与相机权限弹窗。**完成时间**: 2026-11-07
-- [x] 学习页「本周学习时长」图支持关闭（2026-11-06）：标题行右侧加关闭按钮（与「为你推荐」卡片一致），点击弹确认框，确认后隐藏（偏好 `learning_show_weekly_study_chart`，默认开启，走 `LearningSettings` 与云同步白名单）；今日卡片不受影响。设置页「显示设置」新增「显示周学习时长」开关可重新开启。测试：`study_stats_header_test` 新增取消 / 确认 / 设置已关闭三条用例，`display_settings_screen_test` 新增开关用例，provider 与同步 store 各补一例；相关 5 个测试文件 183 项、`study_screen_test` 26 项全部通过，改动文件 `flutter analyze` 无问题。**待 macOS 实机确认**：关闭按钮在标题行的位置与触控大小、关闭后卡片高度变化。**完成时间**: 2026-11-06
-- [x] 学习页今日卡片打卡后改为「✓ 今日已打卡」浅绿胶囊（2026-11-06）：已打卡时右侧不再显示目标时长与百分比，只显示同色 12% 浅底胶囊 + 完成色对勾圆 +「今日已打卡」。未打卡保持「目标 N 分钟」+ 百分比徽章。测试：`study_stats_header_test` 更新已打卡断言。**待 macOS 实机确认**：窄屏下「今日 N 分钟」与胶囊同行是否挤压。**完成时间**: 2026-11-06
-- [x] 学习日历「今日目标」卡片改用学习进度配色（2026-11-06）：配色函数 `learningProgressPalette(Brightness)` 从学习页私有实现提取到 `lib/theme/learning_progress_colors.dart`，学习页与日历卡片共用；进度条、底轨、已打卡文字与旗帜图标统一取色。测试：`daily_goal_progress_card_test`、`activity_calendar_screen_test` 通过。**待 macOS 实机确认**：日历卡片日夜间观感。**完成时间**: 2026-11-06
-- [x] 学习页今日目标右侧改为「目标 X 分钟」+ 完成百分比徽章（2026-11-06）：徽章为同色 12% 浅底圆角胶囊 + 同色粗体文字，未打卡用进行中色、已打卡用已完成色并带对勾，百分比封顶 100%。移除过长的 `dailyGoalCompletionLabel`（zh/en）。测试：`study_stats_header_test` 更新。**待 macOS 实机确认**：徽章配色与日夜间观感。**完成时间**: 2026-11-06
-- [x] 学习页今日目标文案改为「目标 X 分钟，已完成 N%」（2026-11-06）：完成百分比为已学秒数 / 目标秒数四舍五入，封顶 100%，与进度条口径一致。`dailyGoalProgressLabel`（「已学 N / X」）替换为 `dailyGoalCompletionLabel`（zh/en）。测试：`study_stats_header_test` 更新右侧文案断言。**完成时间**: 2026-11-06
-- [x] 学习页今日目标配色改用 `LearningProgressColors`（2026-11-06）：新增 `lib/theme/learning_progress_colors.dart`（日/夜各一组 active / completed / track），进行中用 active、已打卡用 completed、底轨用 track，按 `Theme.brightness` 取色。测试：`study_stats_header_test` 通过。**待 macOS 实机确认**：日夜间配色观感。**完成时间**: 2026-11-06
-- [x] 学习页今日卡片目标进度移到时长行右侧（2026-11-06）：「今日 N 分钟」同行右侧显示「已学 N / X 分钟」（新增 `dailyGoalProgressLabel`，zh/en；移除不再使用的 `dailyGoalRemainingLabel`），已打卡变绿并带对勾；进度条保留为第二行，删除原「目标 / 还差」文字行以降低高度。已学分钟与时长文字同为向上取整。测试：`study_stats_header_test` 更新右侧文案与进度条断言。**待 macOS 实机确认**：右侧文案在窄屏与 FittedBox 缩放下是否仍清晰。**完成时间**: 2026-11-06
-- [x] 学习页今日卡片三项指标加维度标签（2026-11-06）：听 / 说 / 新词分别显示在图标与数值之间（复用 `stageBreakdownListenShort` / `stageBreakdownSpeakShort`，新增 `todayNewWordsShort`：zh「新词」/ en「New words」），标签 11px 次要色，数值样式不变；新词数值去掉「+」与「词」，只显示数字。测试：`study_stats_header_test` 新增标签断言。**待 macOS 实机确认**：三列在窄屏下 FittedBox 缩放后标签是否仍可读。**完成时间**: 2026-11-06
-- [x] 学习页今日卡片展示每日目标进度（2026-11-06）：第二行为进度条（6px，与日历「今日目标」卡片同一视觉语言），左侧「目标 N 分钟」、右侧「还差 N 分钟」（剩余向上取整，剩余为 0 时不显示），已打卡后进度条满格、变绿、右侧「今日已打卡」（以打卡标记为准）。未打卡用主题色，已打卡用成功色。新增 `dailyGoalRemainingLabel`（zh/en）。`StudyStats` 新增 `isTodayCheckedIn`，由 `StudyTimeService.isDailyGoalCheckedIn` 提供；打卡成功后刷新学习统计，避免学习页显示陈旧的未打卡状态。测试：`study_stats_header_test`（未打卡进度与剩余、封顶、已打卡）、`study_time_service_test`（打卡标记读取）、`daily_goal_check_in_provider_test`（打卡后统计刷新）；`FakeStudyTimeService` 补充新方法。**待 macOS 实机确认**：进度条配色与位置在亮暗模式下的观感。**完成时间**: 2026-11-06
-- [x] 复习统计指标块改为浅色底 + 强调色大数字 + 标签（2026-11-06）：去掉图标与阴影，底色为强调色 8% 透明度，圆角 20；与学习统计的指标样式保持一致的视觉语言，学习统计（月度统计）不变。`review_statistics_screen` 相关测试通过。**待 macOS 实机确认**：亮暗模式下底色与数字对比度。**完成时间**: 2026-11-06
-- [x] 复习统计卡片标签移到图标右侧（2026-11-06）：图标与标签同行，数值独占下一行，减少卡片高度。`review_statistics_screen` 相关测试通过。**完成时间**: 2026-11-06
-- [x] 复习统计「今日概览」改为大数字 + 小字单位（2026-11-06）：新增共享组件 `lib/widgets/stat_value_text.dart`（`StatValue` + `StatValueText`），月度统计与复习统计共用；复习卡片数值为「N 项」「N 分钟」「N 秒」，单位小字。新增 `unitItem` / `unitSecond`。测试：`stat_value_text_test`，复习统计与日历相关测试通过。**完成时间**: 2026-11-06
-- [x] 日历「今日目标」卡片进度条下方显示已学与目标时长（2026-11-06）：进度条下方左侧「已学 N 分钟」、右侧「目标 M 分钟」，已打卡后同样显示实际已学时长；顶部右侧仅在已打卡时显示「今日已打卡」。新增 `dailyGoalStudiedLabel` / `dailyGoalTargetLabel`，移除 `dailyGoalTodayProgress`。测试：`daily_goal_progress_card_test`、`activity_calendar_screen_test` 已更新。**完成时间**: 2026-11-06
-- [x] 月度统计数值改为大数字 + 小字单位（2026-11-06）：`_StatValue` 分离数字与单位，单位用 labelMedium 小字并与大数字基线对齐；时长 ≥1 小时时单位为「小时」或「小时N分」（en「h Nm」）；天数单位为「天」。新增 `unitMinute` / `unitHour` / `unitDay` / `hourMinuteUnit`，移除不再使用的 `daysSuffix`。测试：`monthly_summary_card_test` 改用拼接纯文本查找，新增时长格式用例。**待确认**：学习页今日卡等其它统计是否也要同样处理。**完成时间**: 2026-11-06
-- [x] 月度统计单元对齐与数字放大（2026-11-06）：图标改为 36 圆底（同色系 12% 透明度）并与文字块垂直居中；标签用 labelMedium，数值用 titleLarge（w600）；格子高度 64。测试沿用 `monthly_summary_card_test`、`activity_calendar_screen_test`。**完成时间**: 2026-11-06
-- [x] 月度统计布局调整（2026-11-06）：顺序改为总计 → 日均 → 学习天数 → 打卡天数 → 最长连续；改用 `GridView` + `SliverGridDelegateWithMaxCrossAxisExtent`，列数随宽度自适应（窄屏两列，宽屏自动增列）；学习天数只显示天数，去掉「/ 已过天数」，移除不再使用的 `activeDaysFraction` 文案与 `totalDays` 字段；格子文字加省略号防止溢出。测试：`monthly_summary_card_test`（打卡天数计数、指标顺序、窄/宽屏列数）。**完成时间**: 2026-11-06
-- [x] 学习日历展示每日打卡状态（2026-11-06）：日历格子右下角对勾角标标记已打卡日（`DailyGoalCheckInBadge`，与原绿色强度圆、今天红圈、选中橙圈并存）；页面顶部新增「今日目标」进度卡（未打卡显示已学/目标分钟与进度条，已打卡显示「今日已打卡」并满格）；月度统计新增「打卡天数」；图例新增「已完成每日目标」；无障碍标签追加打卡信息。历史日期只标记真实打卡，不回填。今日状态基于当前自然月记录，翻月不丢失。新增文件 `lib/widgets/study/daily_goal_progress_card.dart`。测试：`monthly_study_records_provider_test`（打卡映射）、`activity_day_cell_test`、`daily_goal_progress_card_test`、`monthly_summary_card_test`、`activity_calendar_screen_test`（今日卡状态、图例）。**未做**：学习页今日目标进度（另起任务）；日历停留时的打卡不实时刷新。**待 macOS 实机确认**：角标在深绿格子上的清晰度、亮暗观感。**完成时间**: 2026-11-06
-- [x] 打卡 toast 亮色模式与白底区分（2026-11-06）：亮色背景由 `#E8F5EE` 加深为 `#D3EEDF`，并加轻阴影（`0x1F000000`，blur 12，offset y 4）。暗色不变。**待 macOS 实机确认亮色观感**。**完成时间**: 2026-11-06
-- [x] 打卡 toast 与屏幕边缘保持距离（2026-11-06）：最大宽度改为 min(400, 屏幕宽 - 48)，窄窗口或小屏手机上左右各留 24。测试：`daily_goal_toast_test` 新增 360 宽屏幕的边距断言。**完成时间**: 2026-11-06
-- [x] 打卡 toast 英文换行样式修正（2026-11-06）：英文长文案换行后胶囊变成大圆角团块、图标与文字相距很远。改为字号 14、水平内边距 16，圆角固定 24（单行接近胶囊，换行后仍是圆角矩形），文字左对齐、图标与首行居中对齐。**待 macOS 实机确认英文单行是否落在 400 宽内**。**完成时间**: 2026-11-06
-- [x] 打卡 toast 水平居中（2026-11-06）：toastification 把每条 toast 放在固定宽度（默认 400）的槽位中，内容默认靠左；改为 `Center` 包裹胶囊，点击区域仅覆盖胶囊。上限同步为 400。测试：`daily_goal_toast_test` 新增居中断言。**完成时间**: 2026-11-06
-- [x] 打卡 toast 改为随内容收缩宽度，最大宽度 420（2026-11-06）：去掉全宽拉伸，`ConstrainedBox(maxWidth: 420)` + `Row(mainAxisSize.min)`，短文案不再占满屏幕，长文案在上限内换行。测试：`daily_goal_toast_test` 新增宽度断言。**完成时间**: 2026-11-06
-- [x] 开发者选项新增「Toast 样式」预览页（2026-11-06）：设置页开发者区域新增入口，页面内点击预设即弹出打卡 toast，覆盖短/长数字、英文、超长文案换行、强制亮/暗配色，便于调试样式。新文件 `lib/screens/toast_debug_screen.dart`，测试 `test/screens/toast_debug_screen_test.dart`。**完成时间**: 2026-11-06
-- [x] 每日学习目标自动打卡 + toast 提示（2026-11-06）：学习时长写入成功后（`StudyTimeService.studySessionRecorded`），若当天时长首次达到「每日学习目标」，在 `daily_study_records` 新增列 `checked_in_goal_minutes`（迁移 v65→v66，NULL = 未打卡）记录打卡，判定与去重由单条条件 UPDATE 完成（`StudyStatisticsDao.markDailyGoalCheckIn`），重启、切库或重复写入都不会重复打卡。toast 使用 toastification 3.2.2（`showCustom`，胶囊样式，顶部居中，3 秒自动消失，点击可关闭，亮/暗主题各一组配色），由 `DailyGoalCheckInPresenter` 挂在 `MaterialApp.builder` 中、AppStartupGate 之外，经根 overlay 弹出，可覆盖全屏学习页。文案「今日 {minutes} 分钟学习目标已完成！」（zh/en）。现有约 123 处 SnackBar 未改动。不做连续天数。打卡标记为设备本地数据，不进偏好同步。测试：`study_statistics_dao_test`（打卡判定、去重、次日独立、无行）、`study_time_service_test`（信号日期、零时长不触发、打卡读到已入队写入）、`daily_goal_check_in_provider_test`（达标打卡、未达标、同日不重复、重启不重复）、`daily_goal_toast_test`（显示与自动消失、点击关闭）、`v65_to_v66_daily_goal_check_in_migration_test`；`study_duration_chart_test` 等相关测试同步更新 fake。**已知限制**：①若在 App 进入后台的 flush 中达标，打卡已记录但 toast 在后台不可见；②升级后当天已超目标的用户会在下一次写入时弹一次；③各设备时长独立，各自打卡。**待真机验证（macOS）**：学习达标后顶部出现 toast 并 3 秒消失；当天再学不再弹；重启后当天不再弹；次日首次达标再次弹；全屏学习页可见；亮/暗主题观感与截图一致。**未验证**：全量 `flutter test` 未运行（按要求只跑相关测试）。**完成时间**: 2026-11-06
-- [x] 每日学习目标：记录、设置与跨端同步（2026-11-06，打卡功能前置）：新增 `LearningSettings.dailyGoalMinutes`（SP `learning_daily_goal_minutes`，同步字段 `learning.dailyGoalMinutes`），设置页「学习设置」顶部新增「每日学习目标」，点击弹出单选框，档位 5/10/15/20/30/45/60/90/120 分钟。读取回退链：本功能 key → 引导页 Q2 答案（`onboarding_daily_minutes` 的 5/10/20/30）→ 默认 10 分钟；老用户无答案时为 10。引导页删除「不固定」选项，完成问卷时把 Q2 答案写入学习设置。云端缺失或非法时回退本地解析值，不覆盖引导页答案。历史 `flexible` 答案仍可读取（仅不再展示）。l10n 删除 `onboardingQ2OptionFlexible`，新增 `dailyGoalSetting` / `dailyGoalSettingSubtitle` / `dailyGoalMinutesValue`。测试：learning_settings_provider（回退链、写入、档位校验、同值固化）、local_user_preferences_store（双向同步、缺失回退、越界钳制）、onboarding_survey_screen（删除选项、答案固化）、learning_settings_screen（显示与选择）。**待真机验证（macOS）**：设置页改目标后重启保持；另一设备登录后同步一致；全新安装走完引导页后设置页显示所选档位。**完成时间**: 2026-11-06
->>>>>>> upstream/main
-- [x] 本地离线词典改为在线查词 + 本地缓存（2026-11-05）：删除 12MB 离线 `dict.sqlite` 的下载、解压、打开与预热链路（`DictionaryDownloadManager`、`dictionary_provider`、`dictionary_catalog`、sqlite3 查询）。`DictionaryService` 改为调用后端免登录接口 `GET /api/v1/dictionary/en_<母语>?word=`：先读缓存表 `dictionary_cache`（新增，迁移 v65，按 (dict, word) 存 API 原文），未命中再请求；200 写缓存，404 视为未收录且不缓存，其它失败抛异常转错误态。批量查询先一次性读缓存，缺失词最多 6 路并发，单词失败只跳过；同词并发共享一次请求。解析只读取所需字段，未知字段与未知词性忽略，缓存行损坏时删除并回源。`DictEntry.fromApiJson` 将义项还原为原有 `translation` 文本，收藏页、面板、PDF 导出下游不变。服务经 `dictionaryServiceProvider` 注入（替代 `DictionaryService.instance` 单例），随母语重建。设置页「清除缓存」清空查词缓存表；查词对话框改为异步并处理失败。应用升级迁移 v12 删除旧离线词典目录与遗留 `dict.db`，v7 保留为空操作。来源名称「本地词典」改为「在线词典」，新增 `dictionaryLookupFailed` 文案。测试：`dict_entry_test`（API 解析与容错）、`dictionary_service_test`（缓存、404、异常、损坏行、批量、并发去重；修复过 `whenComplete` 表达式形式导致的自等待死锁）、`dictionary_cache_dao_test`、`v64_to_v65_dictionary_cache_migration_test`；词典 widget 与收藏、PDF 相关测试改为注入服务桩。**待实机验证（macOS）**：开网查词后日志出现「请求并缓存」，再次查询无网络请求；断网查已缓存词正常，未缓存词显示错误与重试；收藏页释义与 PDF 导出含词条；升级后 `Application Support/dictionary` 被删除。**待确认**：zh-TW 词库未导入前，繁体用户查词全部返回未收录（`en_zh-TW` 请求 404）。**完成时间**: 2026-11-05
-- [x] 单词发音改为「本地缓存 → CDN → TTS」，删除离线单词发音库（2026-11-05）：移除启动时自动下载的 41MB `pronunciation-v2.zip`（opus + sqlite）及其 manager / repository / catalog / 多发音 badge。新增 `word_audio_identity.dart`（与单词发音库生成端 `identity.py` 的 `normalize_v1` + SHA-256 文件名逐字节一致，黄金样例已对拍）与 `word_audio_repository.dart`（缓存目录 `word_audio/en-US/`，短超时不重试，404 进程内记忆，并发同词共享下载，0 字节文件重下）。`TextPlaybackController` 单词先取 CDN 音频，缺失、不合规或播放失败回退 TTS；`prewarmWord` 让 CDN 已有的单词不再消耗 TTS 合成额度。迁移 v11 删除老用户的旧发音库目录；v8 保留为空操作以维持迁移链连续。Piper / Kokoro 本地模型不受影响。取舍：CDN 每词仅一条美音，原多发音用途标签随之移除。测试：`test/services/pronunciation/` 新增 identity 与 repository 共 27 例；`pronunciation_playback_controller_test` 重写为 11 例（播放 8 例、预热分流 3 例）；speak button、收藏预热、词典面板、词典预热列表、存储迁移相关用例同步改写。`flutter analyze lib test` 无 error，改动文件无新增 warning。**待真机验证（macOS）**：首次点词典单词喇叭，日志出现 CDN 下载并落盘 `word_audio/en-US/`；再次点击不发网络请求，断网仍可播；CDN 不存在的词（如 `qwertyuiop`）回退 Edge；升级后 `Application Support/pronunciation` 被删除。**待确认**：cn CDN（`cdn.echo-loop.cn`）的 `words/en-US/` 是否与 global 同步（已验证 hello 为 200）。**完成时间**: 2026-11-05
-- [x] Edge 合成并行 + 点击提升排队预热 + 放宽超时（2026-11-05）：依据实机日志，词典 3 个例句串行预热约 11s，点击排队中的例句需等 6.6s；Andrew 试听在后台刷新播客时耗时 12.9s，接近原 18.3s 超时。合成调度器改为按任务携带并发上限（`_maxConcurrentSynthFor`：Edge 3 路，Kokoro/Piper/系统 TTS 仍为 1）；用户复用排队中的后台预热时 `promoteToUser` 移入用户队列，尚未入队的登记 `_userRequestedKeys`，入队时按用户优先级提交，且不再被「取消预热」丢弃；Edge 超时改为 20s + 40ms/字符，上限 40s。测试：`tts_coordinator_test` 新增 4 例（Edge 3 路并行 / 本地串行 / 点击提升 / 提升后不被取消）；TTS + 预热 + 词典相关测试 +350 全部通过；`flutter analyze` 改动文件 0 error/0 warning。**待实机验证**：打开有多个例句的词典，确认日志中 3 条 Edge 合成同时开始，点击排队例句出现「提升为用户发音」。**完成时间**: 2026-11-05
-- [x] 引入 Edge 在线 TTS 作为默认语音引擎（2026-11-05）：新增 `TtsEngineKind.edge` 与 `EdgeTtsEngine`（`flutter_edge_tts` 0.0.3 精确锁版本，仅此文件引用），合成 MP3 落盘后走现有缓存管线，同一文本二次播放可离线。精选美/英音各 4 个 Neural 音色（`edge_voices.dart`，2026-11 实测可合成）；服务端偶发空音频（实测约 1/10）引擎内自动重试一次，网络错误不重试；协调器 edge 超时 15s+40ms/字符（上限 30s）。迁移 v10：所有用户（含已装 Kokoro/Piper 的老用户、iOS/macOS 显式选系统语音的用户）统一切到 Edge，仍可在设置页手动改选其它引擎（产品决策，效果明显更好）。用户主动发音失败时弹「Edge 在线语音暂时不可用」（区分断网/服务异常，仅「知道了」按钮，点弹窗外可关闭），每次主动发音失败都弹（不做节流）；查词自动发音、后台预热失败不弹。设置页新增 Edge 引擎（推荐）与音色列表试听。测试：新增 `edge_tts_engine_test`、`tts_controller_edge_prompt_test`，扩充 `tts_settings_provider_test`（Edge 音色 + 迁移 4 例）、`tts_settings_screen_test`；全量 `flutter test` +6016 ~11 -1，唯一失败 `speech_recording_controller_test` 单独连跑 3 次均通过（与 macOS 构建并行时负载导致，非回归）；`flutter analyze` 改动文件 0 error/0 warning；`flutter build macos --debug --flavor prod` 成功。**发布前待办**：①隐私政策 / App Store 隐私标签补充「朗读文本发送至微软」；②真机验收（新装默认 Edge 出声无下载框、断网新句弹一次、缓存句断网可播、Android/iOS 构建）。**完成时间**: 2026-11-05
-- [x] 查词自动发音不再因 Kokoro 模型缺失弹出下载提示（2026-11-04）：查词面板自动发音经 `TextPlaybackController.speak` → `TtsController.speakWithResult` → `ensureTtsModelReadyForPlayback`，模型未就绪时弹出下载框。新增 `promptIfModelMissing`（默认 true）沿链路透传，仅 `DictionaryPanel._playAutoSpeak` 传 false：模型缺失时静默跳过并记日志。点单词喇叭、点例句等主动发音行为不变。测试：`tts_controller_preview_test`（新增门控组：自动发音不弹框 / 主动发音仍弹框）、`pronunciation_playback_controller_test`（透传与默认值）、`dictionary_panel_content_test`（自动发音传 false）。`flutter analyze` 改动文件无问题。**完成时间**: 2026-11-04
-- [x] 百度网盘导入改为入队时整批取 dlink（2026-11-04）：点「导入」时一次性调用 `filemetas` 取好全部音频与配对字幕的 dlink（有效期约 8 小时，单次 100 个分块），整批提交原生下载队列；同时下载数仍为 2，由原生 `holdingQueue` 限制，App 进入后台后原生队列自行接上下一个文件。Dart 侧删除 `baiduImportMaxConcurrentTasks` 与 `_pump` 闸门；取链接失败整批标记失败，可逐个重试；取链接期间取消的文件不会提交。下载失败时仍会刷新一次 dlink。库状态改为注册时读取，避免同批并发时使用过期快照。目录行在任务已提交但原生队列尚未开始时显示「排队中」（由资源登记表 `ResourceQueued` 派生）。批量接口中缺少 dlink 的文件只跳过该文件。测试：`test/features/baidu_netdisk`、`test/widgets/import_audio_sheet_test.dart`、`test/screens/download_tasks_screen_test.dart` 共 `+128` 全部通过；`dart analyze` 改动范围无 error。未覆盖：「排队中」行状态的专门测试。分块上限 100 为设计取值，未经百度接口实测。**待真机验证（macOS/iOS）**：批量导入 ≥3 个文件，下载中切到后台，确认后台时下一个文件自动开始；回到前台后已下完的文件正确入库。**完成时间**: 2026-11-04
-- [x] 补充 iOS `NSLocationWhenInUseUsageDescription`（2026-11-04）：App Store Connect 对 1.0.46 (1807) 报 ITMS-90683 警告。`Info.plist` 与 `en` / `zh-Hans` 的 `InfoPlist.strings` 同步加入该键。待办：下一次 archive 后确认警告消失；若仍报，用 `nm`/`strings` 检查 Runner 二进制中的 CoreLocation 引用来源。文案为占位说明，若某功能确实需要定位，需改为真实用途。
-- [x] 播放设置新增「重播时从句首开始」开关（2026-11-04）：`AppSettingsState.resumeFromSentenceStartEnabled`（默认关闭，SP key `resume_from_sentence_start_enabled`，随 `playback` 分组云端同步）。开启后，盲听、复述、逐句精听（盲听/讲解）、难句补练、难句跟读、句子详情、随心听（逐句与整篇）暂停后再播放均从暂停所在句的句首开始；关闭时保持原有的精确位置续播。实现方式：各暂停入口把续播位置吸附到当前句 `startTime`，不改动各流程引擎的续播分支。测试覆盖设置读写、同步存取、设置页开关及各入口的开启用例。
-- [x] 升级 supabase_flutter 至 2.18.3（2026-11-04）：`pubspec.yaml` 约束 `^2.12.0` → `^2.18.0`，锁定版本 2.12.4 → 2.18.3；连带 gotrue 2.20.0 → 2.27.3、postgrest 2.7.0 → 2.9.1、realtime_client 2.7.3 → 2.13.2、storage_client 2.5.2 → 2.8.1、functions_client 2.5.0 → 2.7.1、supabase 2.10.6 → 2.16.5，新增 `supabase_common` 0.1.2，移除不再依赖的 `jwt_decode`、`retry`。代码改动：`Supabase.initialize(anonKey:)` 改为 `publishableKey:`（`startup_bootstrap_provider.dart`），`anonKey` 自 2.13 起 deprecated；环境变量与 key 值不变。未改 `onAuthStateChange`：gotrue 2.27.3 中 `onError` 仅为文档建议，不是必填参数。验证：`flutter analyze lib test` 0 error；相关套件（startup bootstrap、features/auth、features/chatbot、supabase token coordinator、backend dio、feature access、retell review、dictionary lookup）`+294` 全部通过。未运行全量 `flutter test` 与 macOS 构建（锁文件未引入新的原生插件，`GeneratedPluginRegistrant` 无变化）；未在真机验证登录、session 恢复与登出。**完成时间**: 2026-11-04
-- [x] macOS 用户文件下载完成/失败补发系统通知（2026-11-04）：background_downloader 在桌面端忽略通知配置（插件 `doc/notifications.md`），`cdfe05c0` 移除自研 macOS 通道后，下载完成不再有系统通知。修复：新增 `MacOSDownloadCompletionNotifier`（`lib/services/download_completion_notifier.dart`），仅 macOS 注入到 `PluginBackgroundDownloadRunner`；终态 complete / failed / notFound 时补发，canceled 不提示；应用在前台（`AppLifecycleState.resumed`）时不发送，与旧原生通道的 `!NSApp.isActive` 行为一致。通知 ID 落在 `[1000000, 2000000)`，不覆盖复习提醒；初始化复用 `ReviewReminderService.initPlugin`，避免重复 `initialize` 清空点击回调。验证：`test/services/download_completion_notifier_test.dart` 4 项、`background_file_download_service_test.dart` 24 项（含新增桌面端终态通知 2 项）全部通过。**未覆盖**：Windows / Linux 同样走桌面下载器、同样无通知，但需要各自的初始化配置（Windows 需 AUMID / GUID），本次未做；未在 macOS 真机上验证通知展示与权限授权状态。**完成时间**: 2026-11-04
+- [x] 统一并精简删除与移除确认弹窗的正文：各类合集、单个和批量删除素材都使用同一句「学习记录和收藏的句子、词汇将一并删除，不可恢复」，网盘合集另注明原文件不受影响。弹窗统一为「标题＋一段说明」，改用公共确认弹窗，删除三处各自实现的弹窗。**完成时间**：2026-12-26 22:19
 
-- [x] 百度网盘导入改为目录内逐文件下载任务（2026-11-03，交互已按评审修正）：删除"导入列表"确认页与导入中面板，点"导入"后留在目录内，行内直接显示排队中、下载中（进度圈 + 取消）、已导入、已存在、失败（重试）。关闭弹窗不取消下载，再次进入同一目录仍显示状态。任务由常驻 Provider `baiduNetdiskImportTasksProvider` 管理（App 运行期内有效，不落库），并发 2，支持单个取消与失败重试，断开百度账号时取消全部。同一文件排队/下载中不重复入队；已入库的素材按百度 fsId（`importSourceUrl` 中的 `baidunetdisk://fs/<fsId>`）派生为"已导入"，仍可勾选：不重复下载音频，只做加入其他合集或补挂字幕；本次导入弹窗内成功的文件只显示对勾、不可再选（再次打开弹窗清除）；已导入的素材以绿色标签提示"已导入到：合集名"（仅在资源库中时为"已导入到资源库"），仍可勾选；字幕可与已导入的同名音频配对；删除素材后可再次导入。"已存在"（库内有同名同 SHA、但来源不同）仍需下载后比对，结果保持不可选，直到重启 App 解除。服务层 `importAudio` 支持 `subtitleEntry`，同名字幕随音频同批下载并挂载（字幕失败只记日志）；字幕仍需用户手动勾选。删除整批 `importAudios` 及 Cloud Drive 批量结果模型。验证：`test/features/baidu_netdisk`、`test/widgets/import_audio_sheet_test.dart`、`test/services/background_file_download_service_test.dart`、`test/features/audio_import` 共 `+208` 全部通过（含新增任务管理器 13 项、单文件字幕 2 项、导入弹窗"关闭后任务继续""行内取消"回归 2 项）；全量 `flutter test` 在交互修正前为 `+5935 ~11` 全部通过（EXIT=0）；交互修正后仅运行改动相关套件，`+210` 全部通过；`dart analyze lib test` 无 error。交互修正：全选跳过已排队、已导入的条目（按钮数量与实际入队一致）；下载中行显示百分比与速度（最近 5 秒平均，速度追加在副标题末尾）；取消改为文字按钮；已勾选但没有同名音频的字幕在副标题下方显示「没有匹配到同名音频」（配对上的字幕不显示任何提示）；修复下载任务页文件名显示为 fsId 的问题（`downloadToFile` 现在必须传入 `displayName`）；失败行改为本地化通用文案；断开账号时若有进行中的导入，先二次确认。明确不做：导入完成汇总（行状态已表达结果）、切换目录清空选择（旧行为）、目录只拉第一页（已知限制）。新增测试：全选跳过不可选条目 1 项、断开确认 1 项。**待真机验证（macOS）**：关闭弹窗后下载持续、重新进入目录进度连续；同文件重复勾选只产生一个任务；音频加同名 srt 同批导入后字幕挂载成功；断开账号时活动任务被取消。**完成时间**: 2026-11-03
-- [x] 下载使用系统代理开关（2026-11-03）：仅 macOS 显示，默认开启（无系统代理时与直连行为一致）。背景：background_downloader 9.6.5 桌面端 HTTP 客户端在未配置 proxy 时把 `findProxy` 设为 null，强制直连，忽略系统代理；本网络下直连 `api.spreaker.com` 超时，浏览器经系统代理可用，因此播客下载反复失败。修复：新增 `SystemProxyEndpoint` 与 `readSystemProxy()`（`lib/services/system_proxy.dart`），macOS 原生侧新增 `MacosSystemProxyHandler`（SystemConfiguration 读取手动 HTTPS/HTTP 代理；沙盒内不能启动 scutil）。开关开启时，`PluginBackgroundDownloadRunner` 在每次入队前解析代理，端点变化才调用 `configure(Config.proxy, ...)`，关闭时写入 `false` 清除。下载仍统一走 background_downloader，不分平台两套。限制：只支持手动代理，PAC 与 SOCKS-only 返回 null 并直连；开关只影响之后入队的下载。验证：`test/services/system_proxy_test.dart` 3 项、`background_file_download_service_test.dart` 系统代理组 4 项（代理先于入队、关闭清除、未变化不重复配置、切换即时生效）通过；下载相关套件 `+2462 ~6` 全部通过；`flutter build macos --debug` 成功。**待手动验证**：开关开启后，在本机代理环境下播客单集下载成功。**完成时间**: 2026-11-03
-- [x] 修复播客单集失败后点击重试无效（2026-11-03）：`PodcastDownloadController.downloadPodcastEpisode` 的并发守卫用 `state.containsKey` 判断，失败后残留的 `AudioImportFailed` 也命中该守卫，重试直接返回 `false`，日志只打出 `provision ok=false`，不发起任何下载。修复：仅拦截进行中的 Downloading/Saving 状态，失败状态允许被新一次下载覆盖。新增回归测试「失败后再次调用会重新下载」（先失败、再成功，断言真正发起第二次下载并入库），修复前失败、修复后通过；`test/features/audio_import`、`test/features/media_readiness`、`test/features/podcast` 共 `+210` 全部通过。日志同时显示首次失败的根因为网络层 `Connection reset by peer`（经 podtrac 重定向到 spreaker），属外部网络/服务端问题，未做修改。**完成时间**: 2026-11-03
-- [x] 播客字幕改为用户主动选择（2026-11-03）：播客 RSS 字幕不再随音频下载自动入库（删除 `PodcastDownloadController._attachPodcastTranscript`），音频下载行为不变。字幕管理弹窗默认选中「云端转录」，不再因有 RSS 字幕而预选「下载播客字幕」。用户首次选择「下载播客字幕」时弹出一次性提醒「播客字幕可能不准确，可改用云端转录」（仅「知道了」按钮），已读标记 `learning_podcast_transcript_reminder_shown` 参与跨设备同步（与听不太懂说明弹窗同一机制）。测试：音频下载用例改为「即使有字幕地址也不自动入库」回归（原 RSS 随音频入库用例组已删除）；字幕弹窗新增默认选中、首次提醒后下载、已提醒不再弹窗 3 项；设置 Provider 标记幂等 1 项。`test/features/audio_import`、`test/features/podcast`、`test/features/user_preferences`、`test/widgets/manage_subtitles_sheet_test.dart`、`test/providers/learning_settings_provider_test.dart` 与相关屏幕测试 `+424 ~2` 全部通过；`flutter analyze lib test` 本次改动文件无问题。**完成时间**: 2026-11-03
-- [x] 修复 1.0.46 已登录仍提示未登录（2026-11-03）：根因是 Riverpod 2→3 升级后，无监听的 StreamProvider 被暂停，启动链路 `await ref.read(supabaseSessionProvider.future)` 在根级常驻监听安装前永久挂起，会话长期停在 loading，登录成功的 `signedIn` 也被缓冲。修复：新增 `startSupabaseSessionTracking`（`auth_providers.dart`），固定为「先常驻监听、再等待首值」，`main.dart` 启动改用它；新增注入点 `supabaseAuthClientProvider`。回归测试 2 项（`auth_providers_test.dart`）：把顺序改回「先 await、后监听」会超时失败。验证：`flutter test` 全量 `+5922 ~11` 全部通过（EXIT=0）；`flutter analyze lib test` 无 error；热重启日志确认冷启动 `initialSession` 即时到达、登录后「+」直接发起订阅。**未覆盖**：iOS 真机与 macOS 手动验证未做；登出时 `_setEntitlementState(free)` 在构建期间触发 `Tried to modify a provider while the widget tree was building`（疑似与本次修复的投递时机有关，待复现与修复）。踩坑记录见 `docs/troubleshooting.md` 7.38。**完成时间**: 2026-11-03
-- [x] 音频指纹计算提速并修复挂起风险（2026-11-03）：`_computeSha256` 改用 `Uint8List` 缓冲区并以 `sublistView` 传入，去掉每块 `List<int>.sublist` 复制；28MB 以上文件的纯 Dart SHA-256 实测约快 2.4 倍（200MB：约 7.6s → 3.1s，`shasum` 为 1.1s）。带取消令牌的 isolate 路径补充 `onError` / `onExit` 回传，isolate 异常退出时不再永久挂起。新增跨多个 64KB 分块的一致性测试。`flutter analyze` 无问题；指纹、音频导入、转录 provider 相关 `+130` 全部通过。**未覆盖**：真机耗时未测；同内容两个导入并发时存在删除共享文件的竞态，未在本次处理。**完成时间**: 2026-11-03
-- [x] 下载资源级共享任务（2026-11-03）：同一资源（`resourceKey`，缺省为 `savePath`）同一时刻只有一个下载任务，所有入口共享它。新增进程内登记表 `ResourceDownloadRegistry`（同步登记，取消绑定到具体任务，取消中的任务由新任务排队等待）；状态为 `sealed` 的 `ResourceDownloadState`，经 `resourceDownloadProvider(key)` 只读镜像。插件任务 `metaData` 记录资源标识，开发者页展示。启动时清理上一进程遗留的原生任务（每个 `FileDownloader` 一次）。词典、模型等资源下载保持原逻辑未改。验证：下载相关套件（services、features 下 baidu_netdisk/audio_import/community_collections/podcast、providers、download_tasks 页面）`+2494 ~4` 全部通过（新增登记表 8 项、服务共享 8 项、插件 runner 4 项、Provider 1 项）；`flutter analyze lib test` 无 error。**待真机**：同资源两个入口并发只产生一个原生任务；取消在排队与入队瞬间均生效；杀进程重启后不出现重复任务。**完成时间**: 2026-11-03
-- [x] 全局下载队列基础设施（2026-11-03）：`BackgroundFileDownloadService` 统一走 background_downloader（macOS 删除自研系统 URLSession 通道及其 Swift handler）。原生队列 `holdingQueue` 全局并发 2；每任务 `allowPause: true`、`retries: 2`（共 3 次尝试，优先续传）；`start(autoCleanDatabase: true)`。进度回调忽略插件负数状态哨兵，修复等待重试时已收字节被重置。新增 `DownloadTaskInspector`（只读持久化记录，列表 / 删除 / 清除已结束，不暴露完整 URL），开发者选项新增「下载任务」页（`DownloadTasksScreen`，列表每 2 秒刷新）。不处理代理，不设 requestTimeout（沿用插件默认 60s）。验证：相关测试 +2505 ~4 全部通过（含新增 inspector 3 项、页面 3 项、服务 4 项）；`flutter analyze lib test` 无 error；`flutter build macos --debug --flavor prod` 成功。**待真机 spike**：中途停发数据是否触发超时并续传（iOS 上 60s 默认超时是否生效）、续传 Range 头、切后台 / 杀进程后续传、Android 9 分钟限制、cancel 后 `.part` 是否残留、离线挂起行为。**完成时间**: 2026-11-03
-- [x] 升级 background_downloader 至 9.6.5（2026-11-02）：`pubspec.yaml` 从 `^9.5.8` 升至 `^9.6.5`。9.6.x 的 Dart SDK 要求（^3.13.0 / Flutter >=3.47.0）与项目一致；新增 `transfers` API 为可选能力，本项目未使用。插件新依赖 `connectivity_plus` 7.3.1，已同步 `macos/Flutter/GeneratedPluginRegistrant.swift`、`windows/flutter/*`、`ios/Podfile.lock`、`macos/Podfile.lock`；`ios/Podfile.lock` 另移除已不在 pubspec 中的 `sqlite3_flutter_libs`，并更新 Flutter engine checksum 至本机 SDK。验证：`flutter analyze` 无 error（integration_test 既有 error 不变）；下载相关 5 个测试文件 +50 全部通过；`flutter build macos --debug --flavor prod` 成功。**完成时间**: 2026-11-02
-- [x] 升级应用版本至 1.0.46（2026-11-02）：将 `pubspec.yaml` 中的版本从 1.0.45 提升至 1.0.46。纯版本元数据变更，无需运行测试。**完成时间**: 2026-11-02
-- [x] 修复系统语言非中英文（如 fr_CN）时后台下载全部失败，并统一所有非界面文案的语言为 App 设置（2026-11-02）：用户日志 25/25 下载失败，根因是下载通知文案把原始系统 locale 直接传给 `AppLocalizations.delegate.load`，非 en/zh 抛 `FlutterError`，插件初始化失败。修复：新增 `resolveUiLocale`（`settings_provider.dart`，与界面同一规则，只会得到 en / zh_CN）；下载通知改用该入口，并在 `_guardNotificationLabels` 中解析失败回退英文；复习提醒通知正文改为 ARB 本地化（新增 `reviewReminderSavedBody1..10`，单条提醒复用 `reviewReminderBody`），由 `ReviewReminderTexts` 注入，失败回退英文，语言标识参与快照去重，`main_shell` 监听界面语言变化后重新调度；Paddle checkout 的 `locale` 改为 App 生效语言（`en` / `zh-CN`）；chat 追问指令复用同一入口。测试：`resolveUiLocale` 组、下载标签 fr_CN 回归、通知解析失败仍可入队、复习提醒本地化与语言变化重调度、Paddle locale 注入。相关 6 个测试文件通过。未在设备上复现验证；Paddle 服务端对 `en` / `zh-CN` 的接受情况未核对（本仓库无后端代码）。**完成时间**: 2026-11-02
-- [x] 升级 Riverpod 至 3.4.3（2026-11-02）：`flutter_riverpod` 3.4.3、`riverpod_annotation` 4.0.7、`riverpod_generator` 4.0.9、`riverpod_lint` 3.1.9（analysis_server_plugin，未在 analysis_options 启用，与升级前一致）；移除 `custom_lint`。riverpod_generator 4 要求 analyzer 13，连带升级 `drift`/`drift_dev` 2.35.x、`sqlite3` 3.8.0（不再需要 `sqlite3_flutter_libs`，其已 EOL）。代码改动要点：
-  - 生成 provider 名去掉 `Notifier` 后缀（如 `studyStatsProvider`），引用同步改名；`AsyncValue.valueOrNull` → `value`；`StateNotifier` 相关文件改用 `legacy.dart`。
-  - drift 数据类（`SavedWord`/`SavedSenseGroup`）无法作为生成 provider 的类型参数（riverpod_generator 4 报 InvalidTypeException），两个列表 provider 改为手写 `StreamNotifierProvider`。
-  - `ProviderException` 会包装 `UnimplementedError`，「未 override 降级」统一改用 `isProviderNotOverriddenError`（递归解包）。
-  - Riverpod 3 对无监听者 provider 会暂停、对重复 override 断言、对销毁后访问 `ref` 抛错：生产代码在异步回调处补 `ref.mounted` 守卫；测试统一用 `dedupeOverrides`、`supabaseSessionProvider.overrideWithValue(AsyncData(...))`，并保持必要监听。
-  - 自动重试：`ProviderScope(retry: (_, __) => null)`（main.dart 与测试 helper），保持 Riverpod 2 的无重试语义。
-  - sqlite3 3.x：统一 `configureAppDatabaseConnection`（外键 ON + 双引号字符串字面量 ON，后者保留历史迁移行为），生产与测试共用。
-  - 已知语义风险（未改）：Riverpod 3 对 TickerMode 关闭的页面（被全屏页覆盖）会暂停监听；autoDispose 的 `sleepTimer`（已用 `KeepAliveLink` 持有）之外的 autoDispose notifier（如 listen-and-repeat、review-difficult）在被覆盖时仍会被销毁，需后续评估。
-  - 验证：全量 `flutter test` 通过（+5867 ~11，0 失败）；`flutter analyze lib test` 0 error / 0 warning（219 条 info 为既有项）；`flutter build macos --debug --flavor prod` 成功（`Built Echo Loop.app`）。`integration_test` 既有问题未变：`kokoro_tts_test` 的 `TtsEngineKind.echoLoop`、`review_sub_stage_tests` 的签名。
-  - 验收后修复：`pumpFullApp` 基础 overrides 与调用方重复覆盖 `audioLibraryProvider`（Riverpod 3 断言），改为统一去重；媒体释放收尾可能晚于 dispose 执行，`MediaPlayback` 对 `state` 的读写加 `ref.mounted` 守卫（`_setPlayingFlag`、`_recordGaplessStatsThrough`、释放终态），资源释放（engine detach、订阅取消）照常执行。
-  - 生命周期修复（2026-11-02）：热重启日志暴露 autoDispose provider 在销毁后仍被异步续接使用。已修复：`dailyStudyTimeProvider.refresh()` 写回前检查 `ref.mounted`；`podcastRepositoryProvider` 改为 `keepAlive`（后台刷新跨页面存活）；`AudioImportController` 与 `PodcastDownloadController` 以 `_isStale(sid)`（会话过期或已销毁）替代所有 await 后的过期判断，销毁取消下载后的 catch 分支不再写 state。回归测试：`test/providers/daily_study_time_provider_test.dart`、`test/features/podcast/podcast_repository_lifecycle_test.dart`、`test/features/audio_import/audio_import_lifecycle_test.dart`（均先在修复前失败）。已核对无需修改：`CommunityCollectionFiles`（onDispose 已递增 token）。第二轮（2026-11-02）：`ReviewStatisticsNotifier.setScope/refresh` 与 `ReadingTextPrefsNotifier._loadAsync`（仅无 SharedPreferences 覆盖的回退路径）写回前加 `ref.mounted` 守卫；`ReviewDifficultPracticeNotifier`（initialize、resetToStart、_startBlindFlow）与 `ListenAndRepeatController`（初始化、prepareSession、退出清理）在 await 之后的读 ref / 写 state 处加守卫。已核对无需修改：`DictionaryLookupController`（已有 `_disposed` 标记）、`audioSentences`、`PodcastTranscriptDownloader`（无 ref）。回调型写入核对：`RepeatFlowEngine` 的 `dispose()` 原先未阻止在途续接回调，`stopRecording` 的取消分支在 await 后会 `_updateState` 并通知已销毁的 notifier；现由引擎层 `_disposed` 守卫统一拦截（与 `BlindPracticeFlowEngine` 一致），回归测试 `test/providers/repeat_flow/repeat_flow_engine_test.dart`「录音取消进行中 dispose 后不再通知外部状态变化」已确认修复前失败。`DictionaryLookupController`、`audioSentences` 等无需修改。**仍未覆盖**：统计加载与 `ListenAndRepeatController`/`ReviewDifficultPracticeNotifier` 的 await 守卫本身没有确定性回归测试（依赖真实 DB 时序）。测试：全量 +5883，唯一失败为 `bookmark_review_test` 的 3 秒真实超时（并行负载下偶发，单独连跑 3 次通过）。
-  - macOS 构建注意：项目保持 CocoaPods，`macos/Flutter/GeneratedPluginRegistrant.swift` 与 `macos/Podfile.lock` 因移除 `sqlite3_flutter_libs` 有预期 diff，其余 macOS 文件已恢复 HEAD。全局设置已改：`flutter config --no-enable-swift-package-manager`（影响本机其它 Flutter 项目，需要时用 `flutter config --enable-swift-package-manager` 还原）。
-  - 构建告警（非本次引入，需跟进）：`ld` 提示 `libonnxruntime` 按 macOS 15.5 构建而工程目标为 macOS 13.4。
-  **完成时间**: 2026-11-02
-- [x] 修复随心听长按字幕菜单开合后字幕列表闪烁并被拉回播放句（2026-11-01）：根因是菜单 route 会触发媒体页的 `didPushNext` / `didPopNext`，`didPopNext` 误递增 `_focusRestoreRevision`（本意是从讲解页返回时定位），列表在菜单关闭时先 `jumpTo(alignment: 0)` 再校正到 0.4 锚点，并把用户手动滚动的位置拉回播放句。修复：`RouteTransitionObserver` 记录最近推入/弹出的路由是否为 `PopupRoute`（`lastPushedIsPopup` / `lastPoppedIsPopup`），媒体页在弹窗覆盖与关闭时既不改 `_routeVisible`，也不递增恢复计数；`main_shell` 等其它订阅方的行为不变。新增回归测试：关闭菜单后列表偏移不变（修复前偏移 207 → -86，修复后保持）、菜单打开期间播放切句关闭后仍定位到新句、observer 区分弹窗与页面。诊断日志保留 `MediaRouteFocus`（覆盖/解除）、`ParagraphListFocus`（焦点切换、快照比较、立即定位）、`SentenceContextMenu open`。真机 debug 日志验证：4 次菜单开合 `popup=true`、`restoreRevision` 不变、关闭后无定位事件。未验证：播放中开菜单、用户手动拖动后的恢复计时器路径（仅有守护测试）。仅运行相关测试 3 个文件（66 项）与 `flutter analyze` 改动范围，未运行全量 `flutter test`。**完成时间**: 2026-11-01
-- [x] 升级应用版本至 1.0.45（2026-11-01）：将 `pubspec.yaml` 中的版本从 1.0.44 提升至 1.0.45。纯版本元数据变更，`git diff --check` 通过，无需运行测试。**完成时间**: 2026-11-01
-- [x] 媒体就绪统一由学习计划页负责（2026-11-01）：共享合集与播客单集入库时只有占位行（`audioPath` 为空），此前学习 Tab 入口直接进入计划页，未下载材料可进入逐句精听并报 `file unavailable`。修复：新增 `lib/features/media_readiness/`，`resolveMediaReadiness` 纯函数统一解析就绪状态（下架 / 校验中 / 下载中 / 失败 / 通道占用 / 未开始 / 就绪），`mediaDownloadSnapshotProvider` 作为列表行与计划页共用的下载进度来源；`MediaEnsurer` 按来源分派 `CommunityMediaProvisioner`（音频 + 字幕）与 `PodcastMediaProvisioner`（音频，字幕随 RSS 附加）。计划页未就绪时只展示 `MediaPreparingView`（进度 / 等待 / 失败重试 / 下架 / 文件缺失），就绪后才加载学习内容与 autoStart；列表行点击只负责导航。清理：移除列表行与学习 Tab 中的下载分支和门禁实现，`awaitCompletion` 下线；播客失败状态携带 `audioItemId`。测试：resolver 20 项、ensurer 8 项、计划页媒体就绪 3 项，相关套件 370 项通过。**完成时间**: 2026-11-01
-- [x] 段落分组 DP 改为单趟最优（去掉段数 k 维度）：旧实现只在 kEstimate±2 范围内搜索，对部分输入不是代价最优（窗口路径 12 句即可复现）。新实现 `best[i] = min_c(best[c] + (rangeMs - target)²)`，窗口版复杂度 O(n·w)，全局版 O(n²)，590 句目标 10s 耗时 <1ms（原约 140ms）。测试：与暴力枚举对照（全局 / 窗口各 200 轮，临时 2000 轮压测通过）。注意：分段结果会变化（同一合成输入 10s 目标由 246 段变为 197 段，代价更低），需在设备上确认。**完成时间**: 2026-10-31
-- [x] 复述简报首帧卡顿：弹窗 `build` 中段落分组被执行两次（段数 + 估时各一次），单次约 150ms，点击到弹窗出现约 450ms。修复：新增 `splitIntoParagraphsForTarget` 统一 -1 / 0 / 正数切段语义；弹窗按目标时长缓存分组结果，段数与估时共用；估时新增 `estimateRetellParagraphsDuration`，接收已分段结果，复述简报改用它。新增测试：切段语义三例、段落版估时与原估时一致（-1 / 0 / 10s）。相关测试 455 项通过。尚未在设备上确认首帧耗时；分组仍在首帧同步执行一次，若仍卡顿需优化 DP 本身或移到后台。诊断日志 `ParagraphSheet` 为临时日志，定位完成后删除。**完成时间**: 2026-10-31
+- [x] 彻底删除本地素材或合集、移除共享、播客或网盘合集时，来源为这些素材的收藏单词、词组和意群也一并彻底删除（含回收站中的），与收藏句子一致，并同步到其它设备。素材仍在其它合集中、只删除下载文件、素材下架，以及从词典页收藏的单词不受影响；旧版本删除素材后留下的词汇不追溯清理。删除确认弹窗写明会删除的内容。**完成时间**：2026-12-26 20:09
+  - 本地验证：新增或更新 DAO、合集移除、同步出站、多设备场景与弹窗测试；全量测试 7117 项通过、21 项跳过、无失败，改动文件静态分析无问题。集成测试只更新断言、未运行，未在真机验收。
 
-- [x] 修复长音频点「段落复述」后界面无响应（用户日志：HONOR YAL-AL00，590 句 / 41 分钟播客）：根因是复述简报弹窗在 build 中同步执行段落分组 DP（`_dpSegment` 全量枚举，O(k·n²)），590 句、目标 10s 本机约 8 秒，弹窗每次 build 还会重复计算。修复：句子数 > 50（`kWindowedDpSentenceThreshold`）时启用窗口化 DP，段长上限 3 × 目标时长（`kWindowMultiplier`），只枚举窗口内起点，单句段始终允许以保证有解；句子数 ≤ 50 保持全局 DP。`groupSentencesIntoParagraphs` 新增可选参数 `windowedDpThreshold` 便于测试。590 句 / 目标 10s 稳定后约 140ms（首次调用含预热约 1s）。新增 `test/utils/paragraph_grouping_window_test.dart`（随机输入窗口版与全局版分段一致、超长单句覆盖与顺序；阈值切换用「47s 长句紧邻 1s 短句」模式段验证——阈值 0 与极大值得到不同分组，默认阈值 50/51 句分别走全局与窗口；`windowLowerBounds` 下界取值；590 句回归含 2s 时间护栏与段长不变量）。变异测试（禁用阈值判断）时 3 项阈值用例失败，已恢复。相关分组/估时/弹窗测试 77 项通过，`flutter analyze` 无问题。未运行全量 `flutter test` 与 `flutter test integration_test -d macos`。**完成时间**: 2026-10-31
-- [x] Onboarding 来源渠道页改双列网格：新增 `SurveyChoiceGrid`（两两一行，`IntrinsicHeight` 保证同行等高）与竖向卡片 `SurveyChoiceGridTile`（图标在上、标签居中、最多两行，选中 ✓ 绝对定位避免高度跳动）。标签缩短：短视频、搜索引擎、老师 / 学校（英文 Short video、Teacher / school），让 10 个选项在 iPhone SE（375×667pt）一屏内可见。「其他」仍在最后一格，展开的补充说明与继续按钮位于网格下方。其他问题页继续使用 `SurveyChoiceTile`。测试：onboarding_survey 57 项通过，新增 iPhone SE 尺寸下「其他」一格落在屏内的用例。未在真机上截图确认视觉效果。**完成时间**: 2026-10-31
-- [x] Onboarding 来源渠道（Q3）按数据改版：抖音/快手合并为「短视频」（`short_video`），TikTok/Instagram 合并为英文「短视频」（同一编码），百度与 Google 合并为「搜索引擎」（`search_engine`），Google Play 并入「应用商店」；新增「老师 / 学校 / 培训机构」（`teacher_school`）；GitHub 保留为主选项；选项顺序按 2026-05-25 至今 `referral_source` 占比排列，「其他」固定垫底。选择「其他」后不自动跳转，展开可选补充说明输入框（最长 50 字，去首尾空白），点击「继续」进入下一步；补充说明随答案写入 SP（`onboarding_referral_other_text`）、随 `onboarding_survey_completed` 上报（`referral_other_text`），并进入后端 onboarding 答案 JSON（`referralOtherText`，后端需确认接受该字段）。旧编码 `douyin` / `kuaishou` / `tiktok` / `instagram` / `baidu_search` / `google_play` 仅用于读取，经 `OnboardingReferralSource.normalize` 映射到新编码，老用户答案不丢失。ARB 删除 6 个已下线选项文案，新增 4 个。测试：onboarding_survey 全部 56 项通过（新增旧编码映射、其他补充说明保存/清理/截断、其他分支端到端流程）；`flutter analyze` 改动范围无问题。**完成时间**: 2026-10-31
-- [x] 修复 Android 逐句播放句尾带出下一句、句首卡顿（用户报告 1.0.43，华为机型）：华为 YAL-AL00 真机 + 用户素材复现，1.0.43 原包第一句（终点 2524ms）停在 2770ms，暂停后位置又漂到 3100ms，覆盖下一句开头 "Would you"（2.74s 起）；末句在 9045ms 提前 EOF（目标 9525ms）。根因：区间终点靠「位置事件/200ms 轮询 → 异步 pause」软停止，Android `ao=opensles` 输出缓冲深，事件与出声偏差数百毫秒。逐句精听在 1.0.42 已走 MediaEngine，回归点不是 1.0.43 的盲听驱动切换。修复：`MediaPlayerBackend.setPlaybackEnd` 用 mpv 原生 `end` 在解码层硬裁切，seek 前、区间结束/取消及 play/seek/playToEnd/pause/stop/detach 一律撤销，换文件时 backend 自行撤销；起播前等位置流确认 seek 落到起点（500ms 兜底，起点允许提前 50ms）。修复后同机三次整句均停在 2523ms / 9524ms，起播闸门 0ms 内确认。新增 4 项引擎测试（终点设置与撤销顺序、取消与自由定位撤销、等起点再起播、提前 1ms 视为到达）；旧测试「陈旧样本」由 3999ms 改为 3900ms（落在新容差外，意图不变）。全量 `flutter test` 通过（+5784 ~11），`flutter analyze` 无新增问题；macOS 集成测试因本机既有环境问题未运行。尚未在 iOS / Samsung 上复验，声学录音因底噪过大未能作为证据。踩坑记录见 CLAUDE.md §7.32。**完成时间**: 2026-10-30
-- [x] 管理字幕弹窗支持下载播客 RSS 字幕：单集带字幕地址时，弹窗首位显示「下载播客字幕」并默认选中，点击即下载入库（与本地上传同一主干，不触发转录）。已有字幕时先弹覆盖确认，取消不发请求；下载、解析失败或空字幕以内联错误提示，弹窗保留且原字幕不变。下载中按钮显示加载态防重复点击。新增 `test/widgets/manage_subtitles_sheet_test.dart` 播客分组 6 项（无地址、默认选中入库关闭、覆盖取消、覆盖确认、下载失败、空字幕），弹窗测试 30 项与播客/导入相关测试全部通过，`flutter analyze` 无问题。**完成时间**: 2026-10-30
-- [x] ECH-34 菜单图标与句子列表统一：提取 `SentenceBookmarkIcon` 和 `SentenceExplanationIcon` 共用组件，已收藏统一为黄色实心书签，未收藏统一为轮廓书签，AI 讲解统一为紫色星芒。菜单与列表复用同一图标来源，避免形状或颜色漂移。相关组件测试 33 项与定向静态分析通过；后续真机验证按用户要求停止，未运行 `scripts/check.sh`（局部样式改动）。**完成时间**: 2026-10-30
-- [x] 长按句子弹出操作菜单（ECH-34）：字幕句子列表支持移动端长按／桌面右键，提供复制整句、收藏／取消收藏、AI 讲解三个操作；覆盖随心听、视频、全文盲听与段落复述，精听等正文的词组选区保持原交互。复制保留完整原文（含标点与空格），遮盖模式也可复制；收藏复用现有异步入口，写入成功后反馈，AI 讲解复用既有详情导航与录音／播放生命周期。菜单防重入、固定原句目标、材料切换或卸载后丢弃过期结果；成功／失败使用共用轻量提示，不覆盖取消最后收藏时的回退提示。新增 13 项菜单测试与 5 项页面回归场景；相关 7 个文件 163 项回归通过，补充边界后的菜单 13 项再次通过，改动文件 `flutter analyze` 无问题。Android SM-A065F 真机已构建安装，并通过定向 Maestro 场景（复制、收藏与取消、进入讲解及返回）。未运行 `scripts/check.sh`（局部交互改动）。**完成时间**: 2026-10-30
-- [x] 播客 RSS 已有字幕时直接下载，跳过转录（ECH-29，2026-10-30）：解析 `<podcast:transcript>`，只支持 SRT / VTT（按 MIME type 识别，type 不认识时按 URL 扩展名兜底，JSON / HTML / 纯文本忽略；多个字幕取第一个受支持的）。字幕地址与格式随单集入库（`audio_items` 新增 `podcast_transcript_url` / `podcast_transcript_format`，schema v61），订阅/刷新时不下载字幕；点击下载音频后，若条目尚无字幕则一并下载，解码后走 `importLocalSubtitleWithRef`，与本地字幕上传同一入库主干（来源 `local`，词级时间戳为合成值），不触发转录任务。字幕下载或解析失败、空字幕均静默降级，音频下载结果不受影响，用户仍可手动转录。老的未下载单集在刷新时补写字幕地址，不触发下载。新增测试：解析器 9 项（格式识别、多字幕、不支持格式、空 url）、下载器 7 项（成功、非 2xx、空体、超体积、网络错误、连接/接收超时、CancelToken 透传）、控制器 8 项（入库来源与句数、下载失败降级、空字幕不入库、已有字幕不覆盖、无字幕地址回归、下载期间用户已加字幕不覆盖、取消时字幕请求被取消且不入库）、订阅补写 1 项、v60→v61 迁移 1 项。代码审查后修复：字幕请求增加 20s 连接/接收超时（此前挂起会让下载界面永久停在 Downloading）；字幕请求接入下载取消；判断与入库基于资源库最新条目，避免覆盖下载期间用户加入的字幕。全量 `flutter test` 通过（+5751 ~11，0 失败），改动文件 `flutter analyze` 无问题。**完成时间**: 2026-10-30
-- [x] 新手引导增加「跳过」按钮，移除引导开关（2026-10-30）：引导 tooltip 每一步都显示「跳过」，点击后结束当前 tour 并关闭之后所有页面的引导（复用 `guide_enabled`，仅本机，不参与云同步）。学习设置「新手引导」卡片只保留「重置」，重置会重新开启引导并清空已看状态。`guideEnabled` 从偏好同步白名单中移除，后端 README 同步更新（该仓库单独提交）。新增测试：跳过按钮每一步都显示；点跳过后结束 tour、关闭开关、后续 flow 不启动；`skipAll`/`resetAll`；设置页无开关、重置始终可见；快照不含 `guideEnabled`。引导相关测试通过，改动文件 `flutter analyze` 无问题。**完成时间**: 2026-10-30
-- [x] 一次性提示与引导开关加入跨设备偏好同步（2026-10-29）：`learning` 域新增 `retellAutoPlaybackPromptShown`、`pdfExportReminderShown`、`unclearAutoSaveReminderShown` 与 `guideEnabled`。已展示标记在写回时只做「未展示 → 已展示」，云端 false 或缺失不清除本地 true；`guideEnabled` 按云端值写回。引导已看状态（`guide_v1_*_seen`）不同步，「重置引导」只影响本机，避免重置被其它设备撤销。`setEnabled` 写入后补发同步事件。后端 `features/user-preferences/README.md` 同步更新白名单约定（该仓库单独提交）。新增测试：采集不含引导已看状态、云端写回、缺失与 false 均保留本地 true、setEnabled 触发同步事件、markSeen/reset 不触发同步事件。偏好同步、引导 provider 相关测试通过，改动文件 `flutter analyze` 无问题。**完成时间**: 2026-10-29
-- [x] 首次点「听不太懂」弹出自动收藏说明（一次性）：精听中第一次点击「听不太懂」，进入讲解页前弹窗说明该操作会自动收藏句子，弹窗内可直接切换「听不懂时自动收藏」开关（即时生效），并提示可在「学习设置」随时修改。已提示标记 `learning_unclear_auto_save_reminder_shown` 存 SP（参与跨设备同步，老用户升级后也会提示一次）。弹窗不可点外部关闭，保证标记必定落库。同时修正上一条英文文案为 Unclear / saved 用语。新增测试：provider 标记与幂等、弹窗开关写回与关闭路径、精听页首次弹窗后进入讲解、弹窗内关开关后进入讲解。精听页、学习设置 provider 与弹窗相关测试通过，改动文件 `flutter analyze` 无问题。**完成时间**: 2026-10-29
-- [x] 修复精听切换收藏时抛出 `Failed to interpolate TextStyles with different inherit values`：未收藏句子点「听不太懂」旁收藏后，`PracticeNormalModeView` 的 Row 子项按位置复用 `FilledButton` element，「听不太懂」的文字样式被插值到「取消标记」按钮。修复：两个按钮加稳定 `ValueKey`。新增回归测试（修复前复现插值异常，修复后通过）；相关 practice / 精听 / 复习页测试 205 项通过，改动文件 `flutter analyze` 无问题。**完成时间**: 2026-10-29
-- [x] 学习设置新增「听不懂时自动收藏」开关（偏好 `learning_auto_favorite_on_cant_understand`，默认开启，保持原行为）：关闭后精听点击「听不太懂」只进入讲解，不再把当前句加入收藏（不改动已收藏句）；走 `LearningSettings` 与云同步白名单。新增测试：provider setter 与启动读取、精听进入讲解页开启/关闭两条路径；`learning_settings_screen_test` 的两个引导用例因新增卡片把引导区挤出默认视口，改为加高测试视口后再点击（基线 14 项通过，改后仍 14 项通过）。相关测试 provider/精听/同步/设置页合计通过，改动文件 `flutter analyze` 无问题。**完成时间**: 2026-10-29
-- [x] 学习页「为你推荐」卡片可关闭，并新增设置入口「显示设置」：推荐卡标题行右侧加关闭按钮，点击弹确认框，确认后隐藏（偏好 `learning_show_study_recommendation`，默认开启，走 `LearningSettings` 与云同步白名单）；设置页「学习」分组新增「显示设置」页，可重新开启推荐卡片。新增测试：provider setter 与启动读取、同步白名单、学习页取消/确认/设置关闭三条路径、显示设置页开关。相关测试 119 项通过，改动文件 `flutter analyze` 无问题。**完成时间**: 2026-10-29
-- [x] 修复复述「重听本段」时录音把原音录进去（2026-10-29）：按用户日志（Android 1.0.40，64 次录音与原文播放重叠）与 macOS 实机复现定位：复述阶段点主播放重听本段走 `_handleReplay`，`clearRecording` 先把录音置为 idle 再等待原生清理，期间若跑过一帧（评估中点击时主线程被评估计算占用，间隔可达 200ms+），idle 触发的自动录音在播放器仍为 retelling 时抢先启动，随后才切到 listening 播放原文，原音整段录进去并被评估。修复：`_handleReplay` 清理期间置 `_manualStoppedThisParagraph = true` 挡住自动录音，清理完、同步切到 listening 前再放开（与「录音中点主播放」已有保护一致；1.0.43 起该分支已修，评估中/等开口超时/手动停止后点击仍有此漏洞）。新增页面回归测试（评估中点击 + 原生清理跨帧；修复前 startCalls=1，修复后为 0，且原文播完回到复述阶段自动录音恢复）。复述页面测试 26 项通过，定向 `flutter analyze` 无问题。**完成时间**: 2026-10-29
-=======
-- [x] 分栏拖动修正：剪辑页与字幕编辑页拖动中的左栏宽度按当前窗口范围限制，拖动期间缩放窗口不再挤压右栏；剪辑页算不出有效比例时保留原偏好而不是恢复默认。两页的分栏比例偏好抽为共用的 `SideBySideSplitFractionNotifier`（各自独立存储键），左右栏宽度范围复用 `PracticeMediaExtentRange.sideBySideColumns`；字幕页 `setMediaFraction` 更名为 `setFraction`。分隔条在拖动中被移出树（窗口缩放切换布局）时帧后补发拖动结束，三处使用方按结果保存且不残留拖动宽度。剪辑页集成测试补注入内存 SharedPreferences（原提交后整套用例无法打开页面）。测试：分隔条组件回归、剪辑页 7 项与字幕编辑页 4 项 macOS 集成测试（含拖动中缩放窗口回归）、相关单元 / 组件测试 277 项通过。**完成时间**: 2026-11-18
->>>>>>> upstream/main
+- [x] 新装设备首次开启多端同步时不再要求选择同步方式：本机没有可同步的订阅和收藏时直接下载云端数据；两端都有数据，或用户推迟过首次选择时，仍由用户选择。**完成时间**：2026-12-26 19:25
+  - 本地验证：新增 2 项测试，相关旧用例改为按新流程断言；用户同步目录 302 项通过、12 项跳过，静态分析无问题。未跑全量测试，未在真机验收。
 
-## 优先处理
+- [x] 收藏列表和词汇复习页播放单词、词组和意群的来源句时，素材未下载、正在下载或下载失败只提示状态，不再用语音朗读代替原声；点击提示即可下载，复习页自动模式照常开始倒计时。素材已删除、下架或收藏时没有记录原声时间的仍用语音朗读。**完成时间**：2026-12-26 19:14
+  - 同时修复：词汇复习页来源句播放失败后，再次播放成功仍误弹「播放失败」。
+  - 复查补充：改用语音朗读时记录原因，点击提示下载时记录请求与未继续的原因。
+  - 本地验证：新增 5 项测试，全量测试无失败，改动文件静态分析无新增问题；未在真机验收。
 
-- [ ] 下载队列真机 spike：iOS / Android / macOS 验证卡住超时（默认 60s）后的 `waitingToRetry` 与续传、Range 头、离线挂起、并发 2、cancel 后 `.part` 清理；结果不符合预期时再评估 Dart 侧看门狗。另需验证：同资源多入口并发只产生一条插件任务、杀进程重启后遗留任务被清理。
-- [ ] 实测 WebView 移动内容模式：macOS 完整重启 App 后确认有道等词典是否显示移动布局；仍为桌面版时再收集页面 User-Agent 与 viewport 宽度。
-- [ ] 修复 macOS 网页词典首帧黑闪：继续隔离原生 WebView 创建与 Flutter 合成时序，不修改插件源码。
-- [ ] Android 离线 ASR 结束录音闪退：获取真机 `logcat` 与 tombstone，定位并修复 Silero VAD native 崩溃。
-- [ ] 段落复述页面复用统一录音识别模块。
-- [ ] 意群操作栏切换收藏时其他按钮闪烁，继续定位根因。
-- [ ] 在发布包手动验证数据采集：核对 onboarding、页面访问、权限快照、生命周期事件及应用版本信息。
+- [x] 修复新设备首次同步后收藏显示不全，以及重启可能误删云端收藏：合集内容补全后立即显示收藏，不再等下一轮同步；暂停同步或退出登录期间的收藏改动也逐条记录，恢复后上传，云端删除只来自这些记录，不再从本机现状推断。**完成时间**：2026-12-26 18:54
+  - 同时修复：暂停期间再次编辑显示文本，恢复同步后没有上传。旧版本暂停期间取消的收藏，升级后补记一次。
+  - 本地验证：三星真机首次同步时发现显示不全（21 个单词只显示 1 个）；多台模拟设备场景新增 7 项测试。全量测试 7111 项通过、21 项跳过、1 项失败（字幕编辑测试清理临时目录时报错，与同步无关，单独重跑通过），改动目录静态分析无问题；修复后未在真机复测。
 
-## 真机验证
+- [x] 应用内提示统一改为顶部 toast，不再使用会遮挡底部内容的 SnackBar：连续触发相同提示时只保留一条；学习进度加载失败的提示保留「重试」，显示 6 秒。**完成时间**：2026-12-26 17:51
+  - 本地验证：新增 2 项测试并更新相关断言，全量测试 7104 项通过、21 项跳过、无失败，改动文件静态分析无新增问题；未在真机验收，集成测试只更新断言、未运行。
 
-已完成功能的待真机确认项，逐条细节见归档。
+- [x] 统一合集的移除说法：共享、网盘和播客合集的菜单与确认弹窗都改为「移除」，不再混用「从我的合集移除」和「退订」；本地合集仍为「删除」。确认弹窗正文继续按类型说明后果。**完成时间**：2026-12-26 17:25
+  - 本地验证：新增 3 项测试，合集页 27 项测试通过，改动文件静态分析无问题；共享合集的确认弹窗未有自动化覆盖，未跑全量测试，未在真机验收。
 
-- [ ] 学习页卡片与折叠区：展开状态保持、条目全宽与末尾间距、浅色描边、深色进度条配色、方形图标与封面、角标与长标题排版、推荐卡元信息行、首页整卡点击区域。
-- [ ] 搜索结果与合集列表：搜索框样式、标题字号与行数、命中描述行、标签 chip 信息量、滚动回来时封面是否立即出现、合集详情图标与进度条、下载状态与进度环、社区合集弱网下失败后重试、字幕图标、导入入口图标。
-- [ ] 播放器与速度控件：胶囊选择器浮层边界与滑动手感、320pt 窄屏单行显示、底栏按钮位置与间距、播放主按钮图标大小、macOS 底栏布局与 toast 位置。
-- [ ] 学习内容字号与解析样式：解析圆点与首行对齐（100% / 150%）、AI 解析字号层级、原文字重与行距、85% / 100% / 150% 同比缩放、字幕文字粗细 31 档（50%~200%，100% 对应 w400）在 iOS / macOS 系统字体上是否可见（依赖 wght 可变轴，静态字体仅靠最近枚举字重）、两台设备间字号与粗细能否双向同步。
-- [ ] 导入与网盘：iOS / Android 导入 `.opus`、`.ogg`、`.webm`、`.avi` 的播放、时长、字幕配对与转录；Android 端 ffmpeg-kit / libmpv 构建未做二进制核验；真实百度账号下超过 1000 个文件的目录，以及超过 100 个文件的完整列表。
-- [ ] 服务地区切换后登录态验收（全球区登录 → 切中国区 → 重启 → 切回全球区重启，账号应始终一致；登出后两端均为未登录）。同时确认升级后保留的是升级时所在端点的会话。Web 端暂不支持迁移，升级后需重新登录。
-- [ ] 其他：今日目标庆祝动画的全屏过渡与深浅色、iOS 静音键与学习音频共存、收藏句译文显示与未订阅额度提示、看译文的流式显示与预热命中、连续切句时后续卡片预热（日志与是否重复请求）、收藏词汇 AI 面板位置、手动查词页图标与进度条细条观感、播客搜索失败日志的 `statusCode`（待下次失败复现）。
+- [x] 收藏的单词、词组和意群支持编辑显示文本：在收藏列表长按（桌面端右键）选择「编辑」，可改成句式、加省略号或去掉标点。列表、复习、朗读、AI 查词和导出使用新文本；字幕中的收藏标记、来源句和复习进度不变。修改随收藏同步到其它设备。**完成时间**：2026-12-26 14:03
+  - 数据库升级：重建表时自动处理旧表缺少的列，以后给收藏表加列不会再让旧版本升级失败；新增用 1.0.47 发布版真实表结构直接升级到最新版的测试，核对收藏、学习进度和表结构，数据库目录 261 项测试通过。
+  - 复查修复：另一台设备编辑过文本后，本机上传同一收藏会一直看不到编辑，现以服务端返回的内容为准；编辑保存失败时提示用户并记录日志；补充重建数据库表、应用远端编辑的诊断日志。新增 2 项测试，其中同步场景用两台模拟设备先复现再修复。
+  - 本地验证：另新增 9 项测试，覆盖数据库升级、编辑、同步上传与接收、长度限制和查词面板的收藏状态；全量测试 7099 项通过、21 项跳过、无失败；静态分析无新增警告。未用两台设备联调，未在真机验收；单词与词组的同步需服务端先支持后再发布。
 
-- [ ] 收藏入口打开视频来源句（收藏列表句子行、收藏词汇 / 短语的来源句、收藏词汇复习、查词详情来源句卡片）：讲解页显示该句起点画面；播放、切句、字幕、全屏正常；返回收藏页后音频不再播放，系统媒体卡片状态正常；视频加载失败时提示且不进入讲解页；音频材料的讲解入口无回归。
-- [ ] 视频句子讲解页自适应分栏（复用学习任务页 `PracticeMediaSplitLayout`）：手机竖屏上下、宽屏 / 横屏左右；分隔条拖动与双击还原、比例与学习任务页共用；窗口缩放跨断点时视频与词典面板不重建；全屏进出正常。
-- [ ] 视频会话与画面统一后回归：随心听、盲听、复述、收藏入口进入讲解页，显示 / 隐藏画面、CC、字幕遮罩、全屏按钮行为与之前一致（讲解页改用 `PracticeMediaPresentationSession` + `PracticeMediaVisualSurface`）。
+- [x] 发现资源页的类别筛选改为可折叠：默认只显示一行放得下的类别，点击右侧箭头展开全部，选择后自动收起，当前类别始终可见；各类别的合集数量用浅色小字显示。**完成时间**：2026-12-26 11:05
+  - 本地验证：新增 4 项测试（展开与收起、一行放得下时不显示箭头、矮窗口大字号不溢出、某类别加载失败后切换），社区合集目录 114 项测试通过，改动文件静态分析无问题，并核对了浅色与深色渲染图；未跑全量测试，未在真机验收。
 
-## 后续产品体验
+- [x] 发现资源页的 Apple 播客入口固定在类别筛选栏上方，切换类别、滚动列表或合集加载失败时都保持显示。**完成时间**：2026-12-26 10:31
+  - 本地验证：新增 1 项测试并更新 1 项，社区合集目录 110 项测试通过，改动文件静态分析无问题；未跑全量测试，未在真机验收。
 
-- [x] 编辑字幕不再清空学习进度与收藏：一条收藏（句子 / 词汇 / 意群）就是「音频 + 收藏时那句话的时间区间」，不再存句子编号——删除三张收藏表的 `sentence_index` 列及收藏句 `{audio_item_id, sentence_index}` 唯一约束（schema v71，重建表并补回索引；v70 为未发布开发版，按 `from < 71` 统一重建）。当前是第几句按区间中点在当前字幕里现算（`services/source_sentence_anchor.dart`：多句同时包含中点取重叠最长；来源句被删或无有效时间返回 null，不按编号 / 文字去找其他句子）；需要前后句作 AI 上下文的收藏复习、收藏词汇复习、查词页与来源句卡片用 `sourceSentenceIndexProvider` 现算（收藏复习页算出编号后才构建讲解视图，避免重复请求翻译）。收藏与取消收藏对称：按调用方句子自身的时间定位到当前字幕，只处理这一句上的收藏（合并后一句可能挂多条，一起取消），不再「同文本一起取消」；重新收藏复用回收站里落在这一句上的原记录（保留复习进度）；收藏列表、收藏复习按收藏本身 / 记忆主体取消。收藏的文字与区间之后不随字幕编辑改动。字幕替换（编辑保存、社区字幕更新）后 `TranscriptChangeSync` 只做学习断点换算：阶段与复习时间不变，盲听 / 精听 / 复述断点按时间换算（拆分落前半句、合并落合并句、被删落下一句），难句跟读 / 补练断点（难句列表内位置）清除；社区更新的换字幕与换算在同一事务。编辑器保存时同步成功即推进基线，后续步骤失败可重试且不重复换算。讲解页入口只带时间区间、自行定位，入口句不在当前字幕时不提供收藏切换；来源句播放只播收藏区间，无效时 TTS。去掉保存前的确认弹窗及文案。日志 `[TranscriptSync]`、`event=breakpoints-remapped`。单元测试 100 个相关文件 1904 项通过（定位规则、DAO、真实数据库同步与收藏生命周期、v69→v71 迁移含回收站与同步状态保留、社区更新保留与回滚、保存失败重试、收藏复习现算编号等）；macOS 集成测试「保存字幕：收藏句、收藏词与学习进度按时间保留」（拆分 / 改字 / 合并 / 删除后 ⌘S 直接保存，读库核对收藏不改、按区间定位、FSRS 调度、断点换算，并用旧句子取消收藏）及字幕编辑集成测试 4 个场景通过（界面焦点 / 分隔条双击两处断言偶发失败，重跑通过）。**完成时间**: 2026-11-17
-  - 未处理：「删除字幕」（管理字幕面板）仍清空收藏与进度；早期没有有效时间区间的收藏无法定位（仍在收藏列表中，可播放 TTS），不做按文字修复。
-- [x] 字幕编辑器：波形顶部点词只试听、播放头不动（新增播放模式 `wordAudition`：不启动播放头计时器、不采纳位置流，视频画面停在播放头所在帧；播完显式停止底层播放器——此前只试听时没有播放头计时器，`_stopActivePlayback` 误判为无播放只清片段，导致播完后从头继续播放）；字幕列表点词仍移动播放头帮助定位。控制器单元测试与 macOS 集成测试 `subtitle_editor_ui_test.dart` 4 个场景通过。**完成时间**: 2026-11-17
-- [x] 字幕编辑器：删除句子后不再弹出带「撤销」的提示条（已有撤销 / 重做按钮与快捷键），同时删掉只为它服务的 `editRevision` 与 `sentenceDeleted` 文案。波形上可整体拖动单词：鼠标悬停在词区间（非边界）显示抓取手形，按住拖动整体平移该词（移动不足 3px 松手仍为轻点定位播放头），拖动中为「抓取中」光标；触摸长按词区间后拖动（有触感反馈），未长按的拖动仍是平移波形。控制器 `moveWord`：词长不变；与相邻词首尾相接时共享边界一起移动（相邻词不短于最小词长），有间隙时相邻词为硬边界；句首 / 句末词带动句子起止，不越过相邻句；一次拖动撤销一步。单元 / 组件测试（`test/features/subtitle_editor` 147 项）与 macOS 集成测试 `subtitle_editor_ui_test.dart` 4 个场景通过。**完成时间**: 2026-11-17
-- [x] 修复编辑字幕后收藏列表与随心听 / 讲解页显示的收藏句不一致（拆分收藏句后列表仍显示整句，随心听和讲解页显示后半句）：字幕替换（编辑保存、社区字幕更新）时 `TranscriptChangeSync` 把收藏句、收藏词汇 / 意群（含回收站）的来源句文字与区间改写为新字幕中对应的那一句，记忆主体与复习进度不变，来源句已删除的保持原样；改写只依据收藏自身区间，可重复执行。收藏句按区间中点定位；词汇 / 意群先在与区间重叠的句子里找含该词的句子（不区分大小写、词首边界，词元可命中变形），找不到再按中点（`resolveVocabularySourceSentenceIndex`）。合并后同一句上的多条收藏都保留。去掉收藏导出中「定位句文本须等于收藏文本才取译文」的冗余判断。日志 `[TranscriptSync] relinked=bookmarks:N,words:N,senseGroups:N`。相关单元测试 284 项通过；macOS 集成测试「保存字幕：收藏句、收藏词改写为新字幕中的句子」通过。已存在的不一致数据在该材料下次保存字幕时自动修正。**完成时间**: 2026-11-17
+- [x] 播放收藏的句子或讲解页原声时，如果素材未下载、正在下载或下载失败，提示当前状态和下载进度；未下载或失败时点击提示即可下载，网盘素材先检查授权。单词与意群的来源句在原声下载前仍用语音朗读，并同时提示。另修复：退出播放页时先保存播放位置再触发同步，避免上传旧位置；下载日志隐去网盘链接的签名。**完成时间**：2026-12-26 13:45
 
-- [x] 删除本地合集去掉「同时删除音频文件」复选框，固定删除只属于该合集的音频（含文件与学习记录），同时在其他合集中的音频保留。确认弹窗提示「合集内的材料及其学习记录将一并删除，同时在其他合集中的材料不受影响」，空合集不显示该提示。macOS 集成测试 `integration_test/collection_delete_test.dart`（真实数据库、文件与关键状态截图）通过。**完成时间**: 2026-11-17
-- [x] 本地合集自定义封面：创建合集时可选封面（不设则保留首字占位），合集菜单「重命名」改为「编辑」，可同时改名与更换 / 移除封面。创建与编辑共用居中对话框 `showLocalCollectionDialog`（上方大封面点按即添加 / 更换，有封面时显示「移除封面」，下方名称输入；宽度随屏幕自适应、宽屏封顶 420，封面 88~128 随宽度缩放），创建入口的类型面板只负责选择类型。选图后经共享的 1:1 裁剪页（头像裁剪抽为 `SquareImageCropScreen`，图片处理抽为 `services/square_image_processor.dart`）编码为 512 JPEG，存 `collection_covers/`，库表 `collections.local_cover_path` 存相对路径（schema v69）；先写新文件再写库，写库失败删新文件，成功后删旧文件，删除合集同时删封面。封面显示在「我的合集」列表，并与社区 / 播客一致用作合集内素材图标（合集详情、学习页任务卡，已订阅合集优先）。备份按库中路径导出 / 恢复封面，旧备份缺列兼容。仅存本机，不同步。日志 `[CollectionCover]`。macOS 集成测试 `integration_test/collection_cover_test.dart`（真实裁剪页、文件与数据库、关键状态截图）通过。**完成时间**: 2026-11-17
-  - 未完成的验证：iOS / Android 真机相册选图与裁剪手感、深色模式下表单与占位观感。
+- [x] 网盘合集的收藏与学习进度支持多端同步，与播客一致；打开网盘素材前统一检查授权。（1）句子、单词、意群收藏以及学习进度、播放断点、完成记录可在网盘素材上同步；新设备未连接网盘时也能看到这些内容，升级后自动补传本机原有数据、补拉其它设备的数据。（2）从收藏的句子、词汇打开来源句时先检查网盘授权：未授权或账号不符时引导连接，连接后继续打开；已下载的素材可离线使用，网络失败不弹授权。学习计划页、合集刷新与账号按钮共用同一入口。（3）还没有文字的收藏句显示说明，点击即可打开并下载。**完成时间**：2026-12-26 03:28
+  - 本地验证：新增 18 项测试，覆盖身份编解码、占位条目、升级重建、目录刷新去重、授权门禁和收藏页打开流程；全量测试 7062 项通过，5 项字幕编辑器测试因临时目录清理失败，单独重跑通过；改动文件静态分析无新增问题；macOS 上网盘订阅集成测试通过。未用真实网盘账号和两台设备验收，需服务端先支持后再发布。
 
-- [x] 字幕编辑页 UI 与布局优化（参考剪辑页视觉语言，不复刻其交互，编辑功能不变）：标题栏加材料名，保存按钮无改动置灰 / 有改动主色；波形改为圆角卡片，缩放与速度移到波形上方工具条（± 按钮 + 滑杆 + 倍速胶囊，非 1x 主色提示）；波形配色全部随明暗主题，起止保留绿 / 红语义并分三级（当前句起止 > 句内词边界 > 相邻句），相邻边界合并为双色把手，句子文字不再被边界线压住，播放头改中性色带顶帽；波形改用 `WaveformSamples` 修复 16 位错位导致的扁平波形（troubleshooting 7.54）；句子行去分隔线，选中句为主色描边卡片，圆形播放按钮 + 编号，单词 chip 圆角底色；单栏最大宽 960 居中，各区左右对齐。视频材料新增显示 / 隐藏画面（默认隐藏，共享 `VideoToggleIcon`）：画面由独立 media_kit 后端关闭音轨后跟随试听播放 / 暂停 / 定位，声音仍走原音频链路；宽窗口（沿用 `PracticeMediaSplitGeometry` 断点）左侧画面 + 工具条 + 波形、右侧句子列表，窄窗口上下排布。新增 `MediaPlayerBackend.setAudioTrackEnabled`。macOS 集成测试 `integration_test/subtitle_editor_ui_test.dart`（真人语音示例 + 带时间码视频，手机竖 / 横屏、平板、桌面，明暗主题，16 张截图）通过。**完成时间**: 2026-11-17
-  - 波形柱宽统一为 1.5px（间距 3px），字幕编辑器与剪辑时间轴一致。**完成时间**: 2026-11-17
-  - [x] 左右分栏可拖动调整：复用学习任务页分隔条（抽为共享 `MediaSplitDivider`，拖动 / 双击恢复 / 悬停光标一致），比例单独保存（`subtitle_editor_side_by_side_media_fraction`，不与学习任务共用）；默认宽度不再固定 42%，改为让画面按视频比例填满左栏高度（右栏自动适配时至少 420、拖动最小 360，竖屏视频自动让宽给列表）。波形固定 120 高，不随窗口加高（加高后比例失调，已撤回），画面受宽度限制时多余空间留在底部。规则见 `SubtitleEditorSplitGeometry`，单元测试 6 项，集成测试覆盖自动填满、拖动保存、双击恢复与高窗口。**完成时间**: 2026-11-17
-  - [x] 波形支持双指 / 滚轮平移（此前只处理了缩放）：触控板双指滑动按主方向平移、捏合缩放；鼠标滚轮平移、Ctrl / ⌘ + 滚轮缩放（与剪辑页一致），未放大时不接管滚轮；触屏双指同向移动时平移；播放中仍由跟随播放头接管。所有平移统一走 `_panBy`。Widget 测试 6 项。**完成时间**: 2026-11-17
-- [x] 字幕编辑支持撤销 / 重做、插词、整句改字与补句：标题栏「撤销 / 重做」按钮（桌面 ⌘Z / ⇧⌘Z / Ctrl+Y），所有编辑（拖边界一次算一步、改词、插删词、整句改字、插入 / 删除 / 合并 / 拆分句子）都可撤销，撤销后选中并居中被改的句子；有无改动改为与打开或上次保存时的内容比较，撤销回原样后保存按钮置灰；删除提示条的撤销走同一份历史（之后又有编辑则不生效）；历史只在本次编辑有效。单词浮层改为「编辑 / 前插 / 后插 / 断句 / 删除」，浮层贴边时收回屏内。选中句右下角「编辑文字」（桌面回车）整句改字，按最长公共子序列对齐，未改动的词保留原时间，新词在前后保留词之间按字数分时间。补句：句子菜单「在上方 / 下方插入句子」（空隙不足 300ms 置灰），或暂停时把播放头点进句间空隙，波形标出区间并显示「添加句子」；新句确认文字后才写入，留空或 Esc 放弃。句子菜单新增「合并上一句」。桌面快捷键：⌘S 保存、↑↓ 切句、回车改字、Esc 取消输入；输入文字时不响应（字幕调整不需要空格播放，已去掉）。修复：页面持有快捷键焦点后输入框 autofocus 不生效，改为显式请求焦点。规则在 `SubtitleEditEngine`（`matchTokens` / `retimeTokens` / `slotAfter` / `slotBefore` / `slotAt`）。新增单元 / widget 测试 29 项（替换原 restoreSentences 测试），macOS 集成测试新增编辑场景（手机 / 桌面、明暗主题，16 张截图）。**完成时间**: 2026-11-17
-  - 补充验证编辑与保存结果：随机编辑一致性测试（示例材料，5 个固定种子 × 150 步插删改词、整句改字、拆合删句、补句、拖边界、撤销重做，每步检查词与文字逐词一致、词时间不重叠且首尾贴句界、句子按时间排序不重叠；全部撤销逐毫秒回到原样且为未修改，再重做回到最终结果）；集成测试保存后读库核对 SRT、词级时间、句数 / 词数与编辑结果逐项一致，并重新打开编辑页核对内容。期间发现并修复：插词按字数分出的短于 20ms 的词，拖动其边界时为补足最小词长会越过相邻词造成重叠，改为相邻边界为硬约束、最小词长只阻止再变短。**完成时间**: 2026-11-17
-  - [x] 播放头常驻并可拖动，与高亮单词、视频画面同步：播放头参照剪辑页改为白色圆头竖条 + 投影（波形区底色改为与剪辑时间线一致的浅灰），暂停时也显示；按住拖动连续定位（在顶部句子文字行，或附近没有边界时可抓），播放中拖动先停止播放，下端停在边界把手上方不遮挡。新增 `highlightedWordIndex`：句子列表高亮、波形上淡色标出的单词都取播放头所在词（点词播放后以点的词为准，避免播完停在词尾被算成下一个词），播放整句时逐词跟随。视频画面播放中允许偏差由 300ms 收紧到 150ms，暂停时 40ms（约一帧）。词边界线加粗（当前句起止 2.5px、句内 2px、相邻句 1.5px），首尾相接的红绿双色线每半边不细于单色线。修复单词浮层贴边平移偶发未生效（测量失败不重试，浮层停在透明态）：改为每次重建后复核位置、失败下一帧重试。集成测试新增拖动播放头后、播放中、停止后核对画面与播放头偏差（停稳 ≤50ms、播放中 ≤250ms）及高亮词包含播放头；全量集成测试连续 3 轮通过。**完成时间**: 2026-11-17
-  - [x] 修复输入框（新句 / 整句 / 插词）不能输入空格：页面快捷键用 `CallbackShortcuts` 绑定了空格，按键匹配即标为已处理，macOS 上不再交给输入框。改为注册 `FocusManager.addEarlyKeyEventHandler`（先于焦点树执行，已处理的按键不再触发方向键移焦点 / 回车激活获焦按钮；`HardwareKeyboard` 处理器拦不住焦点树，曾导致方向键把焦点移到倍速按钮、回车弹出倍速菜单），仅在本页为当前页且焦点不在输入框时处理，去掉焦点锚点与「抢回焦点」逻辑（它与新打开的输入框争焦点，偶发输入框拿不到焦点）；按用户意见去掉空格播放快捷键。另修：播放转暂停时画面在暂停生效前多走几十毫秒，改为暂停后一律定位到播放头所在帧；单词浮层贴边平移改按词 chip 位置计算（跟随层位置在合成阶段才更新，帧后读取可能过时）。回归测试：输入框内按空格不被页面处理（在修复前代码上验证会失败）。**完成时间**: 2026-11-17
-  - [x] 波形精确编辑交互：播放头改为 1.5px 橙色细线 + 顶部倒五边形手柄（拖动时放大加粗），线身与句子起止边界线身等长；拖动优先级按纵向分区——顶部手柄只抓播放头、线身与边界重叠时让给边界、底部把手只抓边界，手柄压在单词块上时轻点仍算点词、拖动超过阈值才拖播放头。句子按序号蓝 / 紫 / 青三色轮换（`SubtitleSentenceColors`，避开起止绿 / 红与播放头橙），波形、区间底色、文字与句子列表同色（列表每行主色换成该句颜色：编号胶囊、选中卡片描边、播放按钮、高亮单词、编辑入口）。选中句的顶部整句文字改为逐词单词块（放不下且过窄时只留色块），轻点试听该词，试听单词时波形不跟随滚动（播放头出视口才居中）。Widget 测试新增 6 项；macOS 集成测试「波形：播放头手柄、句子主题色与逐词单词块」（手机 / 桌面、明暗主题，15 张截图）通过。**完成时间**: 2026-11-17
-  - 未完成的验证：iOS / Android 真机软键盘下整句输入框与新句输入行不被遮挡、插词输入框在软键盘「完成」后提交。
-  - 未完成的验证：iOS / Android 真机上画面播放器与音频播放器并存时的音频会话表现、画面跟随延迟。
+- [x] 新增英语听力水平测评：（1）先自评再听短音频答题，按作答自动调整难度，足够可信时可提前查看结果，最多 12 题；中途退出时暂用自评，不覆盖已有的测评或手动设置。（2）「我的」显示当前水平与上次测评日期，可去测评或自行选择，修改后可撤销。（3）没有水平的用户进入学习首页时弹窗提醒，选择稍后则三天后再提醒，最多三次。（4）水平未登录时保存在本机，登录后自动同步，多设备以较晚的设置为准；切换账号清空本机数据时一并清除。功能由远程开关控制，后端未声明时不显示测评入口，仍可自行设置水平。**完成时间**：2026-12-25 23:10
+  - 本地验证：新增 48 项测试（出题与估计算法及模拟测评、取题与音频下载、水平同步、测评页、水平页、首页提醒），并补充远程开关、埋点、账号切换与清空数据的测试。全量测试 7104 项通过、21 项跳过，1 项字幕编辑测试因清理临时目录失败，单独重跑通过；改动文件静态分析无新增问题。用公开接口联调了取题、音频下载和水平同步；检查过深浅色与小屏两倍字号的界面。未在真机验收。
+  - 已知问题（第一版算法，已由第二版解决）：答对后可能改出更低等级的题；自评偏高时容易只答两三题就得到偏高的结果；按正常流程几乎不会单独得出 C1+。
 
-- [x] 跨平台媒体剪辑：已下载材料多片段剪辑，字幕只读整句切分，独立 ID / SHA256、整批原子保存，只保存到本地合集。实现与验证见 `docs/media-trim.md`。**完成时间**: 2026-11-16
-  - [x] 宽屏左右分栏支持拖动调整并双击恢复：默认右侧片段面板 400px，拖动后以比例跨窗口记忆，最小左栏 480px / 右栏 360px；复用 `MediaSplitDivider`，新增布局与偏好测试及集成覆盖。相关单元测试和静态分析通过。macOS 集成测试启动受 Flutter SDK cache 写权限阻断。**完成时间**: 2026-11-17
-  - [x] 重构与交互重设计：编排移到 Exporter、Controller 改为 Riverpod Notifier、类型化失败 + l10n；自研时间轴（波形、全部片段、拖动把手、缩放平移）、片段列表就地编辑、字幕「起 / 止」、自动分段、桌面快捷键、可取消的保存进度；重复内容复用已有材料；修复 just_waveform 16 位波形错位。30 项单元 / Widget 测试与 macOS 7 项原生集成测试通过。**完成时间**: 2026-11-16
-  - [x] 交互对齐系统相册视频裁剪：选中片段后播放头只在片段内移动，点按片段外取消选中（桌面 Esc）；播放头可拖动；拖动把手时隐藏播放头、松手停在该端；一端不再越过另一端导致整段跳走；片段试听从手动定位处继续；视频画面可收起；「放大到当前片段」按钮；微调长按连续；修复只有一个片段时点选不滚动到片段。**完成时间**: 2026-11-16
-  - [x] 精简控件：视频画面默认收起（`video-2.svg`，收起加斜线，音频不显示）；去掉标题栏快捷键图标、片段「设为播放位置」按钮和字幕行「起 / 止」按钮，字幕改为点句定位后「新片段」；时间轴下方显示「片段 N · 起 – 止」并点按放大到该片段。**完成时间**: 2026-11-16
-  - [x] 自动分段只列出比材料短的段长（不超过 1 分钟时说明并禁用）；保存弹窗对播客 / 共享合集来源提示只能保存到本地合集。**完成时间**: 2026-11-16
-  - [x] 视觉刷新：时间轴改为圆角裁剪框 + 实心把手、中性色圆形抓手播放头、圆头波形竖条、居中序号；片段卡片圆角 16、标题精简为「片段 N」、起止编辑并排胶囊；头部按钮统一字号；字幕行圆角。明暗主题、150% 字号截图已检查。**完成时间**: 2026-11-16
-  - [x] 把手移到片段外侧（播放头在起止点贴把手内沿）、白色投影播放头；「新片段」改为从播放头往后在空白处建段（默认 2 分钟、最短 10 秒，找不到空白提示），修复连续点击无效；片段按序号 6 色循环配色，时间轴 / 列表 / 字幕色条一致；放大后平移松手惯性滑动；修复首帧缩放按钮不可用。**完成时间**: 2026-11-16
-  - [x] 页面左右边距固定 16，不再在 600px 宽度处从 16 跳到 24。**完成时间**: 2026-11-16
-  - [x] 波形采样列固定到内容坐标，横向平移时同一时间位置的柱高保持稳定；新增采样区间回归测试。**完成时间**: 2026-11-17
-  - [x] 修复视口宽度变化时放大后的时间轴每次右移一个留白宽度（锚点取点与恢复点不一致）。**完成时间**: 2026-11-16
-  - [x] 修复布局切换（宽 / 窄 / 矮窗口、展开收起画面）时时间轴缩放被重置：时间轴挂 GlobalKey 搬家不重建。**完成时间**: 2026-11-16
-  - [x] 片段列表标题改为保存时的名称（默认名过长只省略原名、保留序号），时间轴下方标签改为「起 – 止 · 时长」，删除「片段 N」文案。**完成时间**: 2026-11-16
-  - [x] 拖动把手靠近其它片段边界时磁吸对齐 + 轻震 + 同色对齐线；「新片段」空白不足提示改为顶部 toast（`showAppToast`）；集成测试快捷键先恢复 resumed，修复窗口失去前台时偶发失败（troubleshooting 7.56）。**完成时间**: 2026-11-16
-  - [x] 修复有字幕时连续「新片段」在播放头位于末段内时产生重叠片段（troubleshooting 7.58）；新增覆盖任意播放头位置的不重叠回归测试。**完成时间**: 2026-11-16
-  - [x] 图标线宽统一为约 1.67px（线条图标 20px；`split.svg` / `arrow-range.svg` 改为描边路径；8 倍渲染实测 1.75px 量化值一致）。**完成时间**: 2026-11-16
-  - [ ] Android 真机与 iOS 模拟器重跑 `integration_test/media_trim_integration_test.dart`（重构后尚未在两端执行）。
-  - [ ] 字幕编辑器波形改用 `WaveformSamples`，修复同样的 16 位错位问题（troubleshooting 7.54）。
+- [x] 宽屏侧栏改为图标在上、文字在下，始终同时显示；不再区分展开与收起，移除对应按钮和本地偏好。窗口较矮或系统字号较大时侧栏可滚动。**完成时间**：2026-12-25 22:39
+  - 本地验证：侧栏测试已更新，路由目录 47 项测试通过，改动文件静态分析无问题，并核对了浅色中文与深色英文渲染图、读屏信息和键盘操作。全量测试 7047 项通过、21 项跳过、无失败，但仍卡在临时文件清理测试未正常结束，该文件单独重跑通过；未在真机验收。
 
-- [x] 收藏复习宽屏布局：句子 / 词汇复习页整页（进度条、卡面、评分栏、状态栏）限宽 720 居中，与原有正面限宽一致，翻面不跳版；共享评分栏 `FlashcardRatingActionBar` 按钮高度上限 80（窄屏仍按宽高比，手机观感不变），修复宽屏下评分按钮随宽度拉成大块空卡片、挤掉 AI 查词内容的问题。**完成时间**: 2026-11-16
-  - 未完成的验证：macOS 宽窗口 / iPad 横屏确认两个复习页的居中观感与词典面板位置。
-- [x] 评分按钮分色：`FlashcardRatingActionBar` 按评分使用浅底 + 同色细边框 + 深色文字（听不懂暖橙、听懂了蓝、轻松听懂绿，四档模式「困难」为土金；不用红色，避免「答错」暗示影响如实自评），深色模式单独配色；按下时同色叠加加深并缩放 0.98，表情缩小、文字加粗为视觉焦点；禁用时整体半透明。**完成时间**: 2026-11-16
-  - 未完成的验证：真机确认深色模式配色与按压反馈手感。
-- [x] 收藏复习正面视觉重做：句子 / 词汇复习正面抽成共享组件 `ReviewFrontLayout` + `ReviewPlaybackPrompt`（`lib/widgets/review/review_front_layout.dart`），删除两页重复的 `_CenteredPrompt`。去掉上下两块大色块：内容直接居中在页面底色上（整块可点按重播），底部 52 高「查看答案」主按钮，与背面评分栏同位、翻面前后版式连贯；播放按钮用 `primaryContainer` 色调圆形、播放中填实为 `primary`、失败用 `errorContainer`；状态文字降为次要色；单词放大加粗，单词隐藏时释义升为主内容层级。删除不再使用的 `bookmarkReviewRevealHint` / `favoriteVocabularyReviewRevealHint` 文案。**完成时间**: 2026-11-16
-  - 未完成的验证：真机确认浅 / 深色观感、长释义与 150% 字号下的排版。
-- [x] 收藏句复习显示来源视频画面：来源是视频且「收藏句子复习 → 显示视频画面」开启（默认开，随句子复习设置同步）时，正反面都显示画面，复用学习任务的自适应分栏（竖屏上下、宽屏左右，比例共用）；翻面画面不重建。视频卡由媒体引擎播放这一句、画面随声音移动，背面逐词高亮与意群播放跟随媒体引擎；同一视频的下一张卡只定位不重载；加载失败退回音频播放。画面不提供字幕与全屏；遮罩照常可开关（由用户负责，避免无内嵌字幕的视频被关不掉的遮罩挡住），开关与拖动 / 缩放写库；隐藏画面本次复习内跨卡保留。设置关闭时完全走原音频路径。编排在 `BookmarkReview`（复用并扩展 `FavoriteSentenceVideoSession`），`MediaVisualSurface` 新增 `MediaVisualControls`（默认行为不变）。日志 `[FavoriteSentenceReview] video.*` / `play path=`。macOS 集成测试 `integration_test/bookmark_review_video_test.dart`（ffmpeg 生成真实视频、真实 media_kit、关键状态截图）通过。**完成时间**: 2026-11-16
-  - 未完成的验证：iOS / Android 真机（竖屏视频比例、触屏拖动遮罩、后台切换）。
-  - 同日审查修复：`videoSession` 校验会话加载的是当前卡片材料，切到其它材料时不再暴露旧画面；视频同步异常只退回音频，不中断切卡与自动播放。回归测试见 `test/providers/learning_session/bookmark_review_test.dart` 的「视频材料」组。**完成时间**: 2026-11-16
-  - 既有问题（未改动）：`BookmarkReview` 的 `onDispose` 调用真实 `AudioEngine.stop()` 会在容器销毁期间修改其它 provider，触发 Riverpod 断言；生产中该 provider keepAlive，仅容器销毁 / invalidate 时出现。
-- [ ] 学习内容字号（只调正文，不缩放整个 UI；颜色设置待产品决定）。
-  - [x] 云端偏好同步接入字幕文字字号与粗细：本地键 `subtitle_font_size_percent` / `subtitle_font_weight_percent`，云端字段 `appearance.subtitleFontSizePercent` / `appearance.subtitleFontWeightPercent`（后端按域名校验、域内字段自由，无需改后端）；云端缺失或非法时保留本地值。**完成时间**: 2026-11-12
-- [x] 收藏词汇复习设置新增「正面显示释义」（默认关闭，仅对单词有效，先取基础在线词典（本地缓存 → API），未查到时只读 AI 查词缓存，经偏好同步跨平台）。**完成时间**: 2026-11-13
-  - 未完成的验证：真机确认正面释义的加载/占位观感，以及两台设备切换后同步生效。
-- [x] 收藏导出 PDF：收藏页右上角「导出」弹窗选择句子 / 词汇（可同时导出），句子按来源材料分组并附本地译文，词汇按字母序并附本地释义（AI 查词首义项与首例句，单词回落基础词典首行释义）与来源句。全部只读本地缓存，不发起任何 API 请求。PDF 底层（字体、版式外壳、保存 / 分享、预览）与学习材料导出共用（`services/pdf_export/common/`、`widgets/pdf/`）；导出数据与格式解耦，新增格式只需加 `FavoritesExportFormat` 枚举值并补渲染分支。**完成时间**: 2026-11-14
-  - 未完成的验证：真机确认收藏 PDF 的中文字体、分页与长词条观感，以及下载 / 分享流程（iOS / Android / macOS）。
-- [x] 视频字幕遮罩：视频画面右上角新增遮罩按钮，开启后在画面底部显示半透明磨砂遮罩，用于遮住视频内烧录的原字幕；单指拖动移动、双指捏合等比缩放、拖动四边中点手柄单独调整对应边；点按遮罩进入编辑态（收起播放控件、显示手柄 2 秒），与点按画面显示控件互不重叠。位置按去黑边后的实际画面归一化，窗口缩放 / 全屏切换后仍对准字幕；开关与位置按视频保存在本地数据库表 `video_subtitle_masks`（schema v68），只在用户操作遮罩后才写入，没有记录即为关闭 + 底部居中默认位置；删除视频时级联清除，不跨端同步。随心听、学习任务与句子讲解页共用 `MediaVisualSurface` 单一实现。**完成时间**: 2026-11-15
-  - 拖动发卡已修复（手势判定阈值，见 troubleshooting 7.46）。已在 Android 真机（竖屏烧录字幕视频）验证开关、拖动、手柄缩放、全屏前后位置保持；未完成的验证：iOS / macOS 的磨砂效果与双指缩放手感、横屏视频全屏。
-  - 手柄自动弹出已修复（见 troubleshooting 7.49）：边框与手柄只在开关打开、点按 / 拖动后保持 2 秒、鼠标悬浮时显示；打开视频与窗口跨越布局断点导致的重建不再弹出。日志标签 `[VideoSubtitleMask]` 记录挂载与激发态变化及原因。**完成时间**: 2026-11-15。未完成的验证：真机确认桌面端悬浮显示，以及触屏下不出现悬浮残留。
-- [x] 修复音频列表项「…」菜单两个问题（macOS）：菜单展开时整卡变灰、关闭后部分卡片残留灰底（菜单焦点经浮层冒泡到卡片 InkWell，菜单项随浮层销毁时 Flutter 丢失失焦通知，见 troubleshooting 7.59）；菜单展开时点击外部穿透触发列表项。菜单移出 InkWell 子树并设 `consumeOutsideTap`，学习计划页「更多」菜单同步。**完成时间**: 2026-11-18
-- [x] 修复打开视频时先闪现上一个视频画面：media_kit 跨视频复用同一块原生纹理，新视频出帧前纹理仍是上一视频的最后一帧。`VideoFrameGate` 在本次 open 后 mpv `vo-configured=yes` 且纹理尺寸等于新视频尺寸时才绘制纹理，此前露出黑色画布；`video-params` 实测比原生出帧早 100~400ms，不能作为信号。日志 `[VideoFrame]` 记录每次打开的代次、正在加载的视频与纹理中实际画着的视频。**完成时间**: 2026-11-15
-  - 已在 macOS 验证横竖屏视频互切 4 次均无旧画面；未完成的验证：两个同分辨率视频互切（纹理不重建，仅靠 `vo-configured`）、iOS / Android。
-- [x] 逐句精听视频自适应分栏（试点）：按实际可用空间自动切换上下 / 左右布局（宽 ≥ 720 且宽高比 ≥ 1.2 时视频在左），分隔条可拖动调整视频高度 / 宽度，双击恢复默认；两种方向各自按比例记住尺寸（本地键 `practice_media_split_stacked_fraction` / `practice_media_split_side_by_side_fraction`，所有学习任务共用）。画面容器按视频比例贴合，左右布局下词典面板只覆盖右侧内容；跨越断点时视频、句子分页与词典面板状态保留。阈值集中在 `PracticeMediaSplitGeometry`，布局组件 `PracticeMediaSplitLayout` 可直接复用。日志标签 `[PracticeMediaLayout]`。**完成时间**: 2026-11-15
-  - 加载态跟随分栏（修复宽屏视频加载时仍为上下结构）：加载占位改由 `ManagedMediaVisualSurface.builder` 按启动状态画在视频槽内（`MediaStartupCanvas`），内容区加载期间淡化且不可交互；音频任务仍用全页遮罩。见 troubleshooting 7.50。**完成时间**: 2026-11-15
-  - 未完成的验证：真机 / 桌面端确认宽屏进入视频精听时加载态已是左右结构、拖窄窗口后切换上下、失败重试可用，音频任务加载仍为全页遮罩。
-  - 已在 macOS 拖动窗口验证 400×800 / 600×900 / 820×1000 / 1180×820 / 1200×800 的布局切换、拖动、双击恢复与热重启后尺寸保持；已在 iPad Air 11 模拟器（iOS 26）验证竖屏上下布局、横屏左右布局、两个方向触屏拖动与旋转后各自恢复记住的尺寸。
-  - 修复竖屏把视频拉高后盲听区溢出（BOTTOM OVERFLOWED）：`PracticeNormalModeView` 在可用高度 < 300 时切换紧凑排布（倒计时并入偷看入口行、正文可滚动、压缩留白），上下布局学习区最小高度按实测硬下限约 282 加两行字幕空间设为 340；回归测试「视频拉到最大时学习区不溢出（盲听 / 讲解）」守护。已在 macOS 用竖屏视频验证拉到最高、偷看字幕、倒计时出现均无溢出。**完成时间**: 2026-11-15。未完成：iPad 真机拖动手感。
-- [x] 视频自适应分栏推广到全部学习任务：全文盲听、难句跟读、段落复述、难句复习接入 `PracticeMediaSplitLayout`（盲听与复述经共享骨架 `ParagraphPracticeScaffold` 一处接入）。加载占位与内容区淡化收进分栏组件（`startupStatus`），各任务页重复的 `_wrapMediaStartup` 统一为 `PracticeMediaStartupHost`。跟读录音区在视频拉到最大时实测不溢出，学习区最小高度 340 无需按任务区分。**完成时间**: 2026-11-15
-  - macOS 交互测试 `integration_test/practice_media_split_test.dart`（5 个任务 × 4 个用例全部通过）：5 种窗口尺寸的布局方向与不重叠 / 不溢出、鼠标拖动分隔条记住比例与双击恢复、上下布局拖到底学习区完整、宽屏加载占位位于左侧视频槽。运行期间测试窗口须保持前台（troubleshooting 7.51）。
-  - 未完成的验证：真实视频文件（竖屏视频宽高比）下的手感、iPad / Android 真机。
-  - 复查 macOS 实机日志后补充：`[PracticeMediaLayout]` 记录分栏方向切换（含尺寸）与视频轨显示 / 隐藏，便于把视频纹理重建、遮罩重挂载对应到用户操作；拖到上下限后再次拖动比例不变时不再重复写入偏好。**完成时间**: 2026-11-15
-- [x] 随心听视频自适应分栏：随心听视频页改用 `PracticeMediaSplitLayout` 与统一断点（替换原先「宽高比 > 1 即双栏、3:2 固定比例」的自写布局），字幕与控制面板作为整体内容区，宽屏时在右栏、视频独占左列全高；分隔条可拖动、双击恢复，视频尺寸与学习任务共用同一份偏好。加载改走 `PracticeMediaStartupHost`，视频加载占位画在视频槽内（7.50），音频仍为全页遮罩、布局不变。词典面板宿主用 GlobalKey 在全屏 / 上下 / 左右间保留；控制面板按内容区实际宽度（< 600）决定紧凑排布。`[PracticeMediaLayout]` 分栏方向日志补充该方向恢复的比例。**完成时间**: 2026-11-15
-  - 组件回归测试：左右布局位置关系、统一断点与隐藏视频轨、视频拉到最大不溢出、竖向视频按比例贴合、宽 / 窄屏加载占位位于视频槽且内容区不可交互、跨断点保留字幕列表 / 视频画面 / 词典面板状态。macOS 交互测试 `integration_test/media_playback_split_test.dart`（4 个用例通过）；`createTestAppWithAudio` 的 extraOverrides 改为可替换默认替身。
-  - 复查 macOS 实机日志后修复：加载 ready 时视频画面被重建（`[VideoSubtitleMask] 遮罩组件挂载` 出现两次）。原因是分栏组件加载期间在视频外包了一层叠放占位的 Stack，ready 去掉后元素树变化；改为视频自身再用一个 GlobalKey 保留（学习任务页同样受益），回归测试守护。**完成时间**: 2026-11-15
-  - 未完成的验证：真实竖屏视频手感、iPad / Android 真机。
-- [ ] 学习材料 PDF 读取 AI 词典缓存时仍使用旧类型 `ai_dictionary`，而当前写入类型为 `ai_dictionary_v2`，导致学习材料 PDF 读不到 AI 查词结果；收藏导出已改用 `AiDictionarySource.readCachedEntry`。需确认后统一修正。
-- [ ] 查词归一化 Unicode 化，并迁移已有收藏 key（需产品与数据决策）。
-- [ ] 计算并展示每个学习任务的预计/实际耗时。
-- [ ] 学习 Tab 点击学习/复习后直接进入学习页面，跳过学习计划页。
-- [ ] 学习 Tab 展示“今日完成任务”折叠区。
-- [ ] 支持自定义背景和背景音。
-- [ ] 增加播放完成音效、任务完成动画与音效。
-- [ ] 埋点能力按中国大陆 / 全球环境拆分落地。
+- [x] 底部导航栏和宽屏侧栏的悬停、按下与键盘焦点高亮改为同时覆盖图标和文字，不再只显示在图标上。**完成时间**：2026-12-25 21:02
+  - 本地验证：新增 4 项测试，导航与路由 48 项测试通过，改动文件静态分析无问题；侧栏改动前后的位置、宽度和读屏信息一致。侧栏改动前跑过全量测试：7051 项通过、21 项跳过、无失败，但卡在临时文件清理测试未正常结束，该文件单独重跑通过；侧栏改动后未重跑全量，未在真机验收。
 
-## 后端与发布
+- [x] 优化「反馈与建议」页面样式：输入框与「添加附件」按钮改用浅色描边、统一圆角和底色，说明文字颜色减弱，深色模式同步调整。**完成时间**：2026-12-25 19:30
+  - 本地验证：反馈页测试通过，改动文件静态分析无问题；未跑全量测试，未在真机验收。
 
-- [ ] 后端合入并部署 `/api/v1/me/profile`：线上当前返回 404，App 头像与昵称不可用（客户端入口已提供重试）。
-- [x] 账户页「用量与额度」：账户页入口进入子页，按功能展示本月已用百分比进度条（依赖后端 `/api/v1/me/usage`，打开页面时加载一次，不轮询）。**完成时间**: 2026-11-13
-- [ ] 后端账号登录会话能力。
-- [ ] 完成跨平台验证与发布准备。
+- [x] Windows 登录页支持 Apple 与 Google 登录：用默认浏览器完成授权后跳回应用，等待期间可取消并重试。安装包注册 `echo-loop://` 协议，已运行的窗口会接收链接并恢复到前台，支付完成后也能跳回应用。桌面端（Windows 与 macOS）的中国用户不显示 Google 入口，上次用 Google 登录的仍可继续登录。**完成时间**：2026-12-25 17:29
+  - 本地验证：认证相关测试通过（新增外部浏览器授权与取消的测试）。Windows 10 上编译并实测：两种授权页可打开，取消、拒绝授权、无效授权码均能恢复，支付链接在应用运行中和未启动时均能处理。已用真实 Google 账号登录成功，Apple 尚未用真实账号验证；安装包脚本未编译，实测时协议为手动注册。
+
+- [x] 发现资源页支持按类别筛选合集：顶部显示「全部」和各类别及其合集数量，可横向滚动；各类别分别分页和离线缓存，切回浏览过的类别时先显示已有内容再更新。播客入口只在「全部」中显示；类别加载失败或服务端尚不支持时不显示筛选栏，合集列表照常可用。**完成时间**：2026-12-25 16:34
+  - 本地验证：新增 8 项测试（接口参数、名称回退、无效响应、分类别缓存、筛选项缓存、切换类别、类别消失后回到全部、加载失败），社区合集、多端同步与资源库页面 410 项测试通过，改动文件静态分析无新增问题；未跑全量测试，未做真机验收。
+  - 诊断日志：`CommunityCollectionCatalog` 记录类别、页面、条数、缓存命中、请求与写缓存耗时、失败和被丢弃的过期结果；`DiscoverCollections` 记录类别切换与类别失效。用发现页连接本地模拟后端联调，默认全部、筛选、滚动加载到底、快速切换均通过；请求失败（400、502）时继续显示缓存。
+
+- [x] 「反馈与建议」页面底部显示联系邮箱，点击可打开邮件应用，旁边可复制地址；设备没有邮件应用时自动复制并提示。未登录也可使用。**完成时间**：2026-12-25 16:29
+  - 本地验证：新增 2 项测试，反馈与设置页测试通过，改动文件静态分析无问题；未跑全量测试，未在真机验收。
+
+- [x] 登录相关页面顶部的应用图标改用透明背景的 SVG，深色模式下不再显示白色方块。**完成时间**：2026-12-25 16:18
+
+- [x] 简化切换账号流程，并修复清空本机数据一直不结束：（1）登录页选择「使用其他账号登录」并确认后，立即清空本机数据，再进入全新的登录页，登录后不再重复提示；「继续登录」时选到另一个账号，仍在登录后确认一次。（2）清空时不再等待已暂停的数据库查询流，各平台都不会因此卡住。（3）清空前先释放播放器占用的素材文件，文件被占用时短暂重试。（4）快捷登录显示上次登录账号的头像。**完成时间**：2026-12-25 15:55
+  - 本地验证：登录、账号切换、数据库切换与播放引擎相关测试通过，其中包含用真实数据库文件走完整个清空流程的测试；未跑完全量测试，Windows 真机尚未验收。
+
+- [x] 修复意群快捷菜单遮挡弹窗，Windows 版改为单实例运行：（1）意群快捷菜单打开时，点击菜单以外的任意位置（含 AI 助教按钮）都会关闭菜单；未登录点收藏时也先关闭菜单再显示登录提示。（2）查词时点击右上角 AI 助教按钮，先关闭词典面板与选区操作条再打开弹窗，覆盖句子讲解、逐句精听、跟读、难句补练、收藏句子复习与收藏词汇复习。（3）Windows 上重复打开应用时，不再启动新窗口，而是恢复并激活已打开的窗口。**完成时间**：2026-12-25 15:18
+  - 本地验证：新增 3 项测试，全量测试 7019 项通过、21 项跳过，4 项字幕编辑测试因清理临时目录失败，单独重跑均通过；改动文件静态分析无问题。查词修复只有句子讲解页有自动化测试，其余 5 个页面改法相同。Windows 部分尚未编译，也未在真机验收。
+
+- [x] 新增 Android 真机自动化流程，覆盖跟读与复述的录音、手动停止后保留录音、不显示底层报错，以及跟读录音中切后台停止录音；`scripts/test_maestro_android.sh` 默认运行这些流程，构建时补上分发渠道参数，并默认跳过会清空 App 数据的流程（需显式加 `--allow-clear-data`）。录音按钮与回放按钮增加稳定标识，新增 `android-self-test` skill 说明用法。**完成时间**：2026-12-25 00:41
+  - 新增专用模拟器 `echo_loop_e2e`（Android 34，arm64），并按当前界面修正首启问卷流程（题目文案、选「其他」后需手动继续）；跟读和复述流程兼容新用户引导气泡，跟读流程在没有收藏句时改为跟读全文。模拟器上首启、学习页、跟读、复述 4 个流程全部通过，三星 A06 上跟读与复述复跑通过。
+  - 本地验证：三星 A06 上用脚本完整构建、安装并运行，2 个流程全部通过，用时 2 分 43 秒；清数据流程在默认情况下被拒绝执行；全量测试 7013 项通过、21 项跳过，2 项失败（视频全屏一项单独重跑通过；远程配置启动超时一项在本机负载很高时时过时不过，同一份代码重跑可通过，原因是测试只给 20 毫秒超时），改动文件静态分析无问题。流程不发出人声，未覆盖评分成功；需已登录账号。
+
+- [x] 修复跟读、难句补练与复述评分失败时，页面直接显示英文底层报错：现在按失败原因显示「评分失败，录音已保存」「录音失败，请重试」等本地化文案，底层原文只写入日志。**完成时间**：2026-12-24 23:53
+  - 本地验证：更新 1 项测试并新增 3 项，覆盖四种失败原因（修复前失败、修复后通过），全量测试 7010 项通过、21 项跳过，改动文件静态分析无问题；三星 A06 真机上评分请求失败时，跟读与复述均显示新文案，录音保留。
+  - 同时在三星 A06 真机验收了移除 `just_audio` 后的跟读与播放：录音、静音自动停止、裁剪、云端评分、录音回放正常；录音中切到后台会停止录音，回来后等待用户操作；随心听可在后台播放并响应系统暂停、继续；其他应用短暂出声后自动恢复，长时间播放时保持暂停。真机来电与拔耳机仍未验收。
+
+- [x] 修复实时识别连不上时录音丢失：跟读、难句补练与复述中，实时识别连接失败或停止录音时仍未就绪，不再取消录音，停止后保留可回放的「录音」按钮，自动模式照常进入后续流程；会员的实时会话未建立时不再一直停在处理中。**完成时间**：2026-12-24 21:05
+  - 本地验证：新增 4 项测试（跟读与复述各覆盖录音期间连接失败、停止时未就绪），全量测试 6986 项通过、21 项跳过，改动文件静态分析无问题；macOS 上网络不通时手动验收跟读与复述，录音均保留并可回放。
+
+- [x] 修复随心听切换素材后起播位置错误：上一个素材暂停或播完后，新素材会跳到上一个素材的续播位置，或从开头播放；现在切换素材时清除上一个素材的续播状态，从新素材自己的断点播放。**完成时间**：2026-12-24 22:21
+  - 本地验证：新增 2 项测试（上一个素材中途暂停、自然播完）；全量测试 6982 项通过、21 项跳过，字幕编辑一项因清理临时目录失败、临时文件清理测试因子进程卡死未完成，两个文件单独重跑均通过；macOS 上手动验收视频、音频来回切换，视频从自己的断点继续。
+
+- [x] 修复 Windows 版三个问题，并移除 `just_audio`：（1）学习任务点击无反应，原因是计划页通过不支持 Windows 的播放插件预加载，失败后读不到字幕就静默返回；现在进入任务时直接从数据库读取字幕，全部播放统一由 media_kit 驱动，旧播放引擎、旧随心听控制器及其测试一并删除。（2）跟读提示不支持录音，改用 `record` 插件统一采集，录音写入、裁剪与诊断日志在 Dart 侧完成，删除 Android、iOS、macOS 原生录音代码。（3）日志页在 Windows 与 macOS 上改为下载按钮，点击后「另存为」（macOS 分享菜单没有保存到本地的选项），移动端仍为分享。Windows 跳过 Firebase 与系统媒体会话初始化并记录日志。**完成时间**：2026-12-24 15:30
+  - 行为变化：音频来源句的讲解页改用短音频播放器，播放时不再显示锁屏卡片，来电或拔出耳机时停止并保留位置，不再在通话结束后自动续播；Android 上学习任务与随心听播放时让其他应用的声音暂停，被导航播报等短暂打断后自动恢复，其他应用开始播放时保持暂停；麦克风被拒绝后，查询权限只能得到「未授权」，需再次请求才能确认被拒绝。
+  - 本地验证：复查时补回讲解页与录音回放在 Android 上申请音频焦点、来电和拔耳机时停止播放的行为（换播放器后曾丢失），并避免 iOS 上停止回放时停用紧接着开始的录音或播放；全量测试 6982 项通过、21 项跳过；macOS 集成测试 12 个文件通过（含新增的真实麦克风录音测试），其中收藏视频复习测试的两处过期断言已修正；Android 与 iOS 调试构建、Android 原生单测通过；三星真机用同一录音后端录到真实声音，并用同一媒体 handler 验证了音频焦点的申请、短暂中断恢复和长期占用保持暂停。静态分析无错误，剩余警告均为既有问题。2026-12-25 已在 Windows 10 上编译并实测：学习任务、录音、日志保存、本地音视频导入和 PDF 导出可用；同时修复保存文件缺扩展名、视频无法真正全屏、关闭时崩溃、启动窗口被任务栏遮挡，并隐藏 Windows 不可用的复习提醒和系统分享。字幕编辑、视频导出、睡眠定时也已实测，8 个 Windows 集成测试文件（含真实麦克风录音）已运行。登录后的查词、发音、收藏、跟读与复述云端评分也已实测通过，重启后保持登录；多端同步开启后拉取与上传请求成功，但未用第二台设备核对数据；关闭窗口时直接结束进程，不再逐个卸载插件，避免 ffmpeg-kit 与 flutter_inappwebview 卸载时崩溃；此前 12 次关闭崩溃 4 次，改后连续 30 次正常退出，播放途中关闭后进度仍保留，iOS 真机录音、真机来电与拔耳机场景未验收。
+
+- [x] 修复同步来的收藏意群不显示来源句：新建意群时写入云端的句子文字；单词、词组与意群缺少文字而云端有时自动补上；社区素材下载完成后立即用字幕补全，不等下一轮同步。**完成时间**：2026-12-24 16:33
+  - 本地验证：新增 6 项测试（5 项修复前失败、修复后通过），改动文件静态分析无问题；全量测试 7101 项通过，1 项失败（字幕编辑器随机编辑），单独重跑通过；macOS 上已手动验收自动补全、取消再恢复与下载后补全。
+
+- [x] 修复取消收藏并同步后，改从本地导入素材或词典页重新收藏的单词、意群被旧的云端删除清除：来源不可同步的有效收藏只留本机，不再受其影响；来源素材已删除的词汇仍跟随其它设备取消收藏。**完成时间**：2026-12-24 15:57
+  - 本地验证：新增 5 项测试（其中 4 项修复前失败、修复后通过），多端同步、provider 与数据库测试通过，改动文件静态分析无问题；未跑全量测试，未做真机验收。
+
+- [x] 修复开启多端同步后，取消收藏的句子、单词与意群在同步完成时从回收站消失：云端删除只移除本机仍有效的收藏，已在回收站的内容保留到用户手动清空，并可恢复后重新同步。**完成时间**：2026-12-24 15:34
+  - 本地验证：新增 2 项回归测试并更新 1 项原有断言（修复前失败、修复后通过），多端同步与收藏生命周期测试通过，改动文件静态分析无问题；未跑全量测试，未做真机验收。
+
+- [x] 收藏词汇列表支持长按（桌面端右键）弹出菜单：可复制词汇或取消收藏，选择后菜单自动关闭；取消收藏与左滑走同一操作。**完成时间**：2026-12-24 14:50
+  - 本地验证：新增 4 项测试（菜单内容与取消收藏、右键意群、左滑、复制提示），收藏页、预热、句子菜单与段落列表测试通过，改动文件静态分析无问题；未跑全量测试，未做真机验收。
+
+- [x] 修复网页支付后可能付了款仍显示未开通：创建结账后 30 分钟内，切回 App 会补查会员状态（距上次查询不足 30 秒则跳过），到账或切换账号后停止补查；等待约 2 分钟仍未确认时提示「如已付款，会员稍后会自动生效，请勿重复支付」，App 不在前台时等切回并补查后再提示；商店内购或恢复购买期间的会员状态刷新不再被误判为切换账号，成交后仍会强制确认。**完成时间**：2026-12-24 12:31
+  - 本地验证：新增 7 项测试（补查间隔与时限、到账后停止、切换账号、前台与切回后的超时提示、内购与恢复购买期间补查），订阅目录 270 项测试通过，改动文件静态分析无问题；未跑全量测试，未做真实支付验收。
+
+- [x] 导入字幕不再推算词级时间戳：SRT、LRC 与句子级 VTT 只保存句子；VTT 自带逐词时间标签且每条字幕都精确到词时，保存文件自带的词级时间戳，否则整份按句子字幕处理。没有词级时间戳时点击意群不播放，提示可尝试云端转录；字幕编辑页对这类字幕不再逐词显示：选中句显示整句文字，点卡片（按钮除外）播放或停止该句，点「编辑文字」编辑整句，可在光标处分句（初始边界按文字长度估计），波形只有整句的起止边界；逐词显示与单词工具栏仅用于有词级时间戳的字幕。升级时清除导入字幕与旧版设备转录字幕中已有的推算时间，句子不变。**完成时间**：2026-12-24 02:37
+  - 本地验证：新增 VTT 解析、导入入库、升级迁移、意群点击与编辑页测试；全量测试 7074 项通过，1 项失败（远程配置启动超时，改动前的代码上同样失败）；此后编辑页改为整句编辑，重跑编辑页 168 项测试通过，未再跑全量；编辑页 macOS 集成测试 7 项通过，其中插词 1 项首次运行时输入框失焦而失败，单独重跑通过；改动文件静态分析无新增问题；未在 macOS 或真机上手动验收导入与意群提示。
+
+- [x] 关闭自动续费后询问原因：从订阅管理页返回、回到前台或权益刷新后，若会员仍有效、取消距首次订阅满 7 天且取消不超过 3 天，在主页面或会员页弹出问卷（6 个原因加选填说明，可跳过）；同一账号每个订阅周期只弹一次，学习、播放、新手引导或已有弹窗时不弹，一次性购买与永久会员不询问。回答通过埋点上报，不新增接口。**完成时间**：2026-12-23 22:23
+  - 本地验证：新增 14 项测试（展示条件与 7 天 / 3 天边界、时间字段解析、提交与跳过、去重、页面与弹窗避让、小屏大字号、返回后补查续费状态、上报白名单），改动文件静态分析无问题；全量测试 7038 项通过，2 项失败（收藏复习排序、词典并发查询），单独重跑均通过；此后加入时间条件，重跑订阅、路由、埋点等相关 818 项测试全部通过，未再跑全量；未做真机验收。
+
+- [x] 修复收藏词汇复习自动模式下，朗读 AI 查词例句时仍会倒计时并自动评分、切到下一张：朗读例句后当前卡面不再自动推进，翻面或进入下一张卡后恢复；单词或来源句被其它播放打断时不再开始倒计时，用户主动停止仍会开始倒计时。**完成时间**：2026-12-23 22:48
+  - 本地验证：新增 4 项测试，其中 3 项为回归测试（修复前失败、修复后通过），收藏词汇复习、收藏句复习与词典组件测试通过，改动文件静态分析无问题；未做真机验收。
+
+- [x] 修复收藏句复习自动模式下，下一张卡的正面句子还没播放就开始倒计时：上一张卡背面的讲解视图销毁时会无条件停止共享播放器，现在仅在意群试听中才停止；播放被其它播放抢占时不再开始倒计时，用户主动停止仍会开始倒计时。**完成时间**：2026-12-23 22:23
+  - 本地验证：新增 3 项测试，其中 2 项为回归测试（修复前失败、修复后通过），收藏复习、讲解视图与句子讲解页测试通过；未做真机验收。
+
+- [x] 学习页收藏复习入口改为单行样式：左侧图标（句子橙色、词汇绿色），右侧只显示到期数量，卡片高度由 72 降到 52；读屏仍播报「待复习 N 个」；收藏页「句子 / 词汇」切换与空状态使用相同图标，切换控件改为浅灰轨道加白色滑动块，选中项使用主题色，数量改为纯数字。**完成时间**：2026-12-23 19:12
+  - 本地验证：入口相关 6 项测试通过，改动文件静态分析无问题，浅色与深色渲染截图已检查；集成测试断言已同步，未在 macOS 上运行。
+
+- [x] 跟读增加自动回听：跟读页与难句补练的跟读模式录音完成后可自动播放自己的录音，播完再进入遍间倒计时；学习设置新增「自动播放跟读录音」开关（默认关闭），首次完成跟读时询问是否开启，两者随偏好同步。回听中切句、重播、重新录音或打开设置会停止播放。**完成时间**：2026-12-23 18:50
+  - 本地验证：新增 12 项测试（流程引擎、跟读页询问与播放、设置开关、偏好同步）通过，改动文件静态分析无新增问题；全量测试中 3 项失败，单独重跑均通过；未做真机验收。
+
+- [x] 进入收藏复习（句子或词汇）前，若仍为手动模式且从未弹出过询问，弹窗询问是否开启自动推进，弹窗内可直接开启或暂不开启；无论用户是否手动改过复习模式，都只提醒一次。**完成时间**：2026-12-23 18:57
+  - 本地验证：新增 6 项测试（弹窗 4 项、模型 1 项、学习页入口 1 项），收藏页与学习页入口相关测试共 97 项通过，改动文件静态分析无问题；收藏复习与学习页入口的 4 个集成测试已补充已弹出标记并通过静态分析，未在 macOS 上运行；真机视觉待验收。
+- [x] 学习页横幅支持打开 App 内「会员与订阅」页：远程配置的横幅可携带动作，不认识的动作不显示；不支持订阅的平台跳过订阅类横幅；网页横幅行为不变。**完成时间**：2026-12-23
+  - 本地验证：新增 3 项测试，远程配置与学习页测试通过，改动文件静态分析无新增问题；未做真机验收。
+
+- [x] 移除学习设置中的「跟读时显示评分」「复述时显示评分」两个开关，评分固定开启。识别已全部走云端，不再需要为低端设备保留关闭入口；之前关闭过的用户更新后也会恢复评分。同时移除对应的远程默认值与旧语音识别开关迁移。**完成时间**：2026-12-23 17:05
+  - 本地验证：全量测试 7006 项通过，1 项失败（词典并发查询的耗时断言，与本次改动无关），单独重跑通过；未做真机验收。
+
+- [x] 重要设置的默认值改为可远程配置：学习设置中的自动显示 AI 讲解、翻译、解析、意群，「听不太懂」自动收藏，学习页推荐卡片，自动弹出今日一刻；以及收藏句子复习的 4 项 AI 展示。用户设置过的选项始终优先，配置缺失、非法或离线时使用缓存或内置默认值。偏好同步不再上传没有设置过的这些选项，避免默认值被当成用户的选择。「自动跳过复述」会推进学习进度且无法撤销，不开放远程配置。**完成时间**：2026-12-23 14:00
+  - 本地验证：新增 11 项测试（解析、实时生效、用户选择优先、登录同步后仍跟随）；客户端经真实 HTTP 连接本地后端，修改默认值后生效。全量测试 2 项失败，均与等待时间有关，单独重跑通过；改动文件静态分析无问题。未做真机验收。
+
+- [x] 素材列表、下载等待页与百度网盘导入列表的下载进度环统一为持续旋转：弧长仍表示进度，大文件或慢网络下进度长时间不变时也能看出正在下载。**完成时间**：2026-12-22 21:06
+  - 本地验证：进度环新增 3 项测试，素材列表项、合集详情多选、学习页、计划页、导入面板与媒体就绪测试通过，改动文件静态分析无问题；真机视觉待验收。
+
+- [x] 修复合集素材列表中「已下载」等下载状态被省略号截断：收紧字幕图标间距，已下载不再显示状态，「未下载」只显示图标（保留无障碍文案），「下载中」始终在同一行完整显示。**完成时间**：2026-12-22 20:30
+  - 本地验证：素材列表项、合集详情多选与学习页测试通过（含新增窄宽度回归测试），改动文件静态分析无问题；真机视觉待验收。
+
+- [x] 新增数据库慢操作日志：单条 SQL 或事务占用达到 200ms 时记录耗时、排队时间与 SQL 文本（不含参数），用于定位同步期间打开复习变慢的原因。**完成时间**：2026-12-22 23:35
+
+- [x] 修复收藏复习退出后立即重新打开时没有卡片：上次会话收尾尚未完成就建立新会话，新会话会被旧收尾清空；收藏句子与收藏词汇开始复习前都先等待上次收尾结束。**完成时间**：2026-12-22 23:15
+  - 本地验证：句子与词汇各新增 1 项回归测试（修复前失败、修复后通过），新增 macOS 集成测试 `study_favorite_review_entry_test.dart`（排序、立即重进、评完入口消失、低于条数隐藏）通过；改动文件静态分析无问题。
+
+- [x] 学习页「待复习」加入收藏复习入口：收藏句子、收藏词汇（含单词、词组、意群）各自到期达到设定数量（收藏复习设置中可选 1/5/10/20/30/50，默认 1，随偏好同步）时显示对应卡片，顺序为收藏句子、收藏词汇、音视频材料，点击直接开始复习；到期数量与收藏页一致，切回学习页、复习返回、回前台和多端同步后刷新。**完成时间**：2026-12-22 20:08
+  - 本地验证：新增 7 项测试（排序、入口显示与跳转、防重复点击、加载与归零、返回刷新、按设定数量各自判断、设置序列化），学习页、收藏页、路由、收藏复习设置与偏好同步相关测试通过，改动文件静态分析无问题；未做真机视觉验收。
+
+- [x] 发布流程新增 Windows：`release.yml` 增加与其他平台并行的 `windows` job，经 `scripts/release_windows.sh` 与 Inno Setup 生成未签名的 `Echo-Loop-<版本>-windows-x64-setup.exe`，上传 R2（含 latest）并附到 GitHub Release；Windows 失败时不影响其他平台创建 Release。应用本身的 Windows 适配尚未进行。**完成时间**：2026-12-22 19:48
+  - 本地验证：workflow YAML 解析与脚本语法检查通过，validate 与原有三端 job 内容未变；Windows 编译、安装包生成与上传未运行，待下次发版验证。
+
+- [x] 安装包文件名标明架构：APK 改为 `Echo-Loop-<版本>-arm64-v8a.apk`，macOS 改为 `Echo-Loop-<版本>-macos-universal.dmg`（同时支持 Apple 芯片与 Intel），`latest` 固定链接不变；macOS 打包前校验产物包含两种架构。**完成时间**：2026-12-22 18:48
+  - 本地验证：现有 1.1.5 DMG 内全部二进制均含 arm64 与 x86_64；架构校验对通用包通过、对仅 arm64 的包拒绝；CI 实际运行待下次发版验证。
+
+- [x] 发布 workflow 的 iOS/Android matrix 拆为独立的 `android`、`ios` job，与 `macos` 并列，`publish` 仍等待三端全部成功；各平台步骤内容不变。**完成时间**：2026-12-22 18:39
+  - 本地验证：解析 YAML 对比改动前后，三端与 validate 的步骤内容一致；CI 实际运行待下次发版验证。
+
+- [x] 统一三端发布流程：tag 格式、版本号与 build 号校验抽为独立的 `validate` job，iOS、Android、macOS 都依赖它并使用同一版本号，校验不通过时全部不启动；macOS DMG 与 APK 一样上传 R2（含 latest）。**完成时间**：2026-12-22 17:55
+  - 验证：workflow YAML 与各步骤脚本语法检查通过；本地副本中正确 tag 通过，格式错误、版本不一致、build 号倒退均被拒绝。macOS 构建、签名、公证已在 GitHub Actions 实跑通过（改动前的流程）；新流程、R2 上传与 Release 附加待下次发版验证。
+
+- [x] 复习提醒文案统一为「收藏复习 / 音视频复习」两组结构：标题说明复习对象，开关说明提醒方式（收藏为「每日提醒」，音视频为「到期提醒」），说明写清触发条件；中英文同步。Android 音视频复习通知渠道名改为 Audio & Video Review。**完成时间**：2026-12-22 17:48
+  - 本地验证：`flutter gen-l10n` 仅 6 个文案键变化；`test/services/review_reminder_service_test.dart` 27 项通过；改动的 Dart 文件 `dart format` 无变化；`flutter analyze` 报 4 条 `prefer_initializing_formals` 提示，位于未改动的构造函数参数处，非本次引入。未做真机通知与设置页视觉验收。
+
+- [x] 统一 Google Play 服务检测：移除 google_api_availability，推送与 Google 登录共用自有检测通道，版本要求由调用方决定（登录要求 230815045，推送用 SDK 默认值），两者判断标准不变。**完成时间**：2026-12-22 17:00
+  - 本地验证：改动文件静态分析无问题，新增版本要求、检测异常与 iOS 不受影响的测试，Android 开发版构建通过；真机待验收。
+
+- [x] 修复 macOS 发布 CI 签名：CI 构建前把 Runner 的 Release-prod 改为手动 Developer ID 签名并安装、校验描述文件（团队、Bundle ID、keychain-access-groups），避免无开发证书时自动签名失败；macOS 构建补充系统 rsync 优先。**完成时间**：2026-12-22 16:25
+  - 本地验证：workflow YAML 解析通过，脚本 `bash -n` 通过，pbxproj 补丁在工程副本上只改动 Runner/Release-prod，描述文件校验命令用本机描述文件验证通过；CI 实际运行待下次发版 tag 验证。
+
+- [x] 应用版本号更新为 1.1.5。**完成时间**：2026-12-22 13:35
+
+- [x] 修复区间播放句尾被截掉约 0.2 秒（意群、逐句等所有速度均受影响）：播放器放完输出缓冲后才报告播完。**完成时间**：2026-12-22 13:24
+
+- [x] 意群快捷菜单新增播放速度（0.5x / 0.6x / 0.8x / 1.0x / 1.2x），对所有意群统一生效并随偏好跨设备同步；随心听整篇播放前恢复自身速度。**完成时间**：2026-12-22 13:17
+
+- [x] 修复讲解页点击意群时快捷菜单闪烁；意群播完后保持高亮，直到快捷菜单关闭。**完成时间**：2026-12-22 13:11
+
+- [x] 学习页本周学习时长卡片支持点击打开学习日历，与右上角 streak badge 行为一致；有数据的柱子仍打开当日明细；修复关闭按钮点击区域撑高标题行导致的顶部留白过高。**完成时间**：2026-12-22 12:57
+
+- [x] 合集列表与自建合集内的文件支持手动排序：排序菜单选择「手动排序」后进入拖拽模式，拖动手柄或按住条目调整（鼠标按住即拖，触屏需长按，快速滑动仍为滚动），拖到边缘自动滚动，置顶项始终在前。社区、播客与网盘合集内的文件保留来源顺序，不开放手动排序。合集排序方式与订阅类合集的顺序随偏好多端同步；自建合集及其文件只在本机，顺序不同步。数据库升级至 v79。**完成时间**：2026-12-22 10:15
+  - 本地验证：全量 `flutter test` 6965 项通过、21 项跳过（含新增 30 项），改动文件静态分析无新增问题；macOS 集成测试 `manual_order_test.dart` 3 项通过（拖拽与自动滚动、重启后保持、双设备偏好同步，云端为内存替身）。手机真机拖拽手感与真实后端同步待验收。
+
+- [x] Apple 与 Google 登录按平台和渠道选择授权方式：macOS 直装包两者均走网页 OAuth，Android 直装包新增 Apple 网页 OAuth，App Store 包新增 Google 网页 OAuth，其余原生登录与邮箱登录不变；本地 Android、iOS 发布脚本补充分发渠道。**完成时间**：2026-12-21 23:33
+  - Android 的 Play services 检测加上原生 Google 登录要求的最低版本，旧版设备（如华为出境易环境）在直装包改走网页登录；登录中仅所点按钮显示加载。
+  - 本地验证：macOS 集成测试 16 项覆盖各安装包、无 Play services、取消与重试；macOS Apple 网页登录真机通过。
+
+- [x] 升级 posthog_flutter 至 6.6.0：iOS 原生初始化改读 `com.posthog.posthog.PROJECT_TOKEN` 并使用 `PostHogConfig(projectToken:)`，Android 移除对 posthog-android 3.x 的强制版本，SPM 解析 posthog-ios 4.6.1；同时移除未启用的友盟 SDK（`umeng_common_sdk`、`UmengChannel`）及其 Podfile.lock 条目。**完成时间**：2026-12-21 20:54
+  - 本地验证：`flutter test test/analytics` 通过；`flutter analyze lib/analytics test/analytics` 无新增问题；`flutter build macos|ios|apk --debug --flavor dev` 通过（iOS 首次构建在 Flutter 生成的 SPM 清单仍为 15.0 时报 Target Integrity 错误，重跑一次即可）。
+
+- [ ] 推送待真机验收：iPhone 与 Android 收到真实通知并可点击跳转；无 GMS 真机的提醒设置不展示推送开关。
+
+- [x] 推送实现检查与修复：Firebase 升级至 messaging 16.7，修复 iOS 使用 UIScene 时未注册 APNs、开启推送必然失败的问题；取令牌和订阅前等待 APNs 令牌到达，超时记为失败并可重试；GMS 不可用时保留待退订记录，不再误当作同步成功；前台推送提示改用 toast；补充分组同步成功日志。iOS、Android、macOS 开发版构建通过，相关测试 1453 项通过（另 4 项跳过），iPhone 真机验证首次开启与再次启动时的分组订阅和退订，三星真机验证分组订阅及冷启动、后台点击跳转，OPPO 无 GMS 真机确认不注册 FCM。**完成时间**：2026-12-22 15:07
+
+- [x] 同步身份异常改为暂停并保留本机数据，不再自动重置；手动重置前提示将丢弃的待上传修改数量，同步状态文案改为「同步已暂停」，契约与实施计划同步更新。**完成时间**：2026-12-21 20:53
+
+- [x] 首次同步选择仅由登录、主动开启和手动操作触发，避免离开设置页后补弹，补充弹窗来源日志与回归测试。**完成时间**：2026-12-21 13:04
+
+- [x] 移除网络变化触发的用户同步，保留失败重试与前台轮询。**完成时间**：2026-12-21 12:28
+
+- [x] 同一会话内同步状态无变化时跳过重复投影，保留首次同步和异常恢复，新增回归测试与诊断日志。**完成时间**：2026-12-21 12:19
+
+- [x] Android 注册 FCM 前用 google_api_availability 检查 Google Play 服务：仅 success 时挂接推送监听并允许订阅分组，缺失、被禁用或需更新时不注册 FCM，提醒设置中也不展示推送开关。推送日志记录 GMS 状态、跳过原因与 Firebase 错误码。新增 GMS 不可用时不等待第三方初始化的回归测试，推送相关 9 项、启动与 providers 目录 1215 项通过（另 4 项跳过），改动文件静态分析无问题，Android 开发版构建通过。无 GMS 真机待验收。**完成时间**：2026-12-21 10:51
+
+- [x] 首次同步与补录优先上传收藏，首次确认后立即对账，补充推送耗时与待传数量日志。**完成时间**：2026-12-21 10:17
+
+- [x] 推送点击可打开会员页或检查更新，缺失、异常和未知行为默认打开应用。28 项回归通过，三星真机验证后台跳转、冷启动回退和前台检查更新。**完成时间**：2026-12-21 10:13
+
+- [x] 修复收藏与关联复习同时删除时同步误报身份异常，覆盖同页、跨页和逆序返回。**完成时间**：2026-12-21 09:44
+
+- [x] 精简反馈提交提示，移除离页提醒，保留上传进度。**完成时间**：2026-12-20 19:39
+
+- [x] 反馈页中英文附件说明仅显示数量和总大小限制。**完成时间**：2026-12-20 19:38
+
+- [x] 精简反馈输入框的中英文占位提示。**完成时间**：2026-12-20 19:36
+
+- [x] 合并为「反馈与建议」入口，表单同时引导提交建议和报告问题。**完成时间**：2026-12-20 19:34
+
+- [x] 统一帮助与支持四行标题的左边距，新增布局回归测试。**完成时间**：2026-12-20 19:14
+
+- [x] 反馈入口和页面标题统一为「问题反馈」和「Report a Problem」，同步更新登录提示。**完成时间**：2026-12-20 19:12
+
+- [x] Bug 报告补充设备与运行环境信息，采集超时保留版本和问题描述。14 项定向测试通过。**完成时间**：2026-12-20 13:53
+
+- [x] 修复 Bug 上报打包时误传进度回调导致的跨 isolate 异常，新增复现用例，11 项定向测试通过。**完成时间**：2026-12-20 13:46
+
+- [x] 上报 Bug 的附件列表、重试和压缩包保留选择器返回的文件名，11 项定向测试通过。**完成时间**：2026-12-20 13:43
+
+- [x] 远程通知统一为一个开关，依据最近同步的会员权益切换免费或付费分组，权益未知时不加入任一组。75 项回归、Android 开发版和 iOS 无签名构建通过。**完成时间**：2026-12-20 13:41
+
+- [x] 关于 Echo Loop 新增上报 Bug，支持附加文件、自动打包近期日志、离开页面继续上传、查看进度和失败重试。客户端 9 项定向测试通过。**完成时间**：2026-12-20 12:27
+
+- [x] Android 与 iOS 接入 FCM，可在提醒设置中分别订阅学习提醒与优惠信息。72 项相关测试、Android 开发版和 iOS 无签名构建通过，真机收件待验收。**完成时间**：2026-12-20 11:45
+
+- [x] 学习设置按翻译、解析、意群排列。高频与停用弹窗展示后分别记录曝光，排除开发者预览。182 项相关测试和 macOS 集成测试通过。**完成时间**：2026-12-20 10:49
+
+- [x] 高频提醒改用与学习设置同步的翻译、解析、意群三个开关，精简 AI 暂停提示。128 项相关测试及 macOS 集成测试通过。**完成时间**：2026-12-20 10:45
+
+- [x] 开发者选项新增 AI 高频使用和暂时停用提醒预览，复用正式弹窗，可重复打开且不占用提醒次数。74 项定向测试通过。**完成时间**：2026-12-20 10:39
+
+- [x] 付费用户 AI 高频提醒阈值由日均用量的 150% 调至 300%，3 项单测与 macOS 集成测试通过。**完成时间**：2026-12-20 10:32
+
+- [x] 付费用户 AI 高频使用提醒按本机账号每日去重，可一键关闭学习与收藏句子复习的自动讲解。暂时停用时展示本地恢复时间。macOS 集成测试和 106 项串行回归通过。**完成时间**：2026-12-20 10:28
+
+- [x] 统一三端录音增益流程，Android 的 Silero 与实时转录改用增益前 PCM，仅保存文件时放大 2.2 倍。Android JVM 测试 23 项通过，macOS 真实 Silero 低音量和原音量集成测试 2 项通过。**完成时间**：2026-12-20 09:49
+
+- [x] 补充 Android 录音裁剪回归单测。同一份 12.416 秒合成音频在旧版仅剩 428 毫秒，新版按指定范围保留 10.1 秒并逐字节校验通过。**完成时间**：2026-12-20 08:18
+
+- [x] 修复复述与跟读低音量录音被误裁至 428 毫秒的问题。Android、iOS、macOS 统一由 Silero 判断语音范围，保留中间停顿和首尾各 300 毫秒缓冲，增加裁剪诊断和异常保护。Flutter 回归 184 项、macOS 集成测试 3 项、Android JVM 测试 22 项和 Apple CAF 文件测试通过，iOS 无签名构建通过。**完成时间**：2026-12-20 01:06
+
+- [x] 会员订阅页权益列表新增「多端同步 / Multi-device sync」，排在 AI 字幕生成后、优先客户支持前。中英文权益列表回归测试 43 项通过，相关静态分析无问题。**完成时间**：2026-12-19 23:53
+
+- [x] 删除 AI 用量统计页面和入口：移除账户页入口、额度弹窗「查看用量」、页面路由、独立用量 API/Provider/模型及页面文案；保留其它功能使用的用量事件追踪与额度处理。定向 Flutter 测试 90 项通过，改动文件静态分析无问题。**完成时间**：2026-12-19 23:29
+
+- [x] 多端同步的订阅合集、收藏、学习进度和学习时长类别默认全部开启；总开关仍默认关闭，用户可单独关闭类别。**完成时间**：2026-12-19
+
+- [x] 修复从 1.1.2 升级后多端同步初始化失败的问题。数据库 v78 补建缺失的同步表，保留已有同步身份和队列。新增 v72、v77 缺表升级回归测试。**完成时间**：2026-12-19 14:55
+
+- [x] 移除开发者选项中的「同步数据」，保留「重置同步状态」原有行为。**完成时间**：2026-12-19 14:45
+
+- [x] 修复 CI 静态分析失败与全量单测三项失败：`study_duration_provider_test` 补充必填的 `newWords`，`step_complete_dialog_test` 移除已不存在的 `nextStepName`；v76 迁移在每日统计表缺失时跳过词数迁移（与 v73→v74 守卫一致）；v73→v74 迁移测试只核对有时长的 11-30 拥有者行；难句补练统计测试等待真实耗时，避免零耗时会话不落库。`flutter analyze` 无 error，全量 `flutter test` +6911 ~21 全部通过。**完成时间**：2026-12-19 01:40
+
+- [x] 应用版本号更新为 1.1.4。**完成时间**：2026-12-21 13:21
+- [x] 设置页评分入口按平台显示 App Store 或 Google Play 文案，应用版本号更新为 1.1.3。**完成时间**：2026-12-19
+
+- [x] 修复多端同步边界验收发现的问题：关闭同步期间取消的收藏在重新开启后被云端基线恢复（收藏对账改为在开启后的第一次 Pull 前执行，删除正常上传，复习状态不再重复上传）；每轮 Pull 重写未变化的收藏句并触发收藏列表刷新（内容未变时跳过）；首次同步方式待选择时设置页显示「上次同步」时间和两个同步按钮（改为显示「尚未同步」，同一行只提供「启动同步」按钮）。验收覆盖暂停/恢复、关闭状态冷启动、首次同步三种策略与稍后、断网与退出登录；新增多设备回归场景与单测，user_sync 与设置页定向测试 294 项通过。**完成时间**：2026-12-18 23:32
+
+- [x] 移除应用内备份与恢复功能，换机迁移统一由多端同步承担：删除设置入口、页面、路由、备份服务与 Provider、数据库快照方法、`.elbak` 文件类型声明（iOS/macOS）、相关文案与埋点、缓存清理前缀和图标；同步模块一并移除只服务于恢复备份的身份重置、恢复标记与首次选择分支，清理归属与同步状态的方法改为必须指定账号；README、PLAN 与同步设计文档同步更新。**完成时间**：2026-12-18 19:40
+
+- [x] 新增通用分段单选组件 `AppSlidingSegmentedControl`（浅灰轨道 + 白色滑动选中块 + 小图标，宽度按文案分配），替换精听、跟读、盲听、难句练习、复述设置面板中的 12 处单选组（收藏复习设置已在使用）；图标统一为自动用闪电、手动用 touch_app。复述「看译文」未登录时仍保持原选项。49 项设置面板组件测试与 216 项相关页面测试通过。**完成时间**：2026-12-18 13:05
+
+- [x] 收藏复习新增「复习模式」（手动 / 自动，位于复习顺序之前，默认手动，随偏好同步）。自动模式下播放结束后按等待时长（默认 3 秒）在「查看答案」和「听懂了」上倒计时，到点自动翻面 / 评分；再听一遍会重新计时；查词、解析 / 翻译 / 意群、AI 助教、复习设置等操作让当前卡面进入用户接管，正反面相互独立，翻面或下一张卡恢复自动。句子与词汇复习均生效，205 项相关单测与 2 项 macOS 集成测试通过。**完成时间**：2026-12-18 01:17
+- [x] 修复完成按钮与后台播放计时问题：
+  - 「再听一遍」后点完成不弹窗：自由练习完成弹窗等到整遍重播结束才复位「弹窗显示中」标记，重播期间第一次点完成只停止播放；现在「再听一遍」只启动重播，不再等待。全文盲听未满目标遍数自动重播后也未复位标记，最后一遍播完不再弹窗，一并修复。
+  - 后台播放不计时：逐句精听、复习难句、复述、跟读的自动流程在后台（含桌面窗口失焦或被遮挡）仍会继续播放，但计时立即停止（实测后台又播 3 句未计入）。现在后台只在媒体实际播放期间累计，句间停顿与倒计时不计，避免系统挂起 App 时误计；回到前台重新开始空闲判定。
+  - 新增计时器后台播放、完成弹窗「再听一遍」、盲听多遍完成的回归测试。**完成时间**：2026-12-18 00:36
+- [x] 修复完成弹窗出现后学习计时仍在继续：逐句精听与全文盲听此前完成时未暂停计时，复习难句在末句点「完成」进入弹窗的路径也漏了暂停。现在弹窗出现即暂停；关闭弹窗或「再听一遍」恢复；点「完成」或退出页面后不再恢复并随页面停止计时。新增精听完成弹窗计时回归测试。**完成时间**：2026-12-17 23:55
+- [x] 学习任务页底部标签行显示本次学习时长（如「自动 · 第 1/2 遍 · 0.6x | ⏱ 05:32」）：覆盖逐句精听、复习难句、跟读、全文盲听、复述；数字直接读页面学习计时器，与落库时长同源，空闲/后台/完成弹窗暂停时随之停住；收藏复习状态条复用同一格式化。**完成时间**：2026-12-17 23:25
+- [x] 修复学习时长漏记：逐句精听、复习难句、复述、跟读在自动模式下可以全程不碰屏幕，但页面学习计时只把手势算作活动，自动连续播放 2 分钟后即被空闲超时停止计时（实测精听 4 分钟只记 2 分钟）。现在页面有播放、倒计时、录音或任何状态变化（含快捷键操作）都算活动；只有全部停下且无用户操作超过 2 分钟才暂停，有动作后恢复。空闲时长从最后一次活动起算，频繁状态变化只刷新时间戳、不重建定时器。新增计时器与精听、复习难句的虚拟时间回归测试。**完成时间**：2026-12-17 22:50
+- [x] 修复多端同步双设备验收发现的问题，并减少 Pull/Push 次数：
+  - 对账补传：同步开关重新开启后，会话对账补传的修改要等 30 秒轮询才上传（实测空等 20–27 秒）；现在对账入队后立即请求下一轮。
+  - 批量推送：Push 改为批量（每批最多 100 条，同键后继操作等前驱结果返回后再发），首次合并与连续收藏不再逐条 Push+Pull。
+  - 收藏立即同步：收藏入队后立即请求同步，此前要等轮询。
+  - 延后上传：学习时长、学习进度与收藏复习改为延后上传，学习中的轮询只 Pull，学习任务结束、回到前台等触发时批量上传（实测学习 3 分钟 26 次 Push、34 次 Pull）。
+  - 轮询放宽：前台兜底轮询从 30 秒改为 5 分钟；桌面端窗口重新获得焦点时补同步（至少间隔 1 分钟），从其它设备切回能看到最新数据。
+  - 诊断日志：「本地数据已变化，刷新列表」日志增加变化来源。
+  - 测试：补充同步管理器、学习时长场景、计时器与收藏出站回归测试。**完成时间**：2026-12-17 20:10
+
+- [x] 补齐多端同步诊断日志：记录 Push 的实体类型、操作、基准/结果版本，Pull 每条变化的序号、实体类型、操作和版本，以及权威记录版本检查和本地投影结果；日志不包含业务键或内容正文。静态分析和同步管理器、仓库定向测试通过。**完成时间**：2026-12-17
+
+- [x] 多端同步各类别互不影响：Bootstrap 只替换本次拉取类别的基线，关闭类别的基线不再被错标为已删除（Mac dev 曾有 812 条）；重新开启某类别时只为该类单独拉取完整快照，不移动共享 Cursor、不重新下载其它类别；关闭类别的在途操作响应丢失时按结果未知处理，不再误判为未生效而解除订阅归属。新增同步管理器与多设备场景回归测试，user_sync 定向测试全部通过。**完成时间**：2026-12-17 16:41
+
+- [x] 修复多端同步回到前台长时间显示「正在同步」：早于类别开关的旧首次计划仍含未开启的收藏与学习进度，每次回前台都为其重新入队并逐条推送（Mac dev 每次约 40 条、近 2 分钟）；且这些类别不在 Pull 声明中，结果永远写不回基线，导致无限重复。现在会话建立时把关闭类别移出计划，会话对账只处理计划内实体。新增多设备场景回归测试，user_sync 等定向测试 253 项通过。**完成时间**：2026-12-17 15:24
+
+- [x] 修复部分本地数据库 schema 版本已更新、但缺少网盘订阅列导致多端同步与播客刷新失败：升级至 v77，并在启动时幂等补齐字段，保留已有合集数据。数据库迁移回归测试通过。**完成时间**：2026-12-17
+
+- [x] 网盘合集纳入多端同步：设置中「订阅的共享合集」「订阅的播客」合并为「订阅的合集」（社区共享合集、播客和网盘合集）。网盘目录按服务商、账号与路径同步订阅关系，其它设备自动出现以目录命名的合集并拉取文件列表，取消订阅同步移除；合集名称、封面、素材收藏与学习进度不同步。播客与网盘共用订阅仓库和同步流程，修复网盘合集取消订阅报错。需服务端上线网盘订阅实体后跨设备生效。客户端定向测试 668 项、macOS 同步集成测试 40 项与网盘订阅集成测试通过，服务端同步测试 166 项通过。**完成时间**：2026-12-17 12:05
+
+- [x] 修复收藏句随素材删除后不同步：本机取消订阅社区合集或播客、删除素材时，收藏句随音频级联删除，现在在同一事务内入队云端删除（同步暂停时也入队，收藏同步关闭时不入队），其它设备随之移除，重新订阅也不会复活。新增出站单元测试与多设备场景，macOS 集成测试 39 项通过。**完成时间**：2026-12-17 10:33
+
+- [x] 网盘合集复用播客的刷新协调器，统一 60 分钟节流与并发合并；刷新尝试开始时记录时间，失败后自动检查不会每 10 分钟重复请求，手动刷新仍强制执行。**完成时间**：2026-12-17 01:00
+
+- [x] 网盘合集素材菜单移除「重命名」，文件名由网盘管理。**完成时间**：2026-12-17 00:45
+
+- [x] 百度网盘合集未设置自定义封面时，列表和编辑弹窗均显示百度网盘图标。**完成时间**：2026-12-17 00:22
+
+- [x] 网盘合集角标从深青色调整为深橙色，与其他来源角标区分。**完成时间**：2026-12-17 00:22
+
+- [x] 网盘订阅界面将「目录」统一改为「文件夹」，贴近用户常用说法。**完成时间**：2026-12-17
+
+- [x] 修复未下载的网盘视频使用音频占位图标。素材类型在本地路径缺失时从网盘来源扩展名判定。音频模型与素材图标回归测试、定向静态分析通过。**完成时间**：2026-12-17 00:09
+
+- [x] 数据库 v73 仅新增网盘服务商、账号和目录路径三列，不回填未发布的网盘订阅。271 项数据库、备份和合集封面测试通过。**完成时间**：2026-12-16 23:52
+
+- [x] 补齐网盘音频图标资源声明，集成测试验证 MP3 预览和应用资源包读取。36 项组件测试及 macOS 集成测试通过。**完成时间**：2026-12-16 23:10
+
+- [x] 创建合集复用网盘选择列表，精简目录标题并统一素材图标。头像移至右侧，账号弹窗使用圆形头像、会员状态并隐藏内部 ID。148 项回归测试及 macOS 模拟网盘集成测试通过。**完成时间**：2026-12-16 23:00
+
+- [x] 网盘目录订阅前展示音视频文件和匹配字幕标记，移除重复说明。129 项回归测试及 macOS 模拟网盘集成测试通过。**完成时间**：2026-12-16 21:30
+
+- [x] 网盘合集标题栏显示账号头像和连接状态，支持断开、断网重试及原账号恢复，拦截误登和迟到的凭据刷新。220 项回归测试和 1 项 macOS 模拟网盘集成测试通过。**完成时间**：2026-12-16 21:10
+
+- [x] 打开未下载的网盘素材时，授权缺失直接弹出连接窗口，连接后重试当前文件，取消后保留连接入口。120 项回归测试和 1 项模拟网盘集成测试通过，组件测试仍有 Dart VM 回调日志。**完成时间**：2026-12-16 18:29
+
+- [x] 网盘刷新区分授权、账号变更、网络、目录缺失和限流。手动刷新缺少授权时弹出百度连接窗口，成功后重试一次。134 项测试和 1 项模拟网盘集成测试通过，组件测试出现 Dart VM 回调错误日志。**完成时间**：2026-12-16 18:24
+
+- [x] 管理字幕三个选项统一使用 18 dp Material 线框图标，29 项测试通过。**完成时间**：2026-12-16 18:14
+
+- [x] 恢复学习页原有添加字幕入口，仅在管理字幕弹窗提供网盘导入。113 项测试通过。**完成时间**：2026-12-16 18:12
+
+- [x] 网盘同名字幕改为用户确认导入，学习页提示匹配结果，管理字幕首项默认选中网盘。修复后台下载路径越界，224 项测试及 macOS 模拟网盘集成测试通过，覆盖断网重试、SRT 和 LRC 入库。**完成时间**：2026-12-16 18:10
+
+- [x] 网盘合集仅展示支持的音视频，跨页配对同名字幕并显示 CC。打开后自动获取，失败可重试，保留已有字幕。269 项相关测试和 1 项 macOS 模拟网盘集成测试通过。**完成时间**：2026-12-16 17:45
+
+- [x] 网盘合集支持自定义封面与改名，统一卡片对齐，网盘角标改为深青色。详情页移除重复目录和说明，支持双击标题刷新。140 项相关测试及 1 项 macOS 模拟网盘集成测试通过。**完成时间**：2026-12-16 17:33
+
+- [x] 优化网盘合集授权与目录选择弹窗，修复标题重复、内容贴边和大面积留白，适配横屏、大字号和深色模式。56 项组件测试和 1 项 macOS 模拟网盘集成测试通过。**完成时间**：2026-12-16 17:21
+
+- [x] 新增网盘合集，可订阅百度网盘目录，按小时检查新增音视频、下拉刷新、按需并发下载和退订。保留已有条目与学习记录。相关测试 296 项和 macOS 集成测试 1 项通过，使用模拟百度接口，未验证真实账号及系统后台传输。**完成时间**：2026-12-16 16:45
+
+- [x] 导入方式弹窗不显示标题和关闭按钮，直接展示文件、相册、网盘入口；三个入口分别命名为「从文件导入 / Import from Files」「从相册导入 / Import from Gallery」「从网盘导入 / Import from Cloud Drive」。**完成时间**：2026-12-16
+
+- [x] iOS、Android 支持从相册选择单个视频，复用本地导入流程，移除链接导入入口和表单。补充相册选择与入库关联日志。导入相关测试 116 项通过，三星 A06 开发版真机验证取消、两段 MP4 导入、重复跳过与重启后合集持久化。**完成时间**：2026-12-16 16:20
+
+- [x] 补充 Android 侧滑返回诊断日志。通过 `[Navigation]` 核对精听退出确认、保存阶段、根栈与分支出栈和帧末路由栈。路由及精听测试 108 项通过，尚未真机复核。**完成时间**：2026-12-16 14:52
+
+- [x] 修复 Android 系统侧滑可能跳过学习计划、直接退回资源库的问题。Android 暂用 Zoom 转场，新增精听退出回调和连续逐层返回的回归测试。路由测试 43 项通过。**完成时间**：2026-12-16 14:42
+
+- [x] 多端同步设置、会员限制与账号归属：设置页「数据」分组新增「多端同步」入口（默认关闭），可按类别选择同步订阅的共享合集、播客、收藏、学习进度和学习时长（收藏与学习进度默认关闭）；仅会员可开启，免费用户点击提示会员功能，会员到期时暂停并提示。退出登录只清凭证、保留本机数据，有未同步修改时提示「同步并退出 / 直接退出 / 取消」。登录页记住上次登录账号并提供快捷登录；使用其他账号登录需确认，确认后清空本机数据恢复到刚安装的状态。**完成时间**：2026-12-16 16:57
+  - 本地验证：Flutter 全量单测 +6864 ~21，失败项仅为改动前即存在的 4 项（2 项迁移测试、2 个编译失败的测试文件）及 1 项偶发（单独重跑通过）；本次影响的设置页旧用例已按新入口更新。
+  - macOS 集成测试：`integration_test/user_sync_test.dart -d macos --flavor dev` 38 项通过（新增类别开关、暂停恢复、同步并退出、直接退出后重新登录 4 个多设备场景）。
+  - 设计与日志说明见 `docs/user-sync-client-implementation-plan.md` §7。
+
+- [x] 创建合集入口调整：「新建合集」改为「新建本地合集」，「订阅 Podcast」改为「发现资源」（沿用发现入口的图标与副标题，点击进入发现页，Podcast 订阅入口位于发现页内；新建本地合集去掉副标题）。**完成时间**：2026-12-15
+
+- [x] 学习计划大阶段内的子任务改为可按任意顺序完成：当前阶段（首次学习或已解锁的复习轮）内未完成的步骤都可直接点选开始；所有步骤（含首次学习入口）均可跳过；当前阶段子任务全部完成或跳过后才自动进入下一阶段，复习时间锁不变。完成任务后统一回到计划页，不再自动进入下一步。逐句精听前打开难句跟读且无难句（范围为「仅收藏」）时，提示先做精听或改选全文跟读。**完成时间**：2026-12-15
+  - 本地验证：Flutter 全量单测 6450 项通过（排除与本次无关、会卡住的 `temp_cleanup_service_test.dart`）。
+  - macOS 集成测试：新增 `integration_test/learning_plan_free_order_test.dart`（真实进度逻辑 + 内存库），2 项通过，并按日志核对乱序完成、跳过、跨阶段与提示；运行前需把任意 mp3 复制到 dev App 容器 tmp 下的 `free_order_fixture.mp3`。`app_test.dart` 改动前后均为同样 45 项失败（既有问题，与本次无关）。
+  - 关键日志：点选步骤卡、选择/完成/跳过子步骤（含本阶段各步骤 done/skip/todo 状态）、被拦截原因、无难句自动完成或提示、完成弹窗选择。
+
+- [x] 在会员权益列表下方补充公平使用说明，提供中英文文案。**完成时间**：2026-12-15
+
+- [x] 会员与订阅页副标题更新为「畅享 AI，学习无忧 / Enjoy AI. Learn worry-free.」。**完成时间**：2026-12-15
+
+- [x] 用量页对 Plus 用户隐藏周期用量明细，改为展示日常学习可放心使用及公平使用保障说明，并补充中英文文案。**完成时间**：2026-12-15
+
+- [x] 学习场景默认关闭 AI 句子解析自动请求，保留 AI 翻译自动请求；本机设置和用户偏好同步的缺省值一致。**完成时间**：2026-12-15
+
+- [x] 音频列表溢出菜单的「更多操作」标签精简为「更多」。**完成时间**：2026-12-15
+
+- [x] 合集内单条和批量移除统一按引用自动清理：仍在其它合集的音频保留，最后一个合集引用移除后清理音频和相关学习记录；确认框标题直接说明待删除内容，删除按钮使用危险色。**完成时间**：2026-12-15
+
+- [x] 兼容缺少每日词数的新旧学习统计同步载荷：旧记录将缺失的听词数、说词数和新词数按 0 解码；基础字段缺失、未知字段和无效词数仍拒绝。解码后会编码为包含完整词数字段的新载荷；多设备回归场景确认旧记录可投影且同步继续完成上传。**完成时间**：2026-12-15
+
+- [x] 增强学习统计同步诊断日志：字段解析失败时记录缺失/多余字段、权威投影来源及待传数量，并标明失败发生在 Push 前。**完成时间**：2026-12-15
+
+- [x] 「我的」Tab 的 AppBar 标题改为「我的」，并保留标题双击同步操作。**完成时间**：2026-12-15
+
+- [x] 为学习任务、收藏和设置页 AppBar 标题复用资源库的双击同步快捷操作；同步中各标题统一显示旋转状态。**完成时间**：2026-12-15
+
+- [x] 学习统计同步加入每日听词数、说词数和新词数；词形仍仅保存在本机。客户端数据库迁移、设备归属汇总和同步载荷已实现；DAO、协议、多设备和升级迁移定向测试通过。**完成时间**：2026-12-15
+
+- [x] 修复媒体进度云端显式清空可空断点后本机仍保留旧值：Drift 写入快照时显式包含 `null`；冲突恢复等待不低于服务端当前版本的权威快照，再恢复对应进度行。**完成时间**：2026-12-14 23:57
+
+- [x] 首次同步弹窗移除本机/云端数量及冗长替换提示，标题改为「开启同步」，仅说明共享合集和播客可同步、本地合集不参与同步。**完成时间**：2026-12-14 20:08
+
+- [x] 再次精简首次同步弹窗：压缩同步范围、稍后提示和云端替换说明。**完成时间**：2026-12-14 20:04
+
+- [x] 设置页「启动同步」在同步循环中显示旋转图标并禁用，避免入口点击被同步状态静默忽略。**完成时间**：2026-12-14 19:52
+
+- [x] 在首次同步策略与待选择状态旁明确注释云端历史、备份恢复标记、自动策略及弹窗条件，并注明订阅数量不参与判断。**完成时间**：2026-12-14 19:41
+
+- [x] 首次同步选择点“稍后”后按账号保存在本机并停止自动提醒；弹窗提示可从设置「数据」分组继续，待选择时显示无导航箭头的「启动同步」入口，方案保存后隐藏。**完成时间**：2026-12-14
+
+- [x] 补充首次同步同类订阅合并回归：覆盖本机独有、云端独有和两端重叠项，确认最终取并集且只上传本机独有项。**完成时间**：2026-12-14
+
+- [x] 对齐首次同步弹窗本机与云端数量：两端都只统计合集和播客订阅。**完成时间**：2026-12-14
+
+- [x] 在开发者选项增加「重置同步状态」一次性操作，清除本机当前账号的同步进度并重新初始化；确认提示说明未上传修改会被丢弃。**完成时间**：2026-12-14
+
+- [x] 收藏复习仅同步调度快照，评分明细用于本机统计和幂等校验。验证跨设备继续评分和退出清理。**完成时间**：2026-12-14
+
+- [x] 修复 Android release 版跟读、复述开始录音即闪退：R8 裁剪了 ONNX Runtime 由 JNI 反射创建的 Java 类，首次 Silero VAD 推理时原生崩溃；proguard 增加 ONNX Runtime 保留规则。**完成时间**：2026-12-13
+  - 本地验证：dev release 包 R8 产物不再裁剪 `ai.onnxruntime`；A06 真机跟读、复述均出现「首帧推理正常」，无崩溃。
+
+- [x] 转录前先向服务端拉取已有字幕（字幕记录或原始响应缓存），命中直接保存，跳过抽音轨、压缩、上传与提交；404、服务端异常或网络错误时继续原流程，登录失效与额度不足交给统一错误处理。依赖服务端 `GET /api/v2/user-audio/transcript` 的原始响应缓存（旧服务端只查字幕记录，同样兼容）。**完成时间**：2026-12-12
+
+- [x] 将转录入口及 API 客户端省略参数时的短句合并默认值统一设为关闭。**完成时间**：2026-12-12
+
+- [x] 修复六声道视频剪辑保存失败：导出音轨前统一混成立体声再编码为 AAC。**完成时间**：2026-12-12
+
+- [x] 用量页各周期在标题行显示已消耗积分和总积分，并保留百分比与进度条。**完成时间**：2026-12-12
+
+- [x] 优化会员页：移除头部 logo 腾出权益展示空间，按指定顺序展示 10 项权益、统一英文文案，并本地化 AppBar 标题。**完成时间**：2026-12-12
+
+- [x] 修复 AI 积分计费更新后 CI 中两项过期 widget 测试：明确设置免费套餐状态，并同步账户页用量入口标题断言。**完成时间**：2026-12-12
+
+- [x] 账户页用量入口标题改为「AI 用量」，移除副标题。**完成时间**：2026-12-11
+
+- [x] 对齐 AI 积分弹窗「查看用量」、信息区和底部主按钮的右边距。**完成时间**：2026-12-11
+
+- [x] AI 积分弹窗右上角统一提供「查看用量」，免费版及 Plus 共用账户用量页面。**完成时间**：2026-12-11
+
+- [x] 优化 AI 积分提醒弹窗，展示当前套餐和下次重置时间，按套餐及功能状态显示升级或查看用量入口。**完成时间**：2026-12-11
+
+- [x] 免费档 AI 积分不足弹窗展示后端提供的积分重置时间，按设备本地时区显示。**完成时间**：2026-12-11
+
+- [x] AI 额度统一由后端共享积分裁决，删除 App 按功能试用计数、额度拒绝缓存及无读取方的本地使用计数，保留额度提醒和授权后的事件上报。**完成时间**：2026-12-11
+
+- [x] 用量页对齐简化后的用量接口，按本周、本月等当前周期展示使用百分比、进度条和本地重置时间。**完成时间**：2026-12-11
+
+- [x] 优化「用量与额度」页，突出可用 AI 积分，集中展示各周期的用量、进度及重置时间。**完成时间**：2026-12-11
+
+- [x] 对齐后端共享 AI 积分计费：账户用量展示各周期的余额、预扣和服务明细，AI 请求区分免费档 402 与付费档 429，文件转录提交时携带素材时长。**完成时间**：2026-12-11
+
+- [x] 设置页「学习」分组调整顺序为母语、学习设置、播放设置、词典设置、复习提醒。**完成时间**：2026-12-11
+
+- [x] 转录弹窗「自动合并短句」开关默认改为关闭，文案改为「合并短句」，提示改为单行「目标 3-7 秒」，并移除开关下方的「已使用该选项转录」提示（按钮文案已覆盖该状态）；已手动选择过的用户保留上次选择。**完成时间**：2026-12-10
+
+- [x] 转录方式副标题改为「精度高」，去掉「需联网登录」「速度快」。**完成时间**：2026-12-10
+
+- [x] 收藏句子与词汇复习的「听不懂」重试卡改为 Anki 式出队：到期即插队到剩余普通卡之前（开发者选项开关，默认开启）；普通卡用尽后的提前学习时长可在复习设置中选择（默认 20 分钟，0 为不提前），随用户偏好跨设备同步。提前学习设为 2 分钟且关闭插队时与旧行为一致。**完成时间**：2026-12-10
+  - 本地验证：新增 macOS 集成测试（真实复习页面与 FSRS 调度，含真实等待重试卡到期）覆盖句子插队、改为 2 分钟并关闭插队后的旧顺序、词汇提前学习；相关 Flutter 单测（25 个测试文件，315 项）通过。
+
+- [x] 修复整篇循环遍间停顿期间点选句子后，旧循环在停顿结束时把新播放拉回开头：停顿醒来后先校验播放代际，已被暂停、切句或重新播放接管则放弃回卷。**完成时间**：2026-12-10
+
+- [x] 修复词级高亮在缩写被拆分（如 `let` / `'` / `s`）时整句不高亮：时间戳改按归一化拼接结果对齐字幕词。**完成时间**：2026-12-10
+
+- [x] AI 额度拒绝统一改为进程内缓存：跟读、复述及其他 AI 请求在冷启动后首次向后端确认，拒绝后本进程不重复请求；提醒冷却时间单独持久化。**完成时间**：2026-12-10
+
+- [x] 修复 AI 额度拒绝在 reset 时间到达后仍阻断请求：进程内拒绝的 resetAt 已过时放行，由后端重新裁决；store 单测改为断言放行。**完成时间**：2026-12-10
+
+- [x] 清理额度拒绝相关死代码：删除 store 中仅测试使用的 isBlocked、activeResetAt、recordResetAt、clearAllResets；移除已不生效的 respectLocalQuotaReset 参数（所有 AI 请求统一先查进程内拒绝）；合并免费套餐判断的重复实现。**完成时间**：2026-12-10
+
+- [x] 补充 AI 额度关键日志（tag `AiQuotaLimit`）：后端 402 记录、本地拦截（各功能调用点）、reset 到期放行、会员生效清除非付费拒绝、提醒弹窗展示与冷却跳过；不记录用户标识。**完成时间**：2026-12-10
+
+- [x] 简化学习页横幅，移除固定图标和右箭头、扩大副标题可用宽度、改用浅色描边、移除阴影并减淡和缩小关闭按钮。**完成时间**：2026-12-09
+
+- [x] 学习页横幅支持后端配置有序列表、地区相对路径、按 ID 在本机关闭及强制显示。**完成时间**：2026-12-09
+  - 本地验证：真实客户端配置接口与中英文社区页面可访问，macOS 集成测试通过，Flutter 定向回归 81 项通过。
+
+- [x] 例句发音 API 新合成时直接返回 MP3，并在本地缓存后播放。**完成时间**：2026-12-09
+
+- [x] 转录任务完成后携带任务 ID 取字幕，并处理缓存额度拒绝。**完成时间**：2026-12-09
+- [x] 将 APP 字幕静音校准阈值上限调整为 -45 dB。**完成时间**：2026-12-09
+- [x] 本地静音校准后同步句首、句尾词时间，保存的句子级 SRT 与词级时间戳保持一致。**完成时间**：2026-12-08
+- [x] 减少 macOS 启动构建告警：修复 `MacosWindowHandler` 的隐式强捕获，并将 `in_app_purchase_storekit` 更新至 0.4.17 以收敛 macOS 15 弃用告警。**完成时间**：2026-12-08
+- [x] 从 Apple 平台的 permission_handler 构建中禁用未使用的 Speech Recognition API，并同步更新 onboarding 回归断言。**完成时间**：2026-12-07
+- [x] 为逐句精听正文和句子讲解正文添加桌面右键菜单（复制、收藏/取消收藏），并统一取消收藏后的按钮显示。**完成时间**：2026-12-07
+- [x] 移除已停用的 Apple Speech API 权限与识别代码，保留录音和云端转写。**完成时间**：2026-12-07
+- [x] 从 onboarding 权限预告中移除已停用的语音识别提示。**完成时间**：2026-12-07
+- [x] 修复 Release 版本号与 `pubspec.yaml` 不一致。**完成时间**：2026-12-07
+- [x] 优化项目文档结构与导航。**完成时间**：2026-12-07
+- [x] 修复 AI 额度提示测试中的套餐状态与过期文案断言。**完成时间**：2026-12-07
+- [x] 升级 printing 至 5.15.1，并启用 iOS/macOS Swift Package Manager 支持。**完成时间**：2026-12-07
+- [x] 将 iOS CI 与 Release 固定到 Xcode 27.2 runner，与本机工具链对齐。**完成时间**：2026-12-07
+
+## 持续改进
+
+- [ ] 打磨音频、视频导入与字幕编辑体验。
+- [ ] 提升跟读、复述和 AI 辅助功能的稳定性与可理解性。
+- [ ] 完善收藏、复习和学习数据的跨设备使用体验。
+- [ ] 持续改善无障碍、多语言和不同屏幕尺寸下的使用体验。
+
+- [ ] 多端用户数据同步：收藏复习、学习时长、共享合集与播客音视频学习进度的客户端阶段已完成，待真实后端双设备验收；进度见 [学习进度同步计划](./docs/user-sync-progress-plan.md) 与 [客户端实施计划](./docs/user-sync-client-implementation-plan.md)。
+
+## 后续探索
+
+- [ ] 提供更多可自定义的学习流程。
+- [ ] 探索学习内容推荐与分享。
+- [ ] 逐步完善桌面端体验。
+- [ ] 上架 Mac App Store 时：新建带 Sign in with Apple 权限的 `AppStore.entitlements` 专供上架打包（直装包共用的 `Release.entitlements` 不加，Developer ID 签名带此权限有风险），打包注入 `DISTRIBUTION_CHANNEL=app_store`，描述文件开启 Sign in with Apple；该渠道 Apple 登录走原生，漏配权限时按钮仍显示但点击报错 1000，上线前须真机验证。
+
+路线图会随用户反馈和项目资源调整。欢迎通过 GitHub Issues 提交建议。

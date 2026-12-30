@@ -44,7 +44,7 @@ final class BlindListenPlayerProvider
   }
 }
 
-String _$blindListenPlayerHash() => r'fb6fe5f0afd2409c98b2c289d0b43dd84b0aff66';
+String _$blindListenPlayerHash() => r'62a1bda5fce8132961f9a89b22309a1d71847c6b';
 
 /// 盲听专用播放器 Provider
 

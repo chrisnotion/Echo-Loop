@@ -10,6 +10,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:go_router/go_router.dart';
 
+import 'common/download_progress_ring.dart';
 import 'common/svg_action_icon.dart';
 import '../models/audio_item.dart';
 import '../models/collection.dart';
@@ -27,6 +28,7 @@ import '../theme/app_theme.dart';
 import '../theme/list_item_text_styles.dart';
 import 'common/transcript_cc_badge.dart';
 import 'common/app_menu_style.dart';
+import 'common/pinned_badge.dart';
 import '../features/collection_cover/collection_cover_store.dart';
 import '../features/community_collections/download/community_download_notifier.dart';
 import '../features/community_collections/data/community_collection_api.dart';
@@ -43,6 +45,7 @@ import '../features/audio_import/audio_import_provider.dart';
 import '../features/media_readiness/media_readiness_provider.dart';
 import '../features/podcast/podcast_info_sheet.dart';
 import '../features/podcast/podcast_models.dart';
+import 'app_toast.dart';
 
 /// 音频列表项 — 资源库全局列表和合集详情页共用
 ///
@@ -91,6 +94,9 @@ class AudioListTile extends ConsumerWidget {
   /// 多选模式下点击本项切换选中态（由外层注入）。
   final VoidCallback? onSelectToggle;
 
+  /// 手动排序模式下的拖动手柄，替代右侧菜单；非 null 时点击与长按操作停用。
+  final Widget? dragHandle;
+
   /// 合集内搜索的原始输入。非空时高亮标题，并展示描述片段（命中部分高亮）；
   /// 为空时与普通列表完全一致。
   final String searchQuery;
@@ -121,6 +127,7 @@ class AudioListTile extends ConsumerWidget {
     this.selected = false,
     this.onLongPress,
     this.onSelectToggle,
+    this.dragHandle,
     this.searchQuery = '',
     this.showMenu = true,
     this.showTranscriptBadge = true,
@@ -135,9 +142,6 @@ class AudioListTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final pinnedHighlightColor = theme.colorScheme.primary.withValues(
-      alpha: 0.06,
-    );
     // 难度是通用属性：只要有值就显示，不再区分是否仍关联社区合集。
     final difficulty = CommunityDifficulty.fromCode(audioItem.difficulty);
 
@@ -176,18 +180,24 @@ class AudioListTile extends ConsumerWidget {
       builder: (context, constraints) {
         // 左侧内边距与合集页卡片保持一致，把宽度让给标题和元信息。
         const double sideInset = 12;
-        // 多选态：选中项高亮（沿用置顶高亮的柔和主色底），未选中保持普通色。
+        // 多选态：选中项用柔和主色底高亮，未选中保持普通色。
         final selectionHighlightColor = theme.colorScheme.primary.withValues(
           alpha: 0.12,
         );
         final Color? cardColor = selectionMode && selected
             ? selectionHighlightColor
-            : (audioItem.isPinned ? pinnedHighlightColor : null);
-        final bool hasMenu = !selectionMode && showMenu;
+            : null;
+        final dragHandle = this.dragHandle;
+        final bool hasMenu = dragHandle == null && !selectionMode && showMenu;
+        final bool hasTrailing = hasMenu || dragHandle != null;
         final tapArea = InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: selectionMode ? onSelectToggle : () => _pushPlan(context),
-          onLongPress: onLongPress,
+          onTap: dragHandle != null
+              ? null
+              : selectionMode
+              ? onSelectToggle
+              : () => _pushPlan(context),
+          onLongPress: dragHandle != null ? null : onLongPress,
           child: IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -199,7 +209,7 @@ class AudioListTile extends ConsumerWidget {
                     padding: EdgeInsets.fromLTRB(
                       sideInset,
                       8,
-                      hasMenu ? 0 : sideInset,
+                      hasTrailing ? 0 : sideInset,
                       8,
                     ),
                     child: Row(
@@ -263,8 +273,8 @@ class AudioListTile extends ConsumerWidget {
                       ),
                     ),
                   )
-                // 菜单按钮占位：真实按钮叠放在 InkWell 之外（见下方 card）。
-                else if (hasMenu)
+                // 菜单按钮或拖动手柄占位：真实控件叠放在 InkWell 之外（见下方 card）。
+                else if (hasTrailing)
                   const SizedBox(width: _kTrailingButtonSize),
               ],
             ),
@@ -277,7 +287,7 @@ class AudioListTile extends ConsumerWidget {
         final card = Card(
           margin: EdgeInsets.zero,
           color: cardColor,
-          child: hasMenu
+          child: hasTrailing
               ? Stack(
                   children: [
                     tapArea,
@@ -285,24 +295,29 @@ class AudioListTile extends ConsumerWidget {
                       top: 0,
                       right: 0,
                       bottom: 0,
-                      child: _buildTrailing(
-                        context,
-                        ref,
-                        l10n,
-                        theme,
-                        isDownloading: downloadProgress != null,
-                      ),
+                      child: dragHandle != null
+                          ? SizedBox(
+                              width: _kTrailingButtonSize,
+                              child: dragHandle,
+                            )
+                          : _buildTrailing(
+                              context,
+                              ref,
+                              l10n,
+                              theme,
+                              isDownloading: downloadProgress != null,
+                            ),
                     ),
                   ],
                 )
               : tapArea,
         );
-        // 置顶项右上角常驻图钉标记，让用户一眼识别已置顶（与背景高亮呼应）。
+        // 置顶项右上角常驻图钉角标，让用户一眼识别已置顶。
         final decoratedCard = audioItem.isPinned
             ? Stack(
                 children: [
                   card,
-                  const Positioned(top: 6, right: 6, child: _PinnedBadge()),
+                  const PinnedBadge(),
                 ],
               )
             : card;
@@ -399,41 +414,17 @@ class AudioListTile extends ConsumerWidget {
         transcriptionTask is TranscriptionProcessing;
 
     final meta = buildAudioMetaParts(context, audioItem);
-    final metaParts = <InlineSpan>[...meta.spans];
-    final accessibleMetaParts = <String>[...meta.accessibleLabels];
-    void addMetaSeparator() {
-      if (metaParts.isNotEmpty) {
-        metaParts.add(const TextSpan(text: ' · '));
-      }
-    }
-
-    // 已订阅合集素材的下载状态：图标 + 文案追加在元信息行末尾。
+    // 已订阅合集素材的下载状态，排在元信息之后。
     final downloadStatus = _resolveDownloadStatus(
       downloadProgress,
       downloadQueued,
     );
-    if (downloadStatus != null) {
-      final statusLabel = _downloadStatusLabel(l10n, downloadStatus);
-      addMetaSeparator();
-      metaParts.add(
-        WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: _buildDownloadStatusLabel(
-            theme,
-            downloadStatus,
-            statusLabel,
-            downloadProgress,
-          ),
-        ),
-      );
-      accessibleMetaParts.add(statusLabel);
-    }
 
     final metaStyle = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
     final metadataText = Text.rich(
-      TextSpan(children: metaParts),
+      TextSpan(children: meta.spans),
       key: const Key('audio_list_tile_metadata_row'),
       style: metaStyle,
       overflow: TextOverflow.ellipsis,
@@ -445,7 +436,9 @@ class AudioListTile extends ConsumerWidget {
     );
     // CC 徽章已下沉到元信息行（与时长/日期同排），不再触发标签行。
     final hasCc =
-        showTranscriptBadge && audioItem.hasTranscript && !isTranscribing;
+        showTranscriptBadge &&
+        (audioItem.hasTranscript || audioItem.hasCloudSubtitle) &&
+        !isTranscribing;
     final hasBadgeRow =
         isTranscribing ||
         contentWarningLabel != null ||
@@ -456,15 +449,16 @@ class AudioListTile extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 始终单行：下载状态固定完整显示，宽度不足时只省略时长与日期。
         Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             if (hasCc) ...[
               TranscriptCcBadge(
                 containerKey: const Key('audio_list_tile_transcript_badge'),
                 label: l10n.transcript,
               ),
-              const SizedBox(width: 8),
+              // 图标自带约 3 的内边距，间距取 4 即与其他徽章视觉一致。
+              const SizedBox(width: 4),
             ],
             if (difficulty != null) ...[
               CommunityDifficultyBadge(difficulty: difficulty),
@@ -472,14 +466,23 @@ class AudioListTile extends ConsumerWidget {
             ],
             Flexible(
               // 图标精简视觉文案；屏幕阅读器仍会读出原有完整元信息。
-              child: accessibleMetaParts.isEmpty
+              child: meta.accessibleLabels.isEmpty
                   ? metadataText
                   : Semantics(
-                      label: accessibleMetaParts.join(' · '),
+                      label: meta.accessibleLabels.join(' · '),
                       excludeSemantics: true,
                       child: metadataText,
                     ),
             ),
+            if (downloadStatus != null) ...[
+              if (meta.spans.isNotEmpty) const SizedBox(width: 8),
+              _buildDownloadStatusLabel(
+                theme,
+                downloadStatus,
+                _downloadStatusLabel(l10n, downloadStatus),
+                downloadProgress,
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 6),
@@ -572,7 +575,7 @@ class AudioListTile extends ConsumerWidget {
     );
   }
 
-  /// 已订阅素材的下载状态。正在下载（含排队）优先；没有任何下载来源的素材返回 null，不展示状态。
+  /// 已订阅素材的下载状态。正在下载（含排队）优先；已下载或没有下载来源的素材返回 null，不展示状态。
   _AudioDownloadStatus? _resolveDownloadStatus(
     double? downloadProgress,
     bool downloadQueued,
@@ -584,9 +587,7 @@ class AudioListTile extends ConsumerWidget {
     if (downloadProgress != null || downloadQueued) {
       return _AudioDownloadStatus.downloading;
     }
-    return audioItem.isAudioReady
-        ? _AudioDownloadStatus.downloaded
-        : _AudioDownloadStatus.notDownloaded;
+    return audioItem.isAudioReady ? null : _AudioDownloadStatus.notDownloaded;
   }
 
   String _downloadStatusLabel(
@@ -596,11 +597,11 @@ class AudioListTile extends ConsumerWidget {
     return switch (status) {
       _AudioDownloadStatus.notDownloaded => l10n.audioNotDownloaded,
       _AudioDownloadStatus.downloading => l10n.audioDownloading,
-      _AudioDownloadStatus.downloaded => l10n.audioDownloaded,
     };
   }
 
-  /// 元信息行中的下载状态：下载中显示进度环（无进度时为旋转动画），其余显示下载图标。
+  /// 元信息行中的下载状态：下载中显示持续旋转的进度环与文案；
+  /// 未下载为节省宽度只显示图标，文案仅供屏幕阅读器读出。
   Widget _buildDownloadStatusLabel(
     ThemeData theme,
     _AudioDownloadStatus status,
@@ -612,30 +613,24 @@ class AudioListTile extends ConsumerWidget {
       _AudioDownloadStatus.downloading => AppTheme.downloadingColor(
         theme.brightness,
       ),
-      _AudioDownloadStatus.downloaded => AppTheme.successColor,
     };
     final Widget indicator = switch (status) {
-      _AudioDownloadStatus.downloading => SizedBox(
-        width: 14,
-        height: 14,
-        child: CircularProgressIndicator(
-          value: (downloadProgress == null || downloadProgress < 0)
-              ? null
-              : downloadProgress.clamp(0.0, 1.0),
-          strokeWidth: 2,
-          color: color,
-        ),
+      _AudioDownloadStatus.downloading => DownloadProgressRing(
+        progress: downloadProgress,
+        color: color,
       ),
       _AudioDownloadStatus.notDownloaded => _downloadIcon(14, color),
-      _AudioDownloadStatus.downloaded => _downloadIcon(14, color),
     };
     return Row(
       key: const Key('audio_list_tile_download_status'),
       mainAxisSize: MainAxisSize.min,
       children: [
-        indicator,
-        const SizedBox(width: 4),
-        Text(label, style: theme.textTheme.bodySmall?.copyWith(color: color)),
+        if (status == _AudioDownloadStatus.downloading) ...[
+          indicator,
+          const SizedBox(width: 4),
+          Text(label, style: theme.textTheme.bodySmall?.copyWith(color: color)),
+        ] else
+          Semantics(label: label, child: indicator),
       ],
     );
   }
@@ -736,7 +731,9 @@ class AudioListTile extends ConsumerWidget {
     final progressForMenu = ref.read(
       learningProgressProvider.select((s) => s.progressMap[audioItem.id]),
     );
-    final hasProgress = progressForMenu?.isStarted ?? false;
+    final hasProgress = ref
+        .read(learningProgressProvider)
+        .isStarted(audioItem.id);
     final isPausedForMenu = progressForMenu?.isPaused ?? false;
 
     // 社区合集音频：name / 字幕 / 合集归属 / 文件本体都由后端决定并在 sync 时回写，
@@ -744,6 +741,9 @@ class AudioListTile extends ConsumerWidget {
     // manageTags 也一并隐藏（社区内容场景下打 tag 诉求极低）。
     // 仅保留 pin（纯本地 UI 偏好）+ resetProgress（学习进度重置）。
     final isCommunity = audioItem.remoteAudioId != null;
+    // 订阅条目的文件名由网盘维护，下载到本地后也保留网盘来源。
+    final isCloudDriveFile =
+        audioItem.podcastEnclosureUrl?.startsWith('cloud://') == true;
     // 播客单集由 RSS feed 统一管理：单集是 feed 的占位行，删除后下次刷新会按
     // guid 去重重新插回（_importEpisodes 只比对活跃音频的 guid，查不到已删行），
     // 造成「删了又回来」。故与社区合集一致隐藏删除项，移除请退订整个播客合集。
@@ -855,7 +855,7 @@ class AudioListTile extends ConsumerWidget {
               ),
               label: l10n.mediaTrimMenu,
             ),
-          if (!isCommunity)
+          if (!isCommunity && !isCloudDriveFile)
             menuItem(
               value: 'rename',
               icon: const SvgActionIcon(
@@ -959,7 +959,7 @@ class AudioListTile extends ConsumerWidget {
                     label: l10n.resetLearningProgress,
                     destructive: true,
                   ),
-                if (audioItem.podcastEpisodeGuid != null)
+                if (isPodcastEpisode && !isCloudDriveFile)
                   menuItem(
                     value: 'podcastEpisodeInfo',
                     icon: const Icon(Icons.info_outline, size: 20),
@@ -978,7 +978,9 @@ class AudioListTile extends ConsumerWidget {
                 size: 20,
                 color: theme.colorScheme.error,
               ),
-              label: l10n.delete,
+              label: collectionId == null
+                  ? l10n.delete
+                  : l10n.removeFromCollection,
               destructive: true,
             ),
           // 社区/播客音频：item 由后端 / RSS 管理不可删除，但已下载的音频文件可回收。
@@ -1035,38 +1037,12 @@ class AudioListTile extends ConsumerWidget {
     }
   }
 
+  /// 与编辑字幕保存走同一条换字幕路径：收藏与学习断点按时间换算到新字幕，不清空，无需确认。
   Future<void> _handleUpdateCommunitySubtitle(
     BuildContext context,
     WidgetRef ref,
     AppLocalizations l10n,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: Icon(
-          Icons.warning_amber_rounded,
-          color: Theme.of(ctx).colorScheme.error,
-        ),
-        title: Text(l10n.updateCommunitySubtitleConfirm),
-        content: Text(l10n.updateCommunitySubtitleWarning),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-              foregroundColor: Theme.of(ctx).colorScheme.onError,
-            ),
-            child: Text(l10n.updateCommunitySubtitle),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !context.mounted) return;
-
     try {
       final result = await ref
           .read(communityDownloadProvider.notifier)
@@ -1074,24 +1050,17 @@ class AudioListTile extends ConsumerWidget {
       if (!context.mounted) return;
       switch (result) {
         case SubtitleUpdateResult.updated:
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.communitySubtitleUpdated)),
-          );
+          showMessageToast(context, l10n.communitySubtitleUpdated);
         case SubtitleUpdateResult.notFound:
         case SubtitleUpdateResult.notCommunity:
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.communitySubtitleUpdateFailed)),
-          );
+          showMessageToast(context, l10n.communitySubtitleUpdateFailed);
       }
     } on CommunitySubtitleUnavailable {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.noTranscript)));
+      showMessageToast(context, l10n.noTranscript);
     } catch (_) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.communitySubtitleUpdateFailed)),
-      );
+      showMessageToast(context, l10n.communitySubtitleUpdateFailed);
     }
   }
 
@@ -1165,9 +1134,7 @@ class AudioListTile extends ConsumerWidget {
           .read(learningProgressProvider.notifier)
           .resetProgress(audioItem.id);
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.resetLearningProgressDone)));
+        showMessageToast(context, l10n.resetLearningProgressDone);
       }
     }
   }
@@ -1190,26 +1157,6 @@ class AudioListTile extends ConsumerWidget {
   }
 }
 
-/// 置顶标记徽章 —— 卡片右上角常驻图钉，直观表达该音频已置顶。
-///
-/// 采用与菜单内图钉一致的倾斜角度与 [AppTheme.pinColor]，视觉语言统一。
-class _PinnedBadge extends StatelessWidget {
-  const _PinnedBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Transform.rotate(
-      key: const Key('audio_list_tile_pinned_badge'),
-      angle: 0.52,
-      child: const SvgActionIcon(
-        assetName: 'assets/icon/pin.svg',
-        size: 14,
-        color: AppTheme.pinColor,
-      ),
-    );
-  }
-}
-
 /// 已订阅合集列表项的方形圆角图标：有封面时显示封面，否则显示音频 / 视频图标。
 ///
 /// 下载图标资源，列表项中的下载态统一使用该图标。
@@ -1226,7 +1173,7 @@ Widget _downloadIcon(double size, Color color) {
 }
 
 /// 已订阅素材在元信息行展示的下载状态。
-enum _AudioDownloadStatus { notDownloaded, downloading, downloaded }
+enum _AudioDownloadStatus { notDownloaded, downloading }
 
 /// 合集详情页列表项左侧图标的尺寸：已订阅封面与本地素材的默认图标共用，保证外形一致。
 /// 与合集页封面保持同一尺寸（56），避免素材图标比合集封面还大、打乱层级。

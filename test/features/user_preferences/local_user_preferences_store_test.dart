@@ -39,6 +39,10 @@ void main() {
         isTrue,
       );
       expect(
+        (document.preferences['learning'] as Map)['autoExpandCachedAnnotation'],
+        isTrue,
+      );
+      expect(
         (document.preferences['lists'] as Map)['audioSortType'],
         'nameAsc',
       );
@@ -163,6 +167,33 @@ void main() {
     },
   );
 
+  test('跟读自动回听未设置过时不写入快照，设置后双向同步', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final store = LocalUserPreferencesStore(prefs);
+    Map<String, Object?> capturedLearning() =>
+        store.capture().preferences['learning'] as Map<String, Object?>;
+
+    expect(
+      capturedLearning().containsKey('autoPlayListenAndRepeatRecording'),
+      isFalse,
+    );
+
+    await store.apply(
+      UserPreferencesDocument({
+        'learning': {
+          'autoPlayListenAndRepeatRecording': true,
+          'listenAndRepeatAutoPlaybackPromptShown': true,
+        },
+      }),
+    );
+    expect(capturedLearning()['autoPlayListenAndRepeatRecording'], isTrue);
+    expect(
+      capturedLearning()['listenAndRepeatAutoPlaybackPromptShown'],
+      isTrue,
+    );
+  });
+
   test('syncs the study recommendation visibility preference', () async {
     SharedPreferences.setMockInitialValues({
       'learning_show_study_recommendation': false,
@@ -232,6 +263,33 @@ void main() {
     expect(prefs.getBool('demo_mode'), isTrue);
     expect(prefs.getInt('developer_time_machine_at_ms'), 987);
     expect(prefs.getBool('learning_retell_auto_playback_prompt_shown'), isTrue);
+  });
+
+  test('收藏复习提前学习时长与插队开关随 review.favorites 双向同步', () async {
+    SharedPreferences.setMockInitialValues({
+      'favorite_review_settings_v1': jsonEncode({
+        'learnAheadMinutes': 5,
+        'prioritizeDueRetries': false,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final store = LocalUserPreferencesStore(prefs);
+
+    final favorites =
+        (store.capture().preferences['review'] as Map)['favorites'] as Map;
+    expect(favorites['learnAheadMinutes'], 5);
+    expect(favorites['prioritizeDueRetries'], isFalse);
+
+    await store.apply(
+      UserPreferencesDocument({
+        'review': {
+          'favorites': {'learnAheadMinutes': 30, 'prioritizeDueRetries': true},
+        },
+      }),
+    );
+    final applied = jsonDecode(prefs.getString('favorite_review_settings_v1')!);
+    expect(applied['learnAheadMinutes'], 30);
+    expect(applied['prioritizeDueRetries'], isTrue);
   });
 
   test('暂停后从句首继续开关随 playback 分组双向同步', () async {
@@ -379,5 +437,245 @@ void main() {
     );
     expect(prefs.getInt('subtitle_font_size_percent'), 120);
     expect(prefs.getInt('subtitle_font_weight_percent'), 130);
+  });
+
+  test('意群试听速度跨设备同步，未设置时不写入快照', () async {
+    SharedPreferences.setMockInitialValues({'sense_group_playback_speed': 0.6});
+    final documentA = LocalUserPreferencesStore(
+      await SharedPreferences.getInstance(),
+    ).capture();
+
+    SharedPreferences.setMockInitialValues({});
+    final prefsB = await SharedPreferences.getInstance();
+    final storeB = LocalUserPreferencesStore(prefsB);
+    final baseB = storeB.capture();
+    expect(
+      (baseB.preferences['playback'] as Map).containsKey(
+        'senseGroupPlaybackSpeed',
+      ),
+      isFalse,
+    );
+    await storeB.apply(
+      UserPreferencesDocument.mergeLocalChanges(
+        base: baseB,
+        local: baseB,
+        remote: documentA,
+      ),
+    );
+    expect(prefsB.getDouble('sense_group_playback_speed'), 0.6);
+
+    // JSON 会把 1.0 解码为整数；非法值回到默认。
+    await storeB.apply(
+      UserPreferencesDocument({
+        'playback': {'senseGroupPlaybackSpeed': 1},
+      }),
+    );
+    expect(prefsB.getDouble('sense_group_playback_speed'), 1.0);
+    await storeB.apply(
+      UserPreferencesDocument({
+        'playback': {'senseGroupPlaybackSpeed': 'slow'},
+      }),
+    );
+    expect(prefsB.containsKey('sense_group_playback_speed'), isFalse);
+  });
+
+  group('默认值可远程调整的设置同步', () {
+    const fields = {
+      'learning_auto_show_ai_explanation': 'autoShowAiExplanation',
+      'learning_auto_show_ai_analysis': 'autoShowAiAnalysis',
+      'learning_auto_show_ai_translation': 'autoShowAiTranslation',
+      'learning_auto_show_ai_sense_groups': 'autoShowAiSenseGroups',
+      'learning_auto_favorite_on_cant_understand':
+          'autoFavoriteOnCantUnderstand',
+      'learning_show_study_recommendation': 'showStudyRecommendation',
+      'learning_auto_show_daily_share': 'autoShowDailyShare',
+    };
+
+    test('没有设置过时不写入快照，避免把默认值当成用户的选择', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      final groups = LocalUserPreferencesStore(prefs).capture().preferences;
+
+      final learning = groups['learning'] as Map;
+      for (final field in fields.values) {
+        expect(learning.containsKey(field), isFalse, reason: field);
+      }
+      expect((groups['review'] as Map).containsKey('bookmark'), isFalse);
+    });
+
+    test('设置过的值双向同步，与默认值相同也保留', () async {
+      for (final value in [true, false]) {
+        SharedPreferences.setMockInitialValues({
+          for (final key in fields.keys) key: value,
+        });
+        final source = LocalUserPreferencesStore(
+          await SharedPreferences.getInstance(),
+        ).capture();
+
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        await LocalUserPreferencesStore(prefs).apply(source);
+
+        for (final key in fields.keys) {
+          expect(prefs.getBool(key), value, reason: key);
+        }
+      }
+    });
+
+    test('云端缺失时清除本机值，回到默认值', () async {
+      SharedPreferences.setMockInitialValues({
+        for (final key in fields.keys) key: false,
+        'bookmark_review_settings_v1': jsonEncode({'autoShowAiAnalysis': true}),
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      await LocalUserPreferencesStore(prefs)
+          .apply(UserPreferencesDocument.empty);
+
+      for (final key in fields.keys) {
+        expect(prefs.containsKey(key), isFalse, reason: key);
+      }
+      expect(prefs.containsKey('bookmark_review_settings_v1'), isFalse);
+    });
+
+    test('未设置过的设备不会用默认值覆盖另一台设备的选择', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalUserPreferencesStore(prefs);
+      final cloud = UserPreferencesDocument({
+        'learning': {'autoShowAiTranslation': false},
+        'review': {
+          'bookmark': {'autoShowAiAnalysis': true},
+        },
+      });
+
+      final merged = UserPreferencesDocument.mergeLocalChanges(
+        base: UserPreferencesDocument.empty,
+        local: store.capture(),
+        remote: cloud,
+      );
+
+      expect(
+        (merged.preferences['learning'] as Map)['autoShowAiTranslation'],
+        isFalse,
+      );
+      expect((merged.preferences['review'] as Map)['bookmark'], {
+        'autoShowAiAnalysis': true,
+      });
+    });
+  });
+
+  group('播放间隔设置同步', () {
+    const gapFields = [
+      'playGapEnabled',
+      'playGapVideoEnabled',
+      'playGapAudioEnabled',
+    ];
+
+    test('本机未显式设置时快照不包含播放间隔字段，避免把默认值当作本机修改', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalUserPreferencesStore(prefs);
+
+      final playback = store.capture().preferences['playback'] as Map;
+
+      for (final field in gapFields) {
+        expect(playback.containsKey(field), isFalse, reason: field);
+      }
+    });
+
+    test('本机设置过的播放间隔字段会进入快照', () async {
+      SharedPreferences.setMockInitialValues({
+        'play_gap_enabled': false,
+        'play_gap_video_enabled': true,
+        'play_gap_audio_enabled': true,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalUserPreferencesStore(prefs);
+
+      final playback = store.capture().preferences['playback'] as Map;
+
+      expect(playback['playGapEnabled'], isFalse);
+      expect(playback['playGapVideoEnabled'], isTrue);
+      expect(playback['playGapAudioEnabled'], isTrue);
+    });
+
+    test('云端的播放间隔布尔值写入本机', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalUserPreferencesStore(prefs);
+
+      await store.apply(
+        UserPreferencesDocument({
+          'playback': {
+            'playGapEnabled': false,
+            'playGapVideoEnabled': false,
+            'playGapAudioEnabled': true,
+          },
+        }),
+      );
+
+      expect(prefs.getBool('play_gap_enabled'), isFalse);
+      expect(prefs.getBool('play_gap_video_enabled'), isFalse);
+      expect(prefs.getBool('play_gap_audio_enabled'), isTrue);
+    });
+
+    test('云端缺失或非法的播放间隔字段会删除本机键，回到默认值', () async {
+      SharedPreferences.setMockInitialValues({
+        'play_gap_audio_enabled': true,
+        'play_gap_video_enabled': false,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalUserPreferencesStore(prefs);
+
+      await store.apply(
+        UserPreferencesDocument({
+          'playback': {'playGapVideoEnabled': 'yes'},
+        }),
+      );
+
+      expect(prefs.containsKey('play_gap_audio_enabled'), isFalse);
+      expect(prefs.containsKey('play_gap_video_enabled'), isFalse);
+      expect(prefs.containsKey('play_gap_enabled'), isFalse);
+    });
+
+    test('旧版本文档（无播放间隔字段）不改动 skipSilenceEnabled 的同步行为', () async {
+      SharedPreferences.setMockInitialValues({'skip_silence_enabled': false});
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalUserPreferencesStore(prefs);
+
+      await store.apply(
+        UserPreferencesDocument({
+          'playback': {'skipSilenceEnabled': false},
+        }),
+      );
+
+      expect(prefs.getBool('skip_silence_enabled'), isFalse);
+      final playback = store.capture().preferences['playback'] as Map;
+      expect(playback['skipSilenceEnabled'], isFalse);
+    });
+
+    test('设备 A 设置后，未设置过的设备 B 合并云端快照得到同一取值', () async {
+      // 设备 A：本机设置视频素材关闭播放间隔，快照写出该字段。
+      SharedPreferences.setMockInitialValues({'play_gap_video_enabled': false});
+      final prefsA = await SharedPreferences.getInstance();
+      final documentA = LocalUserPreferencesStore(prefsA).capture();
+
+      // 设备 B：未设置过（基线与本地都没有该字段）。
+      SharedPreferences.setMockInitialValues({});
+      final prefsB = await SharedPreferences.getInstance();
+      final storeB = LocalUserPreferencesStore(prefsB);
+      final baseB = storeB.capture();
+      final merged = UserPreferencesDocument.mergeLocalChanges(
+        base: baseB,
+        local: baseB,
+        remote: documentA,
+      );
+      await storeB.apply(merged);
+
+      expect(prefsB.getBool('play_gap_video_enabled'), isFalse);
+      expect(prefsB.containsKey('play_gap_enabled'), isFalse);
+    });
   });
 }

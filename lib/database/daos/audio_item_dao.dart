@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../services/app_logger.dart';
 import '../app_database.dart';
 import '../tables/audio_items.dart';
 
@@ -96,9 +97,40 @@ class AudioItemDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
+  /// 彻底删除音频及其全部收藏（句子、单词、意群，含回收站），并归档收藏的复习快照。
+  Future<void> hardDeleteManyWithLearningCleanup(Set<String> ids) async {
+    if (ids.isEmpty) return;
+    final stopwatch = Stopwatch()..start();
+    await transaction(() async {
+      // 归档依赖收藏行定位复习快照，必须先于删除收藏。
+      final archivedAt = DateTime.now().toUtc();
+      final reviewDao = attachedDatabase.favoriteReviewDao;
+      final schedules =
+          await reviewDao.archiveSentenceSchedulesForAudios(
+            ids,
+            archivedAt: archivedAt,
+          ) +
+          await reviewDao.archiveVocabularySchedulesForAudios(
+            ids,
+            archivedAt: archivedAt,
+          );
+      final words = await attachedDatabase.savedWordDao.deleteForAudios(ids);
+      final groups = await attachedDatabase.savedSenseGroupDao.deleteForAudios(
+        ids,
+      );
+      await hardDeleteMany(ids);
+      AppLogger.log(
+        'AudioItemDao',
+        '事务内已执行音频学习数据清理 event=audio_learning_cleanup_applied '
+            'targetAudios=${ids.length} words=$words senseGroups=$groups '
+            'archivedSchedules=$schedules elapsedMs=${stopwatch.elapsedMilliseconds}',
+      );
+    });
+  }
+
   /// 批量硬删除音频项。
   ///
-  /// 用于 Podcast 退订等大批量清理场景。调用方需在删除前完成文件清理和非 FK
+  /// 用于 Podcast 退订等大批量清理场景。调用方负责磁盘文件和非 FK
   /// 上下文字段清理；本方法只删除 `audio_items` 行，并交给数据库级联清理子表。
   Future<void> hardDeleteMany(Set<String> ids) {
     if (ids.isEmpty) return Future.value();

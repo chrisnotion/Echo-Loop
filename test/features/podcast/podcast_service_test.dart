@@ -1,4 +1,12 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:echo_loop/database/app_database.dart'
+    hide AudioItem, Collection;
+import 'package:echo_loop/database/providers.dart';
+import 'package:echo_loop/services/app_logger.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:echo_loop/features/podcast/podcast_repository.dart';
@@ -28,6 +36,30 @@ class _CountingDio extends Fake implements Dio {
     ProgressCallback? onReceiveProgress,
   }) async {
     callCount++;
+    return Response<T>(
+      data: body as T,
+      statusCode: 200,
+      requestOptions: RequestOptions(path: path),
+    );
+  }
+}
+
+/// 挂起直到调用 [release] 才返回 Feed，用于验证订阅不等待 Feed 拉取。
+class _GatedDio extends Fake implements Dio {
+  final Completer<String> _body = Completer<String>();
+
+  void release(String body) => _body.complete(body);
+
+  @override
+  Future<Response<T>> get<T>(
+    String path, {
+    Object? data,
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+    CancelToken? cancelToken,
+    ProgressCallback? onReceiveProgress,
+  }) async {
+    final body = await _body.future;
     return Response<T>(
       data: body as T,
       statusCode: 200,
@@ -481,6 +513,13 @@ void main() {
     const appleUrl =
         'https://podcasts.apple.com/us/podcast/voa-learning-english/id109522474';
 
+    /// 列表页已知的展示信息；[knownFeed] 为空时创建前需要解析输入 URL。
+    PodcastSubscriptionSeed seed({String? knownFeed}) =>
+        PodcastSubscriptionSeed(
+          title: 'VOA Learning English',
+          feedUrl: knownFeed,
+        );
+
     ProviderContainer makeContainer(List<Collection> collections) {
       return ProviderContainer(
         overrides: dedupeOverrides([
@@ -512,7 +551,7 @@ void main() {
       final repo = container.read(podcastRepositoryProvider);
 
       await expectLater(
-        repo.createAndFetch(feedUrl),
+        repo.createAndFetch(feedUrl, seed: seed()),
         throwsA(
           isA<PodcastAlreadySubscribedException>().having(
             (e) => e.collectionName,
@@ -523,18 +562,30 @@ void main() {
       );
     });
 
-    test('不同 feedUrl 不触发判重（不抛 AlreadySubscribed）', () async {
+    test('不同 feedUrl 不触发判重，并创建新合集', () async {
+      const feed =
+          '<rss version="2.0"><channel><title>VOA</title></channel></rss>';
+      final repoProvider = Provider(
+        (ref) => PodcastRepository(
+          ref,
+          dio: _CountingDio(body: feed),
+          urlResolver: _FixedResolver(feedUrl),
+          feedParser: PodcastFeedParser(),
+        ),
+      );
       final container = makeContainer([
         podcast(name: '其他播客', feedUrl: 'https://feeds.example.com/other/rss'),
       ]);
       addTearDown(container.dispose);
-      final repo = container.read(podcastRepositoryProvider);
+      final repo = container.read(repoProvider);
 
-      // 不同 feed 会越过判重继续拉取（最终因网络/解析失败抛别的异常），
-      // 只需确认不是重复订阅异常。
-      await expectLater(
-        repo.createAndFetch(feedUrl),
-        throwsA(isNot(isA<PodcastAlreadySubscribedException>())),
+      final collection = await repo.createAndFetch(feedUrl, seed: seed());
+      await repo.refresh(collection.id);
+
+      expect(collection.podcastFeedUrl, feedUrl);
+      expect(
+        container.read(collectionListProvider).rawCollections,
+        hasLength(2),
       );
     });
 
@@ -558,9 +609,9 @@ void main() {
       final container = makeContainer([]);
       addTearDown(container.dispose);
 
-      final collection = await container
-          .read(repoProvider)
-          .createAndFetch(appleUrl);
+      final repo = container.read(repoProvider);
+      final collection = await repo.createAndFetch(appleUrl, seed: seed());
+      await repo.refresh(collection.id);
 
       expect(collection.podcastInputUrl, appleUrl);
       expect(collection.podcastFeedUrl, feedUrl);
@@ -590,13 +641,37 @@ void main() {
           feedParser: PodcastFeedParser(),
         ),
       );
-      final container = makeContainer([]);
+      SharedPreferences.setMockInitialValues({});
+      final db = AppDatabase(
+        NativeDatabase.memory(setup: configureAppDatabaseConnection),
+      );
+      addTearDown(db.close);
+      final container = ProviderContainer(
+        overrides: dedupeOverrides([
+          appDatabaseProvider.overrideWithValue(db),
+          audioLibraryProvider.overrideWith(() => TestAudioLibrary()),
+        ]),
+      );
+      AppLogger.instance.clear();
       addTearDown(container.dispose);
 
-      final collection = await container
-          .read(repoProvider)
-          .createAndFetch(appleUrl, knownFeedUrl: feedUrl);
+      final repo = container.read(repoProvider);
+      final collection = await repo.createAndFetch(
+        appleUrl,
+        seed: seed(knownFeed: feedUrl),
+      );
+      await repo.refresh(collection.id);
 
+      final saved = await db.collectionDao.getById(collection.id);
+      expect(saved?.podcastInputUrl, appleUrl);
+      expect(saved?.podcastFeedUrl, feedUrl);
+      expect(
+        AppLogger.instance.entries
+            .where((entry) => entry.tag == 'PodcastSubscription')
+            .single
+            .message,
+        '播客订阅已写入本地 collectionId=${collection.id} applePodcastUrlSaved=true usedKnownFeedUrl=true',
+      );
       expect(dio.requestedPaths, [feedUrl]);
       expect(collection.podcastInputUrl, appleUrl);
       expect(collection.podcastFeedUrl, feedUrl);
@@ -640,13 +715,13 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      final collection = await container
-          .read(repoProvider)
-          .createAndFetch(appleUrl);
+      final repo = container.read(repoProvider);
+      final collection = await repo.createAndFetch(appleUrl, seed: seed());
+      await repo.refresh(collection.id);
 
-      final collectionList =
-          container.read(collectionListProvider.notifier)
-              as _SeededCollectionList;
+      final collectionList = container.read(
+        collectionListProvider.notifier,
+      ) as _SeededCollectionList;
       expect(audioLibrary.addAudioCallCount, 0);
       expect(audioLibrary.addAudiosCallCount, 1);
       expect(collectionList.addAudioCallCount, 0);
@@ -656,6 +731,88 @@ void main() {
         container.read(collectionListProvider).getAudioIds(collection.id),
         hasLength(2),
       );
+    });
+
+    test('订阅即刻入库：Feed 未返回前合集已可见，以列表标题展示且尚无 Feed 元信息', () async {
+      const feed = '''<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>VOA Learning English</title>
+    <description>Slow-paced English learning programs.</description>
+  </channel>
+</rss>''';
+      final dio = _GatedDio();
+      final repoProvider = Provider(
+        (ref) => PodcastRepository(
+          ref,
+          dio: dio,
+          urlResolver: _FixedResolver(feedUrl),
+          feedParser: PodcastFeedParser(),
+        ),
+      );
+      final container = makeContainer([]);
+      addTearDown(container.dispose);
+      final repo = container.read(repoProvider);
+
+      final collection = await repo.createAndFetch(
+        appleUrl,
+        seed: PodcastSubscriptionSeed(
+          title: '列表标题',
+          imageUrl: 'https://img.example.com/cover.jpg',
+          feedUrl: feedUrl,
+        ),
+      );
+
+      final listed = container
+          .read(collectionListProvider)
+          .rawCollections
+          .single;
+      expect(listed.id, collection.id);
+      expect(listed.name, '列表标题');
+      expect(listed.coverUrl, 'https://img.example.com/cover.jpg');
+      expect(listed.podcastMetaJson, isNull);
+
+      dio.release(feed);
+      await repo.refresh(collection.id);
+
+      final refreshed = container
+          .read(collectionListProvider)
+          .rawCollections
+          .single;
+      expect(refreshed.podcastMetaJson, isNotNull);
+      expect(refreshed.name, 'VOA Learning English');
+      expect(refreshed.podcastLastRefreshError, isNull);
+    });
+
+    test('后台拉取失败时保留订阅并记录 podcastLastRefreshError', () async {
+      final repoProvider = Provider(
+        (ref) => PodcastRepository(
+          ref,
+          dio: _CountingDio(body: ''),
+          urlResolver: _FixedResolver(feedUrl),
+          feedParser: PodcastFeedParser(),
+        ),
+      );
+      final container = makeContainer([]);
+      addTearDown(container.dispose);
+      final repo = container.read(repoProvider);
+
+      final collection = await repo.createAndFetch(
+        appleUrl,
+        seed: seed(knownFeed: feedUrl),
+      );
+
+      // 与后台拉取共享同一次运行（或重新运行），失败都应由 refresh 抛出。
+      await expectLater(
+        repo.refresh(collection.id, force: true),
+        throwsA(isA<PodcastParseException>()),
+      );
+      final listed = container
+          .read(collectionListProvider)
+          .rawCollections
+          .single;
+      expect(listed.id, collection.id);
+      expect(listed.podcastLastRefreshError, isNotNull);
     });
   });
 
@@ -702,9 +859,7 @@ void main() {
         ),
       );
       addTearDown(container.dispose);
-      final repoProvider = Provider(
-        (ref) => PodcastRepository(ref, dio: dio),
-      );
+      final repoProvider = Provider((ref) => PodcastRepository(ref, dio: dio));
 
       await container.read(repoProvider).refresh('podcast-1');
 
@@ -797,6 +952,12 @@ void main() {
 
       expect(dio.requestedPaths, [feedUrl, newFeedUrl]);
       expect(
+        AppLogger.instance.entries
+            .where((entry) => entry.tag == 'PodcastRefresh')
+            .map((entry) => entry.message),
+        contains('RSS 加载失败，开始通过 Apple Podcasts 回查 collectionId=podcast-1'),
+      );
+      expect(
         container.read(collectionListProvider).rawCollections.single,
         isA<Collection>()
             .having((c) => c.podcastInputUrl, 'podcastInputUrl', appleUrl)
@@ -869,9 +1030,9 @@ void main() {
 
       await container.read(repoProvider).refresh(collection.id, force: true);
 
-      final collectionList =
-          container.read(collectionListProvider.notifier)
-              as _SeededCollectionList;
+      final collectionList = container.read(
+        collectionListProvider.notifier,
+      ) as _SeededCollectionList;
       final items = container.read(audioLibraryProvider).audioItems;
       expect(audioLibrary.addAudioCallCount, 0);
       expect(audioLibrary.addAudiosCallCount, 1);

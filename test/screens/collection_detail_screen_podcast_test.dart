@@ -1,4 +1,13 @@
+import 'package:echo_loop/widgets/cloud_account_button.dart';
+import 'package:echo_loop/widgets/audio_list_view.dart' show AudioSortButton;
+
 import 'dart:convert';
+
+import 'package:echo_loop/features/cloud_drive/cloud_failure.dart';
+
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:echo_loop/features/cloud_drive/cloud_subscriptions.dart';
 
 import 'package:echo_loop/features/podcast/podcast_models.dart';
 import 'package:echo_loop/models/audio_item.dart';
@@ -17,6 +26,7 @@ import '../helpers/svg_icon_finder.dart';
 
 import '../helpers/mock_providers.dart';
 import '../helpers/test_app.dart';
+import '../helpers/toast_helpers.dart';
 
 class _MockPodcastRepository extends Mock implements PodcastRepository {}
 
@@ -36,7 +46,76 @@ class _PodcastTestCollectionList extends TestCollectionList {
   }
 }
 
+class _CloudMock extends Mock implements CloudSubscriptions {}
+
 void main() {
+  testWidgets('空网盘合集不显示重复路径，鼠标双击标题触发一次刷新', (tester) async {
+    final cloud = _CloudMock();
+    when(() => cloud.refresh('drive')).thenAnswer((_) async {});
+    final collection = Collection(
+      id: 'drive',
+      name: 'English',
+      createdDate: DateTime(2026),
+      source: CollectionSource.cloudDrive,
+      cloudFolder: (provider: 'baidu', accountId: '1', path: '/English'),
+    );
+    await tester.pumpWidget(
+      createTestScreen(
+        const CollectionDetailScreen(collectionId: 'drive'),
+        overrides: dedupeOverrides([
+          cloudSubscriptionsProvider.overrideWithValue(cloud),
+          collectionListProvider.overrideWith(
+            () => TestCollectionList(
+              CollectionState(
+                rawCollections: [collection],
+                audioIdsMap: const {'drive': []},
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('/English'), findsNothing);
+    expect(
+      tester.getCenter(find.byType(CloudAccountButton)).dx,
+      greaterThan(tester.getCenter(find.byType(AudioSortButton)).dx),
+    );
+    final title = find.text('English');
+    expect(title, findsOneWidget);
+    await tester.tap(title, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 100));
+    verifyNever(() => cloud.refresh('drive'));
+    await tester.tap(title, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    verify(() => cloud.refresh('drive')).called(1);
+    when(() => cloud.refresh('drive')).thenThrow(CloudFailure.authorization);
+    Future<void> requestConnection() async {
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(title);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      expect(find.text('Connect Baidu Netdisk'), findsWidgets);
+      expect(appToastFinder, findsNothing);
+    }
+
+    await requestConnection();
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    verify(() => cloud.refresh('drive')).called(1);
+    expect(appToastFinder, findsNothing);
+    await requestConnection();
+    when(() => cloud.refresh('drive')).thenThrow(CloudFailure.network);
+    Navigator.pop(tester.element(find.byType(BottomSheet)), true);
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.textContaining('Check your network'), findsOneWidget);
+    verify(() => cloud.refresh('drive')).called(2);
+    // 等待提示自动消失，避免遗留定时器。
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+  });
   testWidgets('community collection detail displays the shared local header', (
     tester,
   ) async {
@@ -120,9 +199,8 @@ void main() {
       ),
     );
     final podcastRepo = _MockPodcastRepository();
-    when(
-      () => podcastRepo.refresh('podcast-1', force: any(named: 'force')),
-    ).thenAnswer((_) async {});
+    when(() => podcastRepo.refresh('podcast-1', force: any(named: 'force')))
+        .thenAnswer((_) async {});
 
     await tester.pumpWidget(
       createTestScreen(
@@ -237,9 +315,8 @@ void main() {
       podcastEnclosureType: 'audio/mpeg',
     );
     final podcastRepo = _MockPodcastRepository();
-    when(
-      () => podcastRepo.refresh('podcast-1', force: any(named: 'force')),
-    ).thenAnswer((_) async {});
+    when(() => podcastRepo.refresh('podcast-1', force: any(named: 'force')))
+        .thenAnswer((_) async {});
 
     await tester.pumpWidget(
       createTestScreen(
@@ -306,9 +383,8 @@ void main() {
       podcastEnclosureType: 'audio/mpeg',
     );
     final podcastRepo = _MockPodcastRepository();
-    when(
-      () => podcastRepo.refresh('podcast-1', force: any(named: 'force')),
-    ).thenAnswer((_) async {});
+    when(() => podcastRepo.refresh('podcast-1', force: any(named: 'force')))
+        .thenAnswer((_) async {});
 
     await tester.pumpWidget(
       createTestScreen(
@@ -375,17 +451,16 @@ void main() {
         },
       ),
     );
-    when(() => podcastRepo.refresh('podcast-1', force: true)).thenAnswer((
-      _,
-    ) async {
-      await collectionList.updatePodcastCollection(
-        collection.copyWith(
-          podcastLastRefreshedAt: DateTime(2026, 6, 15, 11, 22),
-          podcastLastRefreshError: 'Exception: rss failed',
-        ),
-      );
-      throw Exception('rss failed');
-    });
+    when(() => podcastRepo.refresh('podcast-1', force: true))
+        .thenAnswer((_) async {
+          await collectionList.updatePodcastCollection(
+            collection.copyWith(
+              podcastLastRefreshedAt: DateTime(2026, 6, 15, 11, 22),
+              podcastLastRefreshError: 'Exception: rss failed',
+            ),
+          );
+          throw Exception('rss failed');
+        });
 
     await tester.pumpWidget(
       createTestScreen(
@@ -402,13 +477,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.drag(find.text('Episode One'), const Offset(0, 500));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-
-    expect(
-      find.text('Failed to refresh: Exception: rss failed'),
-      findsOneWidget,
-    );
+    await pumpUntilToast(tester, 'Failed to refresh: Exception: rss failed');
 
     await tester.tap(
       find.byKey(const ValueKey('podcast-feed-summary-inline-more')),
@@ -417,5 +486,80 @@ void main() {
 
     expect(find.text('Last refreshed: 2026-06-15 11:22'), findsNothing);
     expect(find.text('Failed · 2026-06-15 11:22'), findsOneWidget);
+    await dismissToasts(tester);
+  });
+
+  testWidgets('podcast 合集无单集且刷新失败时说明资料加载失败而不是暂无文件', (tester) async {
+    final collection = Collection(
+      id: 'podcast-1',
+      name: 'Learning Podcast',
+      createdDate: DateTime(2026, 6, 12),
+      source: CollectionSource.podcast,
+      podcastFeedUrl: 'https://example.com/feed.xml',
+      podcastMetaJson: jsonEncode(
+        const PodcastFeedMeta(
+          title: 'Learning Podcast',
+          feedUrl: 'https://example.com/feed.xml',
+        ).toJson(),
+      ),
+      podcastLastRefreshedAt: DateTime(2026, 6, 15, 11, 22),
+      podcastLastRefreshError: 'Exception: rss failed',
+    );
+
+    await tester.pumpWidget(
+      createTestScreen(
+        const CollectionDetailScreen(collectionId: 'podcast-1'),
+        overrides: dedupeOverrides([
+          audioLibraryProvider.overrideWith(
+            () => TestAudioLibrary(AudioLibraryState(audioItems: const [])),
+          ),
+          collectionListProvider.overrideWith(
+            () => _PodcastTestCollectionList(
+              CollectionState(rawCollections: [collection]),
+            ),
+          ),
+          podcastRepositoryProvider.overrideWithValue(_MockPodcastRepository()),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Failed to load content. Pull down to retry.'),
+      findsOneWidget,
+    );
+    expect(find.text('This collection has no audio yet'), findsNothing);
+  });
+
+  testWidgets('podcast 合集 Feed 元信息尚未加载时显示加载中', (tester) async {
+    final collection = Collection(
+      id: 'podcast-1',
+      name: 'Learning Podcast',
+      createdDate: DateTime(2026, 6, 12),
+      source: CollectionSource.podcast,
+      podcastFeedUrl: 'https://example.com/feed.xml',
+    );
+
+    await tester.pumpWidget(
+      createTestScreen(
+        const CollectionDetailScreen(collectionId: 'podcast-1'),
+        overrides: dedupeOverrides([
+          audioLibraryProvider.overrideWith(
+            () => TestAudioLibrary(AudioLibraryState(audioItems: const [])),
+          ),
+          collectionListProvider.overrideWith(
+            () => _PodcastTestCollectionList(
+              CollectionState(rawCollections: [collection]),
+            ),
+          ),
+          podcastRepositoryProvider.overrideWithValue(_MockPodcastRepository()),
+        ]),
+      ),
+    );
+    // 加载中的转圈不会停止动画，不能使用 pumpAndSettle。
+    await tester.pump();
+
+    expect(find.text('Loading content…'), findsOneWidget);
+    expect(find.text('This collection has no audio yet'), findsNothing);
   });
 }

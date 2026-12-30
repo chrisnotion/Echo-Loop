@@ -7,7 +7,6 @@ import 'package:echo_loop/models/audio_item.dart';
 import 'package:echo_loop/models/sentence.dart';
 import 'package:echo_loop/models/word_timestamp.dart';
 import 'package:echo_loop/providers/audio_library_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
 import 'package:echo_loop/providers/transcript_change_sync_provider.dart';
 import 'package:echo_loop/utils/app_data_dir.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -514,16 +513,6 @@ void main() {
       expect(words.first.startTime, const Duration(seconds: 1));
       // 中间词保留真实时间。
       expect(words[1].startTime, const Duration(milliseconds: 1100));
-    });
-
-    test('无 DB 词级数据时按句内字符比例切分（首词贴句首、末词贴句尾）', () async {
-      final notifier = controller();
-      await notifier.load();
-
-      final firstWords = notifier.wordsOfSelectedSentence;
-      expect(firstWords.map((w) => w.word).toList(), ['First', 'sentence.']);
-      expect(firstWords.first.startTime, Duration.zero);
-      expect(firstWords.last.endTime, const Duration(seconds: 4));
     });
 
     test('wordsOfSelectedSentence 返回选中句的全部 token', () async {
@@ -1251,6 +1240,141 @@ void main() {
     });
   });
 
+  group('没有词级时间戳的字幕', () {
+    const second = Duration(seconds: 1);
+
+    Future<SubtitleEditorController> load() async {
+      audioItemDao.providesWordTimestamps = false;
+      final notifier = controller();
+      await notifier.load();
+      return notifier;
+    }
+
+    test('波形每句只有一条整句边界，拖动只改句子起止且可撤销', () async {
+      final notifier = await load();
+      notifier.selectSentence(1);
+
+      final boundaries = notifier.wordBoundariesForWaveform;
+      expect(boundaries.map((b) => b.word.word), [
+        'First sentence.',
+        'Second sentence.',
+        'Third sentence.',
+      ]);
+      expect(
+        boundaries.every((b) => b.isSentenceStart && b.isSentenceEnd),
+        isTrue,
+      );
+
+      final index = boundaries[1].globalIndex;
+      notifier.adjustWord(index, BoundaryEdge.start, second * 7);
+      notifier.endWordAdjust();
+      expect(state().sentences[1].startTime, second * 7);
+      expect(state().sentences[1].endTime, second * 8);
+
+      notifier.undo();
+      expect(state().sentences[1].startTime, second * 4);
+      expect(state().isDirty, isFalse);
+    });
+
+    test('整句平移保持时长，不越过相邻句', () async {
+      final notifier = await load();
+      notifier.selectSentence(1);
+      final index = notifier.wordBoundariesForWaveform[1].globalIndex;
+      notifier.adjustWord(index, BoundaryEdge.end, second * 6);
+      notifier.endWordAdjust();
+
+      notifier.moveWord(index, second * 20);
+      expect(state().sentences[1].startTime, second * 6);
+      expect(state().sentences[1].endTime, second * 8);
+    });
+
+    test('不拆词：词列表为空，点词接口不播放', () async {
+      final notifier = await load();
+      expect(state().words, isEmpty);
+      expect(notifier.wordsOfSelectedSentence, isEmpty);
+      expect(notifier.highlightedWordIndex, isNull);
+
+      await notifier.playWord(1);
+      expect(state().focusedWordIndex, isNull);
+      expect(audioEngine.ranges, isEmpty);
+    });
+
+    test('整句改文字不动起止时间；清空文字等同删除该句', () async {
+      final notifier = await load();
+      notifier.editSentenceText(1, '  A   new sentence ');
+      expect(state().sentences[1].text, 'A new sentence');
+      expect(state().sentences[1].startTime, second * 4);
+      expect(state().sentences[1].endTime, second * 8);
+
+      notifier.undo();
+      expect(state().sentences[1].text, 'Second sentence.');
+      expect(state().isDirty, isFalse);
+
+      notifier.editSentenceText(1, ' ');
+      expect(state().sentences.map((s) => s.text), [
+        'First sentence.',
+        'Third sentence.',
+      ]);
+    });
+
+    test('在光标处分句：按文字长度给出初始边界，可继续拖动，一步撤销', () async {
+      final notifier = await load();
+      notifier.splitSentenceText(1, 'One two ', ' six ten');
+
+      expect(state().sentences.map((s) => s.text), [
+        'First sentence.',
+        'One two',
+        'six ten',
+        'Third sentence.',
+      ]);
+      expect(state().sentences.map((s) => s.index), [0, 1, 2, 3]);
+      expect(state().sentences[1].startTime, second * 4);
+      expect(state().sentences[1].endTime, second * 6);
+      expect(state().sentences[2].startTime, second * 6);
+      expect(state().sentences[2].endTime, second * 8);
+      expect(state().selectedSentenceIndex, 1);
+
+      final boundaries = notifier.wordBoundariesForWaveform;
+      notifier.adjustWord(
+        boundaries[1].globalIndex,
+        BoundaryEdge.end,
+        second * 5,
+      );
+      notifier.endWordAdjust();
+      expect(state().sentences[1].endTime, second * 5);
+
+      notifier
+        ..undo()
+        ..undo();
+      expect(state().sentences[1].text, 'Second sentence.');
+      expect(state().isDirty, isFalse);
+    });
+
+    test('分句任一侧没有文字时不生效', () async {
+      final notifier = await load();
+      notifier.splitSentenceText(1, 'Second sentence.', '  ');
+      expect(state().sentences, hasLength(3));
+      expect(state().canUndo, isFalse);
+    });
+
+    test('插入新句、合并、删除只作用于句子', () async {
+      sentences = [sentences[0], sentences[2]];
+      final notifier = await load();
+      notifier.insertSentence((start: second * 5, end: second * 7), 'New one');
+      expect(state().sentences.map((s) => s.text), [
+        'First sentence.',
+        'New one',
+        'Third sentence.',
+      ]);
+      notifier.mergeWithNext(0);
+      expect(state().sentences.first.text, 'First sentence. New one');
+      expect(state().sentences.first.endTime, second * 7);
+      notifier.deleteSentence(0);
+      expect(state().sentences.single.text, 'Third sentence.');
+      expect(state().words, isEmpty);
+    });
+  });
+
   group('插入新句', () {
     /// 两句之间留 2s 空隙：[0,2s] 空隙 [2s,4s] [4s,6s]，音频共 12s。
     void useGappedSentences() {
@@ -1364,7 +1488,6 @@ void main() {
     });
 
     ProviderContainer saveContainer({
-      TestListeningPractice Function()? listeningPractice,
       TestAudioLibrary Function()? audioLibrary,
     }) {
       // 用独立的播放器实例：全局 setUp 的容器已持有共享 backend。
@@ -1376,9 +1499,6 @@ void main() {
           audioItemDaoProvider.overrideWithValue(audioItemDao),
           audioLibraryProvider.overrideWith(
             audioLibrary ?? () => TestAudioLibrary(),
-          ),
-          listeningPracticeProvider.overrideWith(
-            listeningPractice ?? () => TestListeningPractice(),
           ),
           transcriptChangeSyncProvider.overrideWith((ref) {
             return transcriptSync = _RecordingTranscriptChangeSync(ref);
@@ -1418,6 +1538,24 @@ void main() {
       expect(call.oldSentences.map((s) => s.endTime).first, seconds(4));
       expect(call.newSentences.map((s) => s.endTime).first, seconds(3));
       expect(call.newSentences, hasLength(3));
+    });
+
+    test('没有词级时间戳的字幕编辑保存后仍然没有', () async {
+      audioItemDao.providesWordTimestamps = false;
+      final c = saveContainer();
+      final notifier = c.read(
+        subtitleEditorControllerProvider(audioItem).notifier,
+      );
+      await notifier.load();
+
+      notifier.mergeWithNext(0);
+      expect(await notifier.save(), isTrue);
+
+      expect(
+        audioItemDao.transcriptSrtStore[audioItem.id],
+        contains('First sentence. Second sentence.'),
+      );
+      expect(audioItemDao.wordTimestampsStore[audioItem.id], isNull);
     });
 
     test('删除句子后保存：同步而不清空，第二次保存以上次保存为基线', () async {
@@ -1521,29 +1659,6 @@ void main() {
       expect(current().sentences[0].endTime, const Duration(seconds: 4));
       expect(current().isDirty, isTrue);
     });
-
-    test('LP 正持有该音频时，保存后以 forceTranscriptReload 重载', () async {
-      // 字幕原地改写同名 SRT，id/transcriptPath 不变。loadAudio 去重守卫只比 id+path，
-      // 不强制重载会命中守卫跳过解析，使自由练习/盲听显示陈旧拆分句子。
-      final recordingLp = _RecordingListeningPractice(
-        ListeningPracticeState(currentAudioItem: audioItem),
-      );
-      final c = saveContainer(listeningPractice: () => recordingLp);
-      final notifier = c.read(
-        subtitleEditorControllerProvider(audioItem).notifier,
-      );
-      await notifier.load();
-
-      notifier.deleteSentence(2);
-      expect(await notifier.save(), isTrue);
-
-      expect(recordingLp.loadAudioForceFlags, isNotEmpty, reason: '应触发 LP 重载');
-      expect(
-        recordingLp.loadAudioForceFlags.last,
-        isTrue,
-        reason: '必须强制重载以绕过 loadAudio 的 id+path 去重守卫',
-      );
-    });
   });
 }
 
@@ -1587,24 +1702,5 @@ class _RecordingTranscriptChangeSync extends TranscriptChangeSync {
       oldSentences: oldSentences,
       newSentences: newSentences,
     ));
-  }
-}
-
-/// 记录 loadAudio 的 forceTranscriptReload 入参，用于验证保存后是否强制重载 LP。
-class _RecordingListeningPractice extends TestListeningPractice {
-  _RecordingListeningPractice([super.initialState]);
-
-  final List<bool> loadAudioForceFlags = [];
-
-  @override
-  Future<void> loadAudio(
-    AudioItem audioItem, {
-    bool forceTranscriptReload = false,
-  }) async {
-    loadAudioForceFlags.add(forceTranscriptReload);
-    await super.loadAudio(
-      audioItem,
-      forceTranscriptReload: forceTranscriptReload,
-    );
   }
 }

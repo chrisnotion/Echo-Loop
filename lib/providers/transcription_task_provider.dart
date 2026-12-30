@@ -9,13 +9,16 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider, Ref;
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
+
 import '../analytics/models/event_names.dart';
 import '../features/usage/usage_event.dart';
 import '../features/usage/usage_providers.dart';
 import '../utils/app_data_dir.dart';
+
 import 'package:universal_io/io.dart';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../database/providers.dart';
 import '../features/audio_import/audio_finalization_service.dart';
 import '../features/audio_import/audio_transcode_service.dart';
@@ -32,8 +35,10 @@ import '../services/subtitle_auto_align_service.dart';
 import '../services/transcription_api_client.dart';
 import '../features/custom_ai/providers/custom_ai_provider.dart';
 import '../utils/audio_fingerprint.dart';
+import '../utils/media_duration.dart';
 import '../utils/srt_generator.dart';
 import '../utils/transcript_stats.dart';
+import '../utils/transcription_boundary_sync.dart';
 
 part 'transcription_task_provider.g.dart';
 
@@ -125,13 +130,15 @@ class TranscriptionEmptyResult extends TranscriptionTaskState {
   const TranscriptionEmptyResult();
 }
 
-/// 本月免费额度用尽（后端返回 402）——由 UI 引导订阅升级。
+/// 后端额度拒绝，由 UI 根据套餐展示升级或重置提示。
 class TranscriptionQuotaExceeded extends TranscriptionTaskState {
   const TranscriptionQuotaExceeded({
     this.reason = AiQuotaRejectionReason.exhausted,
+    this.rejection,
   });
 
   final AiQuotaRejectionReason reason;
+  final AiQuotaRejection? rejection;
 }
 
 // ─── Provider ──────────────────────────────────────────────
@@ -161,13 +168,13 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
   /// [audioItem] 要转录的音频项。
   /// [language] 转录语言 ('en' 或 'multi')。
   /// [accessToken] Supabase 登录态 token，用于访问受保护的 v2 转录 API。
-  /// [autoMergeShortSentences] 是否自动合并短句（默认开启）。关闭时后端返回
+  /// [autoMergeShortSentences] 是否自动合并短句（默认关闭）。关闭时后端返回
   /// provider 原生未合并分句（句子更短）。
   Future<void> startTranscription(
     AudioItem audioItem,
     String language, {
     required String accessToken,
-    bool autoMergeShortSentences = true,
+    bool autoMergeShortSentences = false,
   }) async {
     final audioId = audioItem.id;
 
@@ -194,7 +201,12 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
       // ── 步骤 1: 计算 SHA256 ──
       _updateState(audioId, const TranscriptionHashing());
       final docDir = await fileOps.getDataDir();
-      final fullPath = p.join(docDir.path, audioItem.audioPath);
+      final audioPath = audioItem.audioPath;
+      if (audioPath == null || audioPath.isEmpty) {
+        _updateState(audioId, const TranscriptionFailed(message: 'unknown'));
+        return;
+      }
+      final fullPath = p.join(docDir.path, audioPath);
       final finalAudioSha256 =
           audioItem.audioSha256 ?? await fileOps.computeSha256(fullPath);
       // 转录缓存 key（服务端）。始终用视频/原始文件指纹：同一视频在各平台 sha
@@ -210,6 +222,29 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
         ref
             .read(audioLibraryProvider.notifier)
             .updateAudioItem(audioItem.copyWith(audioSha256: finalAudioSha256));
+      }
+
+      // ── 步骤 1.5: 上传前先拉取服务端已有字幕（字幕记录或原始响应缓存） ──
+      // 命中即直接保存，跳过抽音轨、压缩、上传与提交；未命中再走完整流程。
+      final cachedTranscript = await _fetchExistingTranscript(
+        api: api,
+        sha256: transcriptionSha256,
+        language: language,
+        accessToken: accessToken,
+        mergeSentences: autoMergeShortSentences,
+      );
+      if (cancelToken.isCancelled) return;
+      if (cachedTranscript != null) {
+        // 与提交命中缓存一致：短暂延迟让进度动画有展示机会
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (cancelToken.isCancelled) return;
+        await _saveTranscriptAndFinish(
+          audioItem,
+          cachedTranscript,
+          language,
+          finalAudioSha256,
+        );
+        return;
       }
 
       // ── 步骤 2: 视频先抽音轨；超限时再压缩实际上传文件。 ──
@@ -340,6 +375,10 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
       // ── 步骤 3: 提交转录 ──
       _updateState(audioId, const TranscriptionProcessing(jobId: ''));
 
+      final durationSeconds = audioItem.totalDuration > 0
+          ? audioItem.totalDuration
+          : await getMediaDurationSeconds(audioPath);
+      if (cancelToken.isCancelled) return;
       final submitResp = await api.submitTranscription(
         sha256: transcriptionSha256,
         fileName: _displayFileNameForTranscription(audioItem, fullPath),
@@ -350,6 +389,7 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
         language: language,
         accessToken: accessToken,
         mergeSentences: autoMergeShortSentences,
+        durationSeconds: durationSeconds > 0 ? durationSeconds : null,
       );
 
       if (cancelToken.isCancelled) return;
@@ -391,14 +431,25 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
         '❌ 转录失败(Dio) | type=${e.type} status=${e.response?.statusCode} '
             'msg=${e.message ?? e.error} body=${e.response?.data}',
       );
-      // 后端本月免费额度用尽 → 交由 UI 引导订阅（区别于普通失败的重试提示）。
-      if (e.response?.statusCode == 402) {
-        // E7：后端 402 与本地 premium 分歧时回源对账（handler 内部判 isActive）。
-        ref.read(entitlementQuotaDivergenceHandlerProvider)('transcription');
-        final rejection = AiQuotaRejection.fromResponseData(e.response?.data);
+      // 后端额度拒绝交由 UI 根据套餐提示升级或等待重置。
+      if (AiQuotaRejection.isQuotaResponse(
+        e.response?.statusCode,
+        e.response?.data,
+      )) {
+        final responseData = e.response?.data;
+        final responseCode = responseData is Map ? responseData['code'] : null;
+        // 只有实际触顶才需要对账；套餐门禁和功能禁用不是权益分歧。
+        if (e.response?.statusCode == 402 &&
+            (responseCode == null || responseCode == 'quota_exceeded')) {
+          ref.read(entitlementQuotaDivergenceHandlerProvider)('transcription');
+        }
+        final rejection = AiQuotaRejection.fromResponseData(responseData);
         _updateState(
           audioId,
-          TranscriptionQuotaExceeded(reason: rejection.reason),
+          TranscriptionQuotaExceeded(
+            reason: rejection.reason,
+            rejection: rejection,
+          ),
         );
         return;
       }
@@ -467,6 +518,55 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
 
   // ─── 内部方法 ──────────────────────────────────────────
 
+  /// 上传前向服务端拉取已有字幕。
+  ///
+  /// - 命中：返回字幕（服务端按缓存计费，同一份字幕对同一用户只扣一次）。
+  /// - 404（音频或字幕不存在）：返回 null，继续上传 + 提交流程。
+  /// - 额度拒绝、登录失效、取消：向上抛出，由 [startTranscription] 统一处理。
+  /// - 其他错误（网络、5xx）：记录后返回 null，不影响正常转录。
+  Future<TranscriptResult?> _fetchExistingTranscript({
+    required TranscriptionApiClient api,
+    required String sha256,
+    required String language,
+    required String accessToken,
+    required bool mergeSentences,
+  }) async {
+    try {
+      final transcript = await api.getTranscript(
+        sha256,
+        language,
+        accessToken: accessToken,
+        mergeSentences: mergeSentences,
+      );
+      AppLogger.log(
+        'Transcription',
+        'Step 1.5 已有字幕，跳过上传 | sha256=$sha256 language=$language '
+            'sentences=${transcript.sentences.length}',
+      );
+      return transcript;
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (e.type == DioExceptionType.cancel ||
+          status == 401 ||
+          AiQuotaRejection.isQuotaResponse(status, e.response?.data)) {
+        rethrow;
+      }
+      if (status == 404) {
+        AppLogger.log(
+          'Transcription',
+          'Step 1.5 无已有字幕，继续上传 | sha256=$sha256 language=$language',
+        );
+      } else {
+        AppLogger.log(
+          'Transcription',
+          '⚠️ Step 1.5 拉取已有字幕失败，继续上传 | sha256=$sha256 '
+              'type=${e.type} status=$status',
+        );
+      }
+      return null;
+    }
+  }
+
   void _updateState(String audioId, TranscriptionTaskState taskState) {
     state = Map.of(state)..[audioId] = taskState;
   }
@@ -513,6 +613,7 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
             transcriptionSha256,
             language,
             accessToken: accessToken,
+            jobId: jobId,
             mergeSentences: autoMergeShortSentences,
           );
           if (cancelToken.isCancelled) return;
@@ -537,7 +638,16 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
           return;
         }
       } on DioException catch (e) {
-        if (e.type == DioExceptionType.cancel) return;
+        if (cancelToken.isCancelled || e.type == DioExceptionType.cancel) {
+          return;
+        }
+        // 额度拒绝交给提交入口统一处理，避免轮询直到超时。
+        if (AiQuotaRejection.isQuotaResponse(
+          e.response?.statusCode,
+          e.response?.data,
+        )) {
+          rethrow;
+        }
         // 轮询中的网络错误不立即失败，继续重试（拦截器已记录详情）
         AppLogger.log(
           'Transcription',
@@ -568,6 +678,12 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
       audioItem,
       transcript,
     );
+    final alignedWords = transcript.words == null
+        ? null
+        : synchronizeWordTimestampsToSentenceBounds(
+            alignedSentences,
+            transcript.words!,
+          );
     final srtContent = generateSrtContent(alignedSentences);
     final stats = await getTranscriptStatsFromSrt(srtContent);
     // 异步间隙后 manager 可能已被 invalidate（如切库），过期则丢弃，不再访问 ref。
@@ -616,8 +732,8 @@ class TranscriptionTaskManager extends _$TranscriptionTaskManager {
     if (!ref.mounted) return;
 
     // 字幕内容 + 词级时间戳原子写入 DB（transcript_srt 列成为唯一真相源）
-    final wordsJson = (transcript.words != null && transcript.words!.isNotEmpty)
-        ? encodeWordTimestamps(transcript.words!)
+    final wordsJson = (alignedWords != null && alignedWords.isNotEmpty)
+        ? encodeWordTimestamps(alignedWords)
         : null;
     try {
       final audioDao = ref.read(audioItemDaoProvider);

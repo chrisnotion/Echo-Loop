@@ -1,4 +1,8 @@
 {
+  "pushSection": "Push notifications on this device",
+  "pushToggle": "Receive push notifications",
+  "pushDescription": "Allow study reminders and special offers on this device.",
+  "pushPending": "Change pending. Tap to retry.",
   "startupLocalDataErrorTitle": "Sorry, something went wrong",
   "startupLocalDataErrorMessage": "Your data couldn't load normally. Please retry. If the problem persists, contact us.",
   "startupLocalDataContactUs": "Contact us",
@@ -7,14 +11,9 @@
   "playbackFailedMessage": "Please try again later.",
   "@@locale": "en",
   "premiumTitle": "Echo Loop Premium",
-  "premiumTagline": "Unlimited AI to power your learning",
-  "aiQuotaExceededGenericTitle": "This month's free AI quota is used up",
-  "aiQuotaExceededTitle": "This month's free {feature} quota is used up",
-  "@aiQuotaExceededTitle": {
-    "placeholders": {
-      "feature": { "type": "String" }
-    }
-  },
+  "premiumTagline": "Enjoy AI. Learn worry-free.",
+  "premiumFairUseNote": "Fair use limits apply to prevent abuse and ensure a reliable experience for everyone. Normal learning is unaffected.",
+  "aiQuotaExceededGenericTitle": "Not enough AI credits",
   "aiQuotaFeatureTranslation": "AI translation",
   "aiQuotaFeatureAnalysis": "AI sentence analysis",
   "aiQuotaFeatureSenseGroup": "AI sentence chunking",
@@ -22,7 +21,25 @@
   "aiQuotaFeatureTranscription": "AI subtitle transcription",
   "aiQuotaFeatureChat": "AI assistant",
   "aiQuotaFeatureRetellReview": "AI retell review",
-  "aiQuotaExceededMessage": "Upgrade to Premium for unlimited AI quota and AI features.",
+  "aiQuotaExceededMessage": "Upgrade to continue using this AI feature.",
+  "aiQuotaCurrentPlan": "Current plan",
+  "aiQuotaPlusPlan": "Plus plan",
+  "aiQuotaFreePlan": "Free plan",
+  "aiQuotaPlanUnknown": "Plan unconfirmed",
+  "aiQuotaNextReset": "Next reset",
+  "aiQuotaFreePlanLimitMessage": "Upgrade to Plus for more AI credits.",
+  "aiQuotaWaitForResetMessage": "You can use AI again after your credits reset.",
+  "aiQuotaPaceTitle": "Use AI explanations on demand",
+  "aiQuotaPaceBody": "AI assistance has been used frequently lately. Turn off automatic display for items you use less often to reduce AI requests. You can still open them manually.",
+  "aiQuotaPaceHint": "Automatic display is off in Learning Settings. You can still open AI explanations manually.",
+  "aiQuotaPauseTitle": "AI assistance is taking a short break",
+  "aiQuotaPauseBody": "AI assistance has been paused due to frequent use. It will resume automatically.",
+  "aiQuotaResumeAt": "Resumes at",
+  "aiQuotaPauseMessage": "AI assistance is temporarily paused and will resume automatically.",
+  "aiQuotaPausedRecording": "Cloud recognition is paused. Your recording has been saved.",
+  "aiQuotaPaidMessage": "Please try again later.",
+  "aiQuotaPaidResetMessage": "AI assistance is paused until {resetDate}.",
+  "@aiQuotaPaidResetMessage": { "placeholders": { "resetDate": { "type": "String" } } },
   "aiQuotaUnsupportedGenericTitle": "The free plan doesn't support this AI feature",
   "aiQuotaUnsupportedTitle": "The free plan doesn't support {feature}",
   "@aiQuotaUnsupportedTitle": {
@@ -31,6 +48,8 @@
     }
   },
   "aiQuotaUnsupportedMessage": "Upgrade to unlock this feature and more AI features.",
+  "aiQuotaFeatureDisabledTitle": "This AI feature is currently disabled",
+  "aiQuotaFeatureDisabledMessage": "This feature is temporarily unavailable.",
   "aiQuotaExceededCta": "Upgrade to Premium",
   "aiQuotaExceededDismiss": "Got it",
   "aiQuotaExceededSubscribe": "Upgrade Now",
@@ -39,14 +58,17 @@
   "premiumEntryBadgeActive": "Premium",
   "premiumEntryBadgeUpgrade": "Upgrade",
   "premiumActive": "You're already on the Premium plan.",
-  "premiumBenefitTranslation": "Unlimited AI translations",
-  "premiumBenefitAnalysis": "Unlimited AI sentence analysis",
-  "premiumBenefitWordAnalysis": "Unlimited AI word and phrase explanations",
-  "premiumBenefitTranscription": "More AI subtitle transcriptions",
-  "premiumBenefitAiAssistant": "Unlimited AI assistant chats",
-  "premiumBenefitPrioritySupport": "Priority support",
-  "premiumBenefitSenseGroups": "Unlimited AI sentence chunking",
-  "premiumBenefitRetellReview": "Unlimited AI retell reviews",
+  "premiumBenefitTranslation": "AI Translation",
+  "premiumBenefitAnalysis": "AI Sentence Analysis",
+  "premiumBenefitWordAnalysis": "AI Vocabulary Explanation",
+  "premiumBenefitTranscription": "AI Subtitle Generation",
+  "premiumBenefitAiAssistant": "AI Chat Assistant",
+  "premiumBenefitPrioritySupport": "Priority Support",
+  "premiumBenefitMultiDeviceSync": "Multi-device sync",
+  "premiumBenefitSenseGroups": "AI Sentence Chunking",
+  "premiumBenefitRetellReview": "AI Retelling Assessment",
+  "premiumBenefitRealtimeSpeechRecognition": "Real-Time Speech Recognition",
+  "premiumBenefitPronunciationEvaluation": "AI Shadowing Assessment",
   "premiumSubscribe": "Subscribe",
   "premiumBuyOneYear": "Buy one year",
   "premiumStartTrial": "Start {days}-day free trial",
@@ -57,6 +79,22 @@
   },
   "premiumRestore": "Restore Purchases",
   "premiumManage": "Manage Subscription",
+  "cancellationSurveyTitle": "Why did you turn off auto-renewal?",
+  "cancellationSurveyBody": "Your membership stays active until {date}.",
+  "@cancellationSurveyBody": {
+    "placeholders": {
+      "date": { "type": "String" }
+    }
+  },
+  "cancellationSurveyAvoidAutoRenew": "I just don't want auto-renewal",
+  "cancellationSurveyTooExpensive": "It's too expensive",
+  "cancellationSurveyLowUsage": "I haven't been using it much",
+  "cancellationSurveyMissingFeature": "It's missing features or content I need",
+  "cancellationSurveyBadExperience": "I ran into problems or it's hard to use",
+  "cancellationSurveyOther": "Other",
+  "cancellationSurveyCommentHint": "Anything to add? (optional)",
+  "cancellationSurveySkip": "Skip",
+  "cancellationSurveySubmit": "Submit",
   "premiumCurrentPlan": "Current plan",
   "premiumPlanMonthly": "Monthly membership",
   "premiumPlanYearly": "Annual membership",
@@ -98,6 +136,7 @@
   "premiumUseWebCheckoutFallback": "Store payment not working? Use web checkout",
   "premiumUseStoreCheckout": "Continue with store payment",
   "premiumWebVerifying": "Waiting for payment to be confirmed…",
+  "premiumWebConfirmTimeout": "Payment not confirmed yet. If you've paid, your membership will activate shortly. Please don't pay again.",
   "premiumWebOpenFailed": "Couldn't open the checkout page. Please try again.",
   "premiumRefresh": "Refresh",
   "premiumRefreshStatus": "Refresh premium status",
@@ -371,22 +410,11 @@
   "collections": "Collections",
   "collection": "Collection",
   "createCollection": "Create Collection",
-  "newCollectionOptionTitle": "New Collection",
-  "newCollectionOptionDescription": "Add audio or video",
+  "newCollectionOptionTitle": "New Local Collection",
   "collectionName": "Collection Name",
   "enterCollectionName": "Enter collection name",
   "noCollectionsYet": "No collections yet",
   "tapToCreateCollection": "Tap + to create your first collection",
-  "deleteCollection": "Delete Collection",
-  "deleteCollectionConfirm": "Are you sure you want to delete \"{name}\"?",
-  "@deleteCollectionConfirm": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "deleteCollectionDeleteAudioHint": "Materials in this collection and their learning records will also be deleted. Materials that are also in other collections won't be affected.",
   "renameCollection": "Rename",
   "editCollection": "Edit",
   "editCollectionTitle": "Edit Collection",
@@ -406,6 +434,9 @@
   "sortDefault": "Default",
   "sortByOriginalDateAsc": "Oldest Released",
   "sortByOriginalDateDesc": "Latest Released",
+  "sortManual": "Manual Order",
+  "dragToReorder": "Drag to reorder",
+  "manualOrderSaveFailed": "Couldn't save the new order. Please try again.",
   "publishedOn": "Released {date}",
   "@publishedOn": {
     "placeholders": {
@@ -415,6 +446,10 @@
   "discoverEntryTitleA": "Discover Resources",
   "discoverEntrySubtitleA": "Podcasts, TOEFL, IELTS, CET-4/6, Interpreting...",
   "communityCollectionEmpty": "This collection has no audio yet",
+  "collectionContentLoading": "Loading content…",
+  "collectionContentLoadFailed": "Failed to load content. Pull down to retry.",
+  "collectionContentLoadFailedBadge": "Load failed",
+  "podcastRefreshFailedBadge": "Refresh failed",
   "communityCollectionAuthor": "By {nickname}",
   "@communityCollectionAuthor": {
     "placeholders": {
@@ -444,26 +479,15 @@
   "collectionNameEmpty": "Collection name cannot be empty",
   "collectionNameExists": "A collection with this name already exists",
   "addAudioToCollection": "Add Audio or Video",
-  "removeFromCollection": "Remove from Collection",
-  "removeFromCollectionConfirm": "Remove \"{name}\" from this collection?",
-  "@removeFromCollectionConfirm": {
+  "removeFromCollection": "Delete",
+  "deleteConfirmTitle": "Delete \"{name}\"?",
+  "@deleteConfirmTitle": {
     "placeholders": {
       "name": {
         "type": "String"
       }
     }
   },
-  "permanentlyDeleteAudio": "Permanently delete the audio(s)",
-  "permanentlyDeleteAudioHint": "Remove the audio(s) from all collections.",
-  "audioBelongsToCollections": "Also in: {names}",
-  "@audioBelongsToCollections": {
-    "placeholders": {
-      "names": {
-        "type": "String"
-      }
-    }
-  },
-  "audioNotInOtherCollections": "Not in any other collection \u2014 safe to delete.",
   "selectedCount": "{count} selected",
   "@selectedCount": {
     "placeholders": {
@@ -474,24 +498,14 @@
   },
   "selectAll": "Select All",
   "deselectAll": "Deselect All",
-  "removeFromCollectionBatch": "Remove {count} from collection",
-  "@removeFromCollectionBatch": {
+  "removeFromCollectionBatchConfirm": "{count, plural, =1{Delete 1 item?} other{Delete {count} items?}}",
+  "@removeFromCollectionBatchConfirm": {
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
   },
-  "permanentlyDeleteBatch": "Permanently delete {count} audio",
-  "@permanentlyDeleteBatch": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "permanentlyDeleteBatchHint": "Remove the audio(s) from all collections.",
-  "removeFromCollectionBatchHint": "Only remove from this collection; the audio files are kept.",
   "emptyCollection": "This collection has no content yet",
   "collectionSearchHint": "Search this collection",
   "collectionSearchEmpty": "No matching content",
@@ -614,18 +628,7 @@
   "noAudioItemsHint": "Import audio files to start practicing",
   "done": "Done",
   "sortAudio": "Sort",
-  "deleteAudioConfirm": "Permanently delete \"{name}\"?",
-  "@deleteAudioConfirm": {
-    "placeholders": {
-      "name": { "type": "String" }
-    }
-  },
-  "deleteAudioConfirmKeepFile": "Are you sure you want to delete \"{name}\"? The audio file is shared by other entries and will be kept.",
-  "@deleteAudioConfirmKeepFile": {
-    "placeholders": {
-      "name": { "type": "String" }
-    }
-  },
+  "deleteLearningDataKeepFileHint": "Learning records and saved sentences and vocabulary will also be deleted. This cannot be undone. The media file will be kept.",
   "uploadTranscript": "Upload Subtitles",
   "replaceTranscriptTitle": "Replace Subtitles",
   "replaceTranscriptMessage": "A subtitle file already exists. Do you want to replace it?",
@@ -759,6 +762,8 @@
   "listenAndRepeatRecognitionPermissionDenied": "Microphone or speech recognition permission is required.",
   "listenAndRepeatRecognitionUnavailable": "Speech recognition is unavailable on this device.",
   "listenAndRepeatRecognitionError": "Recognition error",
+  "recordingRatingFailed": "Couldn't score this. Your recording is saved.",
+  "recordingFailedRetry": "Recording failed. Please try again.",
   "listenAndRepeatRecordingOnly": "Recording",
   "listenAndRepeatCompleteTitle": "Listen & Repeat Complete",
   "exitListenAndRepeatTitle": "Exit Listen & Repeat?",
@@ -768,6 +773,7 @@
   "listenAndRepeatScopeLabel": "Repeat Scope",
   "listenAndRepeatScopeFullText": "Full Text",
   "listenAndRepeatScopeDifficultOnly": "Saved Only",
+  "listenAndRepeatNoDifficultYetHint": "No difficult sentences yet. Finish \"Listen sentence by sentence\" to mark some first, or set the repeat scope to \"Full Text\".",
   "listenAndRepeatNoSavedSentencesNoNeed": "No saved sentences",
   "listenAndRepeatBriefingSentenceCount": "{count} sentences",
   "@listenAndRepeatBriefingSentenceCount": {
@@ -864,12 +870,14 @@
   "retellPromptLanguageTranslation": "Translation",
   "retellPromptLanguageTranslationDesc": "Shows the AI translation instead of the English text, so you can retell in English from the translation.",
   "sentenceTranslationLoadFailed": "Translation failed. Tap to retry.",
-  "sentenceTranslationQuotaExceeded": "AI translation quota used up. Tap to subscribe.",
+  "sentenceTranslationQuotaExceeded": "Not enough AI credits. Tap to upgrade.",
   "retellSettingsTitle": "Retell Settings",
   "retellAutoPlaybackPromptTitle": "Auto-play your recording after retelling?",
   "retellAutoPlaybackPromptMessage": "When enabled, your recording plays automatically after each retelling so you can review your pronunciation right away. You can change this anytime in Settings.",
   "retellAutoPlaybackKeepOff": "Not Now",
   "retellAutoPlaybackEnable": "Enable",
+  "listenAndRepeatAutoPlaybackPromptTitle": "Auto-play your recording after shadowing?",
+  "listenAndRepeatAutoPlaybackPromptMessage": "When enabled, your recording plays automatically after you repeat each sentence so you can review your pronunciation right away. You can change this anytime in Settings.",
   "retellRepeatCount": "Repeat per segment",
   "retellPauseMode": "Pause between segments",
   "retellPassInfo": "Practiced {count}x",
@@ -912,47 +920,6 @@
   "exitReviewDifficultPracticeTitle": "Exit Practice?",
   "exitReviewDifficultPracticeConfirmMessage": "Your progress will be saved and you can continue next time.",
 
-  "speechRecognition": "Speech Recognition",
-  "speechRecognitionNotConfigured": "Not configured",
-  "speechRecognitionEnabled": "Enabled",
-  "speechRecognitionDisabled": "Disabled",
-  "speechRecognitionDescription": "Speech recognition powers practice ratings and future local transcription. Choose the model that fits your device.",
-  "asrEngine": "Speech Engine",
-  "asrBackendPlatform": "Apple AI",
-  "asrBackendPlatformDescription": "Use the built-in system speech recognition.No download needed",
-  "asrBackendOffline": "Echo Loop AI",
-  "asrBackendOfflineDescription": "Use the app's AI model. It works offline after downloading",
-  "asrModelFastDescription": "Fastest. Best for low-end devices.",
-  "asrModelBalancedDescription": "Balanced accuracy and speed.",
-  "asrModelAccurateDescription": "More accurate, but larger and slower.",
-  "localSpeechRecognition": "Local Speech Recognition",
-  "speechModelSize": "Model size: ~{size}",
-  "@speechModelSize": {
-    "placeholders": {
-      "size": { "type": "String" }
-    }
-  },
-  "speechModelApproxSize": "~{size}",
-  "@speechModelApproxSize": {
-    "placeholders": {
-      "size": { "type": "String" }
-    }
-  },
-  "speechModelReady": "Ready · {size}",
-  "@speechModelReady": {
-    "placeholders": {
-      "size": { "type": "String" }
-    }
-  },
-  "speechModelStatusReady": "Ready",
-  "speechModelStatusNeedsDownload": "Download",
-  "speechModelDownloading": "Downloading... {progress}",
-  "@speechModelDownloading": {
-    "placeholders": {
-      "progress": { "type": "String" }
-    }
-  },
-  "speechModelDownloadFailed": "Download failed. Tap to retry.",
   "downloadErrorStorage": "Not enough storage. Free up space and retry.",
   "downloadErrorNetwork": "Network error. Check your connection and retry.",
   "downloadErrorCorrupted": "Downloaded file verification failed. Please retry.",
@@ -970,39 +937,8 @@
       "size": { "type": "String" }
     }
   },
-  "speechRecognitionRequiredMessage": "Speech recognition is used to automatically evaluate your pronunciation and retelling. A model download is required before starting.",
-  "asrModelDownloadRequiredTitle": "Speech Recognition Model Required",
-  "asrModelDownloadEstimate": "Estimated download: ~{size}",
-  "@asrModelDownloadEstimate": {
-    "placeholders": {
-      "size": { "type": "String" }
-    }
-  },
-  "asrModelDownloadSettingsHint": "You can also choose another speech recognition model in Settings.",
-  "asrModelDownloadingTitle": "Downloading Speech Recognition Model",
-  "asrModelDownloadingMessage": "Estimated download: ~{size}",
-  "@asrModelDownloadingMessage": {
-    "placeholders": {
-      "size": { "type": "String" }
-    }
-  },
-  "asrModelDownloadProgress": "{progress} complete",
-  "@asrModelDownloadProgress": {
-    "placeholders": {
-      "progress": { "type": "String" }
-    }
-  },
-  "asrModelDownloadFailedTitle": "Speech Recognition Model Download Failed",
-  "asrModelDownloadFailedMessage": "The download did not finish. Estimated download: ~{size}",
-  "@asrModelDownloadFailedMessage": {
-    "placeholders": {
-      "size": { "type": "String" }
-    }
-  },
-  "asrDownloadModel": "Download model",
-  "later": "Later",
-  "speechRecognitionNotEnabled": "Voice recognition not enabled. Enable in Settings.",
   "retryDownload": "Retry",
+  "later": "Later",
 
   "developer": "Developer",
   "developerOptionsEnabled": "Developer options enabled",
@@ -1017,20 +953,7 @@
   "manageSubtitles": "Manage Subtitles",
   "localUpload": "Local Upload",
   "aiTranscription": "Cloud Transcription",
-  "aiTranscriptionSubtitle": "Higher accuracy, needs network + sign-in",
-  "offlineTranscription": "On-Device Transcription",
-  "offlineTranscriptionSubtitle": "Offline, private, no sign-in",
-  "transcriptionModelTier": "Recognition model",
-  "localTranscriptionDecoding": "Decoding audio...",
-  "localTranscriptionForegroundHint": "Keep the app open and on-screen until it finishes — transcription pauses if you switch apps or lock the screen.",
-  "localTranscriptionProgressPercent": "{percent}% done",
-  "@localTranscriptionProgressPercent": {
-    "placeholders": { "percent": { "type": "int" } }
-  },
-  "localTranscriptionModelRequiredMessage": "On-device transcription requires downloading the {modelName} speech model once (offline afterwards).",
-  "@localTranscriptionModelRequiredMessage": {
-    "placeholders": { "modelName": { "type": "String" } }
-  },
+  "aiTranscriptionSubtitle": "Higher accuracy",
   "deleteSubtitle": "Delete Subtitles",
   "startTranscription": "Start Transcription",
   "alreadyTranscribedWithOption": "Already transcribed with this option",
@@ -1039,6 +962,7 @@
   "transcriptionProcessing": "Transcribing...",
   "transcriptionComplete": "Complete!",
   "transcriptionFailed": "Transcription failed",
+  "realtimeAsrUnavailable": "Real-time transcription could not connect. Please try again.",
   "transcriptionErrorConnection": "Unable to connect to server",
   "transcriptionErrorTimeout": "Request timed out, please retry",
   "transcriptionErrorServer": "Please check the audio and try again later",
@@ -1064,11 +988,12 @@
   "languageAutoDetect": "Auto Detect",
   "mixedLanguageNotSupported": "Mixed-language audio is not supported yet",
   "selectLanguage": "Select Language",
-  "autoMergeShortSentences": "Auto-merge short sentences",
-  "autoMergeShortSentencesHint": "Targets 4-7s; turn off to keep shorter sentences",
+  "autoMergeShortSentences": "Merge short sentences",
+  "autoMergeShortSentencesHint": "Targets 3-7s",
   "overwriteExistingSubtitle": "Overwrite existing subtitles?",
   "overwriteExistingSubtitleMessage": "This will replace the current subtitles. Continue?",
   "overwrite": "Overwrite",
+  "importCloudSubtitle": "Import from cloud drive",
   "downloadPodcastSubtitle": "Download Podcast Subtitles",
   "downloadPodcastSubtitleSubtitle": "Provided by the podcast, no transcription needed",
   "podcastTranscriptReminderTitle": "Podcast subtitles may be inaccurate",
@@ -1188,6 +1113,13 @@
   "undo": "Undo",
   "favoritesSaveVocabulary": "Save",
   "favoritesUnsaveVocabulary": "Unsave",
+  "favoritesEditVocabulary": "Edit",
+  "favoritesEditVocabularyLabel": "Display text",
+  "favoritesEditVocabularyEmpty": "Text cannot be empty",
+  "favoritesEditVocabularyTooLong": "Up to {max} characters",
+  "@favoritesEditVocabularyTooLong": {
+    "placeholders": { "max": { "type": "int" } }
+  },
   "favoritesAiLookup": "AI",
 
   "bookmarkReviewTitle": "Review Saved Sentences",
@@ -1224,6 +1156,33 @@
   "bookmarkReviewShowNextReviewTime": "Show next review time",
   "favoriteReviewAutoPlayFront": "Auto-play front",
   "favoriteReviewAutoPlayBack": "Auto-play back",
+  "favoriteReviewAdvanceMode": "Review mode",
+  "favoriteReviewAdvanceModeManual": "Manual",
+  "favoriteReviewAdvanceModeAuto": "Auto",
+  "favoriteReviewAutoAdvancePromptTitle": "Auto-advance favorite reviews?",
+  "favoriteReviewAutoAdvancePromptMessage": "When enabled, cards automatically flip and advance. You can adjust this anytime in Review Settings.",
+  "favoriteReviewAutoAdvanceDelay": "Wait Time",
+  "favoriteReviewAutoAdvanceDelayHint": "Delay before the next automatic action",
+  "favoriteReviewAutoAdvanceDelaySeconds": "{seconds}s",
+  "@favoriteReviewAutoAdvanceDelaySeconds": {
+    "placeholders": { "seconds": { "type": "int" } }
+  },
+  "favoriteReviewAutoAdvanceCountdown": "Runs automatically when the countdown ends",
+  "favoriteReviewLearnAhead": "Learn ahead",
+  "favoriteReviewLearnAheadHint": "Review upcoming cards early after finishing other cards",
+  "favoriteReviewLearnAheadOff": "Off",
+  "favoriteReviewLearnAheadMinutes": "{minutes} min",
+  "@favoriteReviewLearnAheadMinutes": {
+    "placeholders": { "minutes": { "type": "int" } }
+  },
+  "studyFavoriteSentences": "Saved Sentences",
+  "studyFavoriteVocabulary": "Saved Words",
+  "favoriteReviewStudyPageMinDueCount": "Show on Study page",
+  "favoriteReviewStudyPageMinDueCountHint": "Saved sentences and vocabulary each appear once this many are due",
+  "favoriteReviewStudyPageMinDueCountValue": "{count} due",
+  "@favoriteReviewStudyPageMinDueCountValue": {
+    "placeholders": { "count": { "type": "int" } }
+  },
   "favoriteReviewShowVocabularyOnFront": "Show vocabulary on front",
   "favoriteReviewShowWordDefinitionOnFront": "Show definition on front",
   "favoriteReviewShowWordDefinitionOnFrontHint": "Words only",
@@ -1281,7 +1240,11 @@
   "wordAiCollocations": "Collocations",
   "wordAiUsage": "Usage Notes",
   "wordAiWordFamily": "Word Family",
-  "storage": "Other",
+  "storage": "Data & Storage",
+  "other": "Other",
+  "aboutEchoLoop": "About Echo Loop",
+  "helpAndSupport": "Help & Support",
+  "appInformation": "App Information",
   "clearCache": "Clear Cache",
   "clearCacheConfirm": "This clears temporary cache to free up space. Your learning records and favorites are not affected, and data is regenerated when needed. Continue?",
   "clearCacheSuccess": "Cache cleared",
@@ -1298,8 +1261,19 @@
   "autoCompletedNoDifficultReview": "0 saved sentence, skipped",
   "termsOfService": "Terms of Service",
   "privacyPolicy": "Privacy Policy",
-  "writeFeedback": "Write Feedback",
-  "rateUs": "Rate Us",
+  "feedback": "Feedback & Suggestions",
+  "feedbackHint": "Share your suggestions or describe any issues you've encountered.",
+  "feedbackAdd": "Add attachments",
+  "feedbackPrivacy": "Up to 10 attachments, 100 MB in total.",
+  "feedbackLogin": "Sign in to send feedback",
+  "feedbackSubmit": "Send feedback",
+  "feedbackSubmitting": "Submitting…",
+  "feedbackSuccess": "Thanks for your feedback!",
+  "feedbackFailed": "Submission failed. Please try again.",
+  "feedbackInvalid": "Check file access, count and size.",
+  "feedbackEmailHint": "You can also email us",
+  "rateOnAppStore": "Rate on the App Store",
+  "rateOnGooglePlay": "Rate on Google Play",
   "joinCommunity": "Join Community",
   "aboutCommunity": "Join Community",
   "joinCommunityInviteSubtitle": "Learn, ask, and share",
@@ -1405,13 +1379,13 @@
   "chartLegendOtherHint": "Thinking, pauses, etc.",
 
   "reminderSettings": "Review Reminder",
-  "savedReviewReminderSection": "\u2018Saved\u2019 Review Reminder",
-  "savedReviewReminderToggle": "Saved Content Reminder",
+  "savedReviewReminderSection": "Favorites Review",
+  "savedReviewReminderToggle": "Daily Reminder",
   "savedReviewReminderTime": "Daily Reminder Time",
-  "savedReviewReminderDescription": "Review saved content during commute or before bed for best results",
-  "audioReviewReminderSection": "Audio Review Reminder",
-  "audioReviewReminderToggle": "Audio Due Reminder",
-  "audioReviewReminderDescription": "Get notified when it's time to review, helping you stay on track",
+  "savedReviewReminderDescription": "Get a daily reminder to review your saved sentences and words.",
+  "audioReviewReminderSection": "Audio & Video Review",
+  "audioReviewReminderToggle": "Due Reminder",
+  "audioReviewReminderDescription": "Get notified when an audio or video is due for review.",
 
   "notificationPromptTitle": "Lock in what you've learned",
   "notificationPromptBody": "Memory sticks when you review at the right moments. We'll nudge you only when it matters.",
@@ -1521,39 +1495,7 @@
     "description": "Dismiss button for the first-time PDF export reminder"
   },
 
-  "exportData": "Export Data",
-  "importing": "Importing...",
   "exportSuccess": "Export complete",
-  "downloadSuccess": "Download complete",
-  "importSuccess": "Import complete",
-  "backupTime": "Backup time",
-  "backupVersion": "App version",
-  "backupFileCount": "Media files",
-  "backupSize": "Total size",
-  "importIncompatible": "This backup was created with a newer version of the app. Please update the app first.",
-  "importInvalidFile": "Invalid backup file",
-  "exportingDatabase": "Exporting database...",
-  "exportingPreferences": "Exporting preferences...",
-  "exportingMedia": "Exporting media files...",
-  "exportingPacking": "Packing backup file...",
-  "importingExtracting": "Extracting backup...",
-  "importingMedia": "Restoring media files...",
-  "importingDatabase": "Restoring database...",
-  "importingPreferences": "Restoring preferences...",
-  "backupAndRestore": "Backup & Restore",
-  "backupData": "Back Up",
-  "restoreData": "Restore",
-  "backupReadyTitle": "Backup file is ready",
-  "backupFileName": "File name",
-  "restoreOverwriteTitle": "Overwrite and restore all data?",
-  "restoreOverwriteMessage": "This will overwrite learning data, settings, audio files, subtitles, and dictionaries on this device. This action cannot be undone.",
-  "restoreOverwriteAction": "Overwrite & Restore",
-  "exportingResources": "Backing up offline dictionaries...",
-  "importingResources": "Restoring offline dictionaries...",
-  "backupFailed": "Backup failed: {error}",
-  "@backupFailed": {"placeholders": {"error": {"type": "String"}}},
-  "restoreFailed": "Restore failed: {error}",
-  "@restoreFailed": {"placeholders": {"error": {"type": "String"}}},
 
   "activityCalendar": "Activity Calendar",
   "studyDurationNoRecords": "No study records",
@@ -1591,8 +1533,11 @@
   "senseGroupLoadFailed": "Chunking failed, please retry",
   "senseGroupSignInRequiredTitle": "Sign in to use AI features",
   "senseGroupSignInRequiredMessage": "Please sign in before using AI features.",
-  "senseGroupSyntheticTimingNoticeTitle": "Timing may be inaccurate",
-  "senseGroupSyntheticTimingNoticeMessage": "Playback timing for this chunk is estimated from your uploaded subtitles and may be inaccurate.",
+  "pronunciationSignInRequiredTitle": "Sign in to play audio",
+  "pronunciationSignInRequiredMessage": "Please sign in to play word or sentence audio.",
+  "lookupSignInRequiredTitle": "Sign in to look up words",
+  "lookupSignInRequiredMessage": "Dictionary lookup requires an account. Please sign in first.",
+  "senseGroupWordTimestampsMissing": "The imported subtitles have no word-level timestamps, so chunks can't be played. Try cloud transcription.",
   "transcriptionSignInRequiredTitle": "Sign in to use AI transcription",
   "transcriptionSignInRequiredMessage": "AI transcription uses the cloud transcription service. Sign in to transcribe audio with AI.",
   "senseGroupNotAvailable": "Chunk playback isn't available for this audio yet",
@@ -1768,6 +1713,7 @@
   "resetOnboardingDone": "Onboarding reset; please restart the app to retake the survey",
 
   "discoverCommunityCollections": "Discover Resources",
+  "discoverCategoryAll": "All",
   "discoverEmpty": "No curated collections yet",
   "discoverLoadFailed": "Failed to load, tap to retry",
   "discoverRetry": "Retry",
@@ -1789,19 +1735,20 @@
   "addToMyCollections": "Add to My Collections",
   "communityCollectionSignInRequiredTitle": "Sign in to add collections",
   "communityCollectionSignInRequiredMessage": "Sign in to add shared collections to My Collections and sync new files.",
+  "favoriteSignInRequiredTitle": "Sign in to save favorites",
+  "favoriteSignInRequiredMessage": "Favorites sync to your account. Sign in to save them.",
   "goLearn": "Start Practicing",
   "communityCollectionAdded": "Added",
-  "removeFromMyCollections": "Remove from My Collections",
+  "removeCollection": "Remove",
   "enrollSucceeded": "Added to My Collections",
   "enrollFailed": "Failed to add, please check your network and retry",
-  "removeCommunityConfirmTitle": "Remove \"{name}\"?",
-  "@removeCommunityConfirmTitle": {
+  "removeCollectionConfirmTitle": "Remove \"{name}\"?",
+  "@removeCollectionConfirmTitle": {
     "placeholders": {
       "name": {"type": "String"}
     }
   },
-  "removeCommunityConfirmMessage": "All media files, their subtitles, and learning records in this collection will be deleted. This cannot be undone.",
-  "removeCommunityConfirmConfirm": "Remove",
+  "deleteLearningDataHint": "Learning records and saved sentences and vocabulary will also be deleted. This cannot be undone.",
   "communityCollectionDeprecated": "This collection has been removed. You can still use the local copy.",
   "communityCollectionRefreshFailed": "Sync failed. Pull down to retry.",
   "communityFileUnavailable": "This file was removed from the shared collection",
@@ -1819,8 +1766,6 @@
     }
   },
   "updateCommunitySubtitle": "Update Subtitles",
-  "updateCommunitySubtitleConfirm": "Update subtitles?",
-  "updateCommunitySubtitleWarning": "Updating subtitles means replacing the local subtitles and clearing all saved sentences and learning progress of this media.",
   "communitySubtitleUpdated": "Subtitles updated",
   "communitySubtitleUpdateFailed": "Subtitles update failed, please retry",
   "downloadLoading": "Loading",
@@ -1874,7 +1819,6 @@
   "onboardingPermissionsHint": "To ensure the best experience, we'll request these permissions",
   "onboardingPermissionsNotification": "Notifications",
   "onboardingPermissionsMicrophone": "Microphone",
-  "onboardingPermissionsSpeech": "Speech recognition",
   "playbackSection": "Playback",
   "playbackSettings": "Playback Settings",
   "learningSection": "Learning",
@@ -1935,10 +1879,8 @@
   "autoShowAiSenseGroupsToggle": "AI Chunking",
   "autoPlayRetellRecordingToggle": "Auto-play retelling recording",
   "autoPlayRetellRecordingSubtitle": "After each retelling, automatically play your recording for pronunciation review",
-  "listenAndRepeatRatingToggle": "Show rating after each repeat",
-  "listenAndRepeatRatingSubtitle": "When off, recordings are kept but recognition and scoring are skipped",
-  "retellRatingToggle": "Show rating after each retelling",
-  "retellRatingSubtitle": "When off, your recording can still be played back, but scores aren't shown",
+  "autoPlayListenAndRepeatRecordingToggle": "Auto-play shadowing recording",
+  "autoPlayListenAndRepeatRecordingSubtitle": "After you repeat a sentence, automatically play your recording for pronunciation review",
   "autoSaveOnUnclearToggle": "Auto-save when marked Unclear",
   "autoSaveOnUnclearSubtitle": "When on, tapping \"Unclear\" in intensive listening saves the sentence",
   "unclearAutoSaveDialogTitle": "Auto-save unclear sentences",
@@ -1951,6 +1893,11 @@
   "retellSkippedSuffix": "Skipped",
   "skipSilenceTitle": "Auto-skip Silence",
   "skipSilenceDescription": "Skip long silences between sentences",
+  "playGapTitle": "Play Gaps Between Sentences",
+  "playGapDescription": "Play the picture and sound between sentences so the video does not jump",
+  "playGapVideoTitle": "Video materials",
+  "playGapAudioTitle": "Audio materials",
+  "skipSilenceTakenOverByPlayGap": "Replaced by gap playback for video and audio, so silence is not skipped",
   "wordHighlightTitle": "Highlight Words During Playback",
   "wordHighlightDescription": "Highlight each word as it is spoken in the original audio",
   "resumeFromSentenceStartTitle": "Replay from Sentence Start",
@@ -1974,8 +1921,6 @@
   "speechPermDialogTitleRestricted": "Device Restricted",
   "speechPermItemMic": "Microphone",
   "speechPermItemMicDesc": "Record your speech for pronunciation evaluation",
-  "speechPermItemSpeech": "Speech Recognition",
-  "speechPermItemSpeechDesc": "Detect mispronounced words",
   "speechPermStatusPending": "Not granted",
   "speechPermStatusDenied": "Denied",
   "speechPermDeniedHint": "You once denied access. Please enable it in System Settings.",
@@ -1984,6 +1929,7 @@
   "speechPermActionOpenSettings": "Open Settings",
   "speechPermUnsupportedToast": "Recording is not supported on this platform",
   "authSignInTitle": "Sign in to Echo Loop",
+  "authBrowserSignInPending": "Finish signing in with your browser",
   "authContinueWithEmail": "Continue with Email Code",
   "authContinueWithApple": "Continue with Apple",
   "authContinueWithGoogle": "Continue with Google",
@@ -2056,6 +2002,7 @@
   "subtitleAddSentenceHere": "Add sentence",
   "subtitleNewSentenceHint": "Type the new sentence",
   "subtitleTextEditHint": "Enter to save · Esc to cancel",
+  "subtitleSplitAtCursor": "Split at cursor",
   "insertWordBefore": "Insert word before",
   "insertWordAfter": "Insert word after",
   "deleteWord": "Delete word",
@@ -2064,11 +2011,33 @@
   "discardSubtitleEditsTitle": "Discard changes?",
   "discardSubtitleEditsMessage": "Your subtitle changes have not been saved.",
   "discard": "Discard",
-  "importAudio": "Import Audio",
-  "importAudioFromFile": "Import from File",
-  "importAudioFromUrl": "Import from Link",
-  "importAudioFromUrlDescription": "Paste a direct audio link and download it",
-  "importAudioFromCloudDrive": "Import from Cloud Storage",
+  "importAudio": "Import Media",
+  "importAudioFromFile": "Import from Files",
+  "importVideoFromGallery": "Import from Gallery",
+  "selectVideo": "Select Video",
+  "pickVideoFailed": "Could not read the video. Check photo library access and try again.",
+  "importAudioFromCloudDrive": "Import from Cloud Drive",
+  "cloudBadge": "Cloud",
+  "cloudConnectHint": "Choose a folder to create a collection. New audio and video appear automatically. Files download only when you tap them.",
+  "cloudCreate": "Create from Cloud Drive",
+  "cloudSubscribe": "Subscribe to this folder",
+  "cloudRefreshHint": "Double-click the title to refresh",
+  "cloudEmpty": "No audio or video in this folder yet",
+  "cloudError": "Could not read the cloud folder. Try again later.",
+  "cloudConnected": "Connected",
+  "cloudDisconnected": "Disconnected",
+  "cloudBoundAccount": "Linked account",
+  "cloudLoginHint": "Sign in to Baidu Netdisk with the account below. A different account cannot replace it.",
+  "cloudDisconnectHint": "All Baidu Netdisk collections on this device will stop syncing. Downloaded files will stay on this device.",
+  "cloudDisconnectFailed": "Could not disconnect. Try again.",
+  "cloudWrongLogin": "Wrong account. Sign in with the account below.",
+  "cloudReconnect": "Connect the Baidu Netdisk account used to create this collection.",
+  "cloudNetwork": "Could not connect to the drive. Check your network and retry.",
+  "cloudMissingFolder": "Folder not found. Check whether it was moved or deleted.",
+  "cloudRateLimited": "Too many requests. Try again later.",
+  "cloudAccountChanged": "Switch back to the account used to create this collection.",
+  "cloudAuthFailed": "Authorization incomplete. Reconnect Baidu Netdisk.",
+  "removeCloudCollectionHint": "Learning records and saved sentences and vocabulary will also be deleted. This cannot be undone. Files in your cloud drive won't be affected.",
   "baiduNetdisk": "Baidu Netdisk",
   "baiduNetdiskAllFiles": "All Files",
   "baiduNetdiskWaitingAuthorization": "Waiting for Baidu authorization...",
@@ -2096,20 +2065,11 @@
       "subtitleCount": {"type": "int"}
     }
   },
-  "audioUrlLabel": "Audio link",
-  "audioUrlHint": "https://example.com/audio.mp3",
-  "pasteAudioLink": "Paste Link",
-  "audioClipboardNoValidLink": "Clipboard does not have a valid link",
-  "downloadAndImportAudio": "Download and Import",
-  "audioUrlInvalid": "Enter a valid audio link",
   "audioUrlUnsupported": "This link is not a supported audio format",
-  "audioUrlNotDirectAudio": "This link is not a direct audio file",
-  "audioUrlDuplicate": "An audio file with this name already exists",
   "audioDownloadFailed": "Failed to download audio",
   "audioDownloadInProgress": "Downloading",
   "audioQueued": "Queued",
   "audioNotDownloaded": "Not downloaded",
-  "audioDownloaded": "Downloaded",
   "audioDownloading": "Downloading",
   "baiduImportedToLibrary": "Imported to library",
   "baiduImportedToCollections": "Imported to: {names}",
@@ -2120,12 +2080,13 @@
   "baiduDisconnectActiveMessage": "{count} file(s) are downloading or queued. Disconnecting will cancel them.",
   "@baiduDisconnectActiveMessage": {"placeholders": {"count": {"type": "int"}}},
   "mediaQueued": "Queued...",
+  "mediaNotDownloadedTapToDownload": "Not downloaded yet. Tap here to download.",
+  "mediaFailedTapToRetry": "Download failed. Tap here to retry.",
   "audioImportComplete": "Import complete",
   "audioImportCanceled": "Audio import canceled",
   "cancelDownload": "Cancel Download",
 
   "subscribePodcast": "Subscribe Podcast",
-  "subscribePodcastOptionDescription": "Add with Apple Podcasts or RSS",
   "podcastUrlLabel": "Apple Podcasts or RSS URL",
   "podcastUrlHint": "https://podcasts.apple.com/... or https://…/feed.xml",
   "podcastSearchHint": "Search podcasts or paste a link",
@@ -2146,12 +2107,6 @@
     "placeholders": { "name": { "type": "String" } }
   },
   "podcastRefreshFeed": "Refresh Feed",
-  "podcastUnsubscribe": "Unsubscribe",
-  "podcastUnsubscribeConfirmTitle": "Unsubscribe from {name}?",
-  "@podcastUnsubscribeConfirmTitle": {
-    "placeholders": { "name": { "type": "String" } }
-  },
-  "podcastUnsubscribeConfirmMessage": "All episodes and downloaded audio files in this collection will be deleted.",
   "podcastFeedInfo": "Feed Info",
   "podcastDetails": "Details",
   "podcastEpisodeMeta": "Episode Info",
@@ -2172,58 +2127,15 @@
   "podcastEnclosureUrl": "Audio URL",
   "soundEffects": "Sound Effects",
   "soundSettings": "Sound",
-  "ttsSettings": "Text-to-Speech",
-  "ttsSettingsDescription": "Choose the speech engine and accent used when reading words and example sentences aloud.",
-  "ttsEngine": "Speech Engine",
-  "ttsEnginePlatform": "System Speech",
-  "ttsEnginePlatformApple": "Apple AI",
-  "ttsEnginePlatformDescription": "Built into your device. Fast, no download required, average quality.",
-  "ttsEngineEchoLoop": "Echo Loop AI (Advanced)",
-  "ttsEngineEchoLoopDescription": "Best sound quality. Needs a model download; recommended for high-performance devices.",
-  "ttsEnginePiper": "Echo Loop AI (Balanced)",
-  "ttsEnginePiperDescription": "Natural, smooth sound. Needs a model download; recommended for mid-range devices.",
-  "ttsEngineEdge": "Edge TTS",
-  "ttsEngineEdgeDescription": "Uses Microsoft Neural voices for natural speech. Requires an internet connection.",
   "edgeTtsUnavailableTitle": "Edge Online Voice unavailable",
   "edgeTtsUnavailableNetworkMessage": "You're offline. Edge Online Voice needs an internet connection. Check your network and try again, or choose another speech engine in Settings.",
   "edgeTtsUnavailableServiceMessage": "Edge Online Voice is temporarily unavailable. You can choose another speech engine in Settings.",
   "edgeTtsUnavailableDismiss": "OK",
-  "ttsModel": "Model",
-  "ttsModelHighQuality": "High quality",
-  "ttsModelHighQualityDescription": "Best sound at acceptable speed. About 300 MB.",
-  "ttsModelLite": "Lightweight",
-  "ttsModelLiteDescription": "Small and memory-friendly for low-end devices, but slower. About 100 MB.",
-  "ttsModelRecommended": "Recommended",
-  "ttsModelNotDownloaded": "Not downloaded",
-  "ttsModelDownloadRequiredTitle": "Speech Synthesis Model Required",
-  "ttsModelDownloadIntro": "This voice needs a one-time model download.",
-  "ttsModelDownloadEstimate": "Estimated download: ~{size}",
-  "ttsModelDownloadSettingsHint": "You can also choose another speech model in Settings.",
-  "ttsModelDownloadingTitle": "Downloading Speech Synthesis Model",
-  "ttsModelDownloadingMessage": "Estimated download: ~{size}",
-  "ttsModelDownloadProgress": "{progress} complete",
-  "ttsModelDownloadFailedTitle": "Speech Synthesis Model Download Failed",
-  "ttsModelDownloadFailedMessage": "The download did not finish. Estimated download: ~{size}",
-  "ttsDownloadModel": "Download model",
-  "ttsAccent": "Accent",
-  "ttsAccentUs": "American",
-  "ttsAccentUk": "British",
-  "ttsAccentHint": "(Some devices don't distinguish American from British)",
-  "ttsVoice": "Voice",
-  "ttsVoiceFemale": "Female",
-  "ttsVoiceMale": "Male",
-  "ttsDeleteModel": "Delete model",
-  "ttsDeleteModelConfirm": "Delete the Echo Loop voice model? You can re-download it anytime.",
-  "ttsCancelDownload": "Cancel",
-  "ttsDownloadedModelsTitle": "Downloaded Echo Loop models",
-  "ttsDownloadedModelsDesc": "Not in use · {size}",
   "@ttsDownloadedModelsDesc": {
     "placeholders": {
       "size": { "type": "String" }
     }
   },
-  "asrDeleteAllModelsConfirm": "Delete all downloaded Echo Loop speech recognition models? You can re-download them anytime.",
-  "asrDownloadedModelsTitle": "Downloaded speech recognition models",
   "asrDownloadedModelsDesc": "Not in use · {size}",
   "@asrDownloadedModelsDesc": {
     "placeholders": {
@@ -2302,7 +2214,6 @@
   "chatEmptyGreeting": "Ask me anything about this sentence.",
   "chatErrorNetwork": "Network unavailable. Tap to retry.",
   "chatErrorGenerate": "Generation failed. Tap to retry.",
-  "chatUpgrade": "Upgrade",
   "chatSignInTitle": "Sign in required",
   "chatSignInMessage": "Sign in to use the AI Assistant.",
   "chatScrollToBottom": "Scroll to bottom",
@@ -2357,8 +2268,6 @@
   "videoNoTranscript": "No transcript",
   "videoRetry": "Retry",
   "pronunciationPlay": "Play pronunciation",
-  "collapseSidebar": "Collapse sidebar",
-  "expandSidebar": "Expand sidebar",
   "audioDetailTitle": "File details",
   "audioDetailDescription": "Description",
   "audioDetailDifficulty": "Difficulty",
@@ -2383,38 +2292,6 @@
   "profileSaveFailed": "Couldn't save your profile. Please try again.",
   "profileImageUnsupported": "This image can't be used. Try a JPEG, PNG or WebP photo.",
   "profileLoadFailed": "Couldn't load your profile. Tap to retry.",
-  "usageTitle": "Usage & limits",
-  "usageEntryTitle": "This month's usage",
-  "usageEntrySubtitle": "See progress for each feature",
-  "usagePlanFree": "Free plan",
-  "usageMonthlyQuota": "{month} quota",
-  "@usageMonthlyQuota": {
-    "placeholders": {
-      "month": {"type": "String"}
-    }
-  },
-  "usageResetsOn": "Resets {date}",
-  "@usageResetsOn": {
-    "placeholders": {
-      "date": {"type": "String"}
-    }
-  },
-  "usagePercentLabel": "{percent}%",
-  "@usagePercentLabel": {
-    "placeholders": {
-      "percent": {"type": "String"}
-    }
-  },
-  "usageUnlimited": "Unlimited",
-  "usageLoadFailed": "Couldn't load usage. Tap to retry.",
-  "usageFeatureDictionary": "AI Lookup",
-  "usageFeatureTranslate": "AI Translation",
-  "usageFeatureAnalyze": "AI Analysis",
-  "usageFeatureSenseGroups": "AI Chunking",
-  "usageFeatureTranscription": "AI Transcription",
-  "usageFeatureChat": "AI Chat",
-  "usageFeatureRetellReview": "AI Retell Review",
-  "usageFeatureTts": "AI Text-to-Speech",
   "autoShowDailyShareToggle": "Auto-show Today’s Moment",
   "autoShowDailyShareSubtitle": "Automatically show your card when returning to Study after reaching your daily goal",
   "shareCardTitle": "Today’s Moment",
@@ -2587,5 +2464,190 @@
   "mediaTrimFailureCancelled": "Saving cancelled",
   "mediaTrimFailureUnexpected": "Something went wrong. Please try again.",
   "audioMenuExport": "Export",
-  "audioMenuMoreActions": "More actions"
+  "audioMenuMoreActions": "More",
+  "listenAndRepeatRecognitionQuotaExceeded": "Not enough AI credits. Recording saved.",
+  "listenAndRepeatRecognitionAuthRequired": "Sign in to use cloud recognition. Recording saved.",
+  "listenAndRepeatSignInRequiredTitle": "Sign in to use cloud recognition",
+  "listenAndRepeatSignInRequiredMessage": "Shadowing and retelling scores use cloud recognition. Sign in to get your score.",
+  "aiQuotaFeatureListenRepeat": "Cloud recognition",
+  "userSyncTitle": "Enable sync",
+  "userSyncDeferredSetupHint": "Continue later from Settings.",
+  "userSyncStartFromSettings": "Start sync",
+  "userSyncResetStateTitle": "Reset sync state",
+  "userSyncResetStateMessage": "This clears sync progress and pending uploads on this device, keeps local data, and starts sync setup again. Changes that have not reached the cloud will be lost.",
+  "userSyncResetStatePending": "{count} unsent changes will be discarded.",
+  "@userSyncResetStatePending": { "placeholders": { "count": { "type": "int" } } },
+  "userSyncResetStateConfirm": "Reset",
+  "userSyncResetStateDone": "Sync state reset. Sync is initializing again.",
+  "userSyncResetStateFailed": "Could not reset sync state. Check the logs.",
+  "userSyncScope": "Subscriptions and learning data for shared collections, podcasts, and cloud drive collections sync; local collections do not. Connect the cloud drive on each device to download its files.",
+  "favoriteSentenceTextPending": "Open and download the material and its subtitles to show this sentence",
+  "userSyncCloud": "Use cloud subscriptions",
+  "userSyncMerge": "Merge both",
+  "userSyncLocal": "Use this device",
+  "userSyncStart": "Start syncing",
+  "userSyncLater": "Later",
+  "userSyncFailed": "Sync failed. Retry, or update the app if the protocol is unsupported.",
+  "userSyncCollectionPending": "Shared collection (details pending)",
+  "userSyncSettingsTitle": "Multi-device sync",
+  "userSyncSettingsOn": "On",
+  "userSyncSettingsOff": "Off",
+  "userSyncMasterSwitchTitle": "Sync across devices",
+  "userSyncMasterSwitchSubtitle": "Sync data across devices signed in to the same account",
+  "userSyncMembersOnlySubtitle": "A Plus feature. Upgrade to sync across your devices",
+  "userSyncMembersOnlyTitle": "Multi-device sync is a Plus feature",
+  "userSyncMembersOnlyMessage": "Upgrade to Plus to sync subscriptions, favorites, learning progress, and study time across your devices.",
+  "userSyncViewMembership": "See Plus",
+  "userSyncSignInRequiredTitle": "Sign in to sync",
+  "userSyncSignInRequiredMessage": "Multi-device sync requires an account.",
+  "userSyncMembershipPaused": "Your Plus membership has ended, so sync is paused. It resumes when you renew.",
+  "userSyncContentSection": "What to sync",
+  "userSyncCategoryCollections": "Subscribed collections",
+  "userSyncCategoryCollectionsSubtitle": "Shared collections, podcasts, and cloud drive collections",
+  "userSyncCategoryFavorites": "Favorites",
+  "userSyncCategoryFavoritesSubtitle": "Sentences, words, phrases, and their review progress",
+  "userSyncCategoryLearningProgress": "Learning progress",
+  "userSyncCategoryStudyTime": "Study time",
+  "userSyncContentFooter": "Audio and saved sentences in local collections are not synced.",
+  "userSyncStatusSection": "Status",
+  "userSyncNeverSynced": "Not synced yet",
+  "userSyncNow": "Sync now",
+  "userSyncSyncingNow": "Syncing…",
+  "userSyncRetrying": "Sync failed. Retrying automatically.",
+  "userSyncIdentityHalted": "Sync is paused because this device's sync records do not match the cloud. Local data and unsent changes are kept.",
+  "userSyncSignInExpired": "Your sign-in has expired. Please sign in again.",
+  "userSyncSignOutPendingMessage": "Some learning data hasn't synced to the cloud yet. We recommend syncing before you sign out.",
+  "userSyncSyncAndSignOut": "Sync and sign out",
+  "userSyncSignOutDirectly": "Sign out anyway",
+  "userSyncSignOutSyncFailed": "Sync didn't finish. Check your connection and try again.",
+  "authWelcomeBackTitle": "Welcome back",
+  "authWelcomeBackSubtitle": "Sign in to continue learning English",
+  "authLastSignedInAccount": "Last signed-in account",
+  "authContinueSignIn": "Continue",
+  "authUseAnotherAccount": "Use another account",
+  "authSwitchAccountTitle": "Sign in with another account",
+  "authSwitchAccountMessage": "Continuing will clear all learning data on this device. Any data not synced to the cloud will be permanently lost. This action cannot be undone. You can then sign in with another account.",
+  "authSwitchAccountConfirm": "Erase and continue",
+  "authEraseLocalDataFailed": "Couldn't erase data on this device. Please try again.",
+  "authAccountMismatchTitle": "Switch account",
+  "authAccountMismatchMessage": "This account is different from the one you last signed in with ({account}). Continuing will erase all learning data on this device and restore it to a fresh install. This cannot be undone.",
+  "@authAccountMismatchMessage": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "authAccountMismatchConfirm": "Erase and continue",
+  "authAccountMismatchCancel": "Cancel sign-in",
+  "authResettingLocalData": "Erasing data on this device…",
+  "authResetLocalDataDone": "Switched accounts. Data on this device was erased.",
+  "authResetLocalDataFailed": "Couldn't erase data on this device. Signed out of the new account; please try again.",
+  "userSyncLastSynced": "Last synced: {time}",
+  "@userSyncLastSynced": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "englishLevelTitle": "English level",
+  "englishLevelRange": "{low}–{high}",
+  "@englishLevelRange": {
+    "placeholders": {
+      "low": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      }
+    }
+  },
+  "englishLevelCurrent": "Current level",
+  "englishLevelNotSet": "Not set",
+  "englishLevelNotSetTitle": "No English level yet",
+  "englishLevelNotSetHint": "Take a listening test (about 3–5 minutes), or set your level yourself.",
+  "englishLevelSourceAssessment": "From your listening test",
+  "englishLevelSourceManual": "Set by you",
+  "englishLevelSourceSelfAssessment": "Based on your own estimate",
+  "englishLevelLastAssessed": "Last tested: {date}",
+  "@englishLevelLastAssessed": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "englishLevelSetManually": "Set level myself",
+  "englishLevelManualTitle": "Choose your level",
+  "englishLevelManualHint": "Pick the description closest to what you can understand by ear.",
+  "englishLevelUpdated": "English level set to {level}",
+  "@englishLevelUpdated": {
+    "placeholders": {
+      "level": {
+        "type": "String"
+      }
+    }
+  },
+  "englishLevelTakeTest": "Take the test",
+  "englishLevelPreA1Description": "Can barely understand spoken English",
+  "englishLevelA1Description": "Can only understand simple words and short sentences",
+  "englishLevelA2Description": "Can understand slow, simple everyday conversations",
+  "englishLevelB1Description": "Can understand the main points of familiar topics",
+  "englishLevelB2Description": "Can understand fairly complex conversations and extended speech",
+  "englishLevelC1PlusDescription": "Can understand complex and unfamiliar topics, including details and implied meanings",
+  "levelAssessmentTitle": "Listening test",
+  "levelAssessmentStart": "Start test",
+  "levelAssessmentRestart": "Retake test",
+  "levelAssessmentSelfRatingTitle": "First, rate your own listening",
+  "levelAssessmentSelfRatingHint": "How much spoken English do you usually understand? Pick the closest option.",
+  "levelAssessmentSelfRatingNext": "Continue",
+  "levelAssessmentIntroTitle": "How the test works",
+  "levelAssessmentIntroListen": "Listen without subtitles",
+  "levelAssessmentIntroListenDetail": "Clips are about 5–20 seconds. You can play each one twice.",
+  "levelAssessmentIntroAnswer": "Answer one question",
+  "levelAssessmentIntroAnswerDetail": "Didn’t understand? Choose “I didn’t catch it” instead of guessing.",
+  "levelAssessmentIntroTime": "About 3–5 minutes",
+  "levelAssessmentExampleLabel": "Sample question",
+  "levelAssessmentExampleQuestion": "How is the speaker getting to work today?",
+  "levelAssessmentExampleOptionWalk": "On foot",
+  "levelAssessmentExampleOptionBus": "By bus",
+  "levelAssessmentExampleOptionCar": "By car",
+  "levelAssessmentRatingUnsure": "I’m not sure about my level",
+  "levelAssessmentUsePreA1": "Use this level",
+  "levelAssessmentTestAnyway": "Take the test anyway",
+  "levelAssessmentPlay": "Play audio",
+  "levelAssessmentPlaying": "Playing…",
+  "levelAssessmentPlaysLeft": "{count, plural, =1{1 play left} other{{count} plays left}}",
+  "@levelAssessmentPlaysLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "levelAssessmentPlaysUsed": "No plays left",
+  "levelAssessmentPlaybackFailed": "Couldn’t play the audio. Tap to try again; this play wasn’t counted.",
+  "levelAssessmentListenFirst": "The question appears after you’ve listened once.",
+  "levelAssessmentUnsure": "I didn’t catch it",
+  "levelAssessmentNext": "Next",
+  "levelAssessmentLoading": "Loading question",
+  "levelAssessmentLoadFailed": "Couldn’t load the question. Check your connection and try again.",
+  "levelAssessmentViewResult": "See result",
+  "levelAssessmentKeepGoing": "Keep going",
+  "levelAssessmentOfferTitle": "Your result is ready",
+  "levelAssessmentOfferMessage": "Answer a few more questions for a more accurate result.",
+  "levelAssessmentExitTitle": "Leave the test?",
+  "levelAssessmentExitMessage": "The test isn’t finished, so you won’t get a result yet.",
+  "levelAssessmentExitWithResultMessage": "Your result so far will be saved.",
+  "levelAssessmentExitResultSaved": "Test result saved",
+  "levelAssessmentExitSelfRatingSaved": "Test not finished. Using your own estimate for now.",
+  "levelAssessmentExitLevelKept": "Test not finished. Your level is unchanged.",
+  "levelAssessmentExitNotFinished": "Test not finished. Your level isn’t set yet.",
+  "levelAssessmentResultTitle": "Your listening level",
+  "levelAssessmentMoreAccurate": "Answer a few more questions for a more accurate result.",
+  "levelAssessmentSavedNote": "Saved as your English level. You can change it anytime in Me.",
+  "levelAssessmentContinue": "Answer a few more",
+  "levelAssessmentReminderTitle": "Find your English listening level",
+  "levelAssessmentReminderMessage": "Listen to a few short clips and answer multiple-choice questions. It takes about 3–5 minutes."
 }

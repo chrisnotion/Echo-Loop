@@ -55,6 +55,9 @@ class RepeatPracticePanel extends StatelessWidget {
   /// 录音按钮模式（由调用方根据录音状态计算）
   final RecordingButtonMode recordingMode;
 
+  /// 录音中此刻是否检测到人声
+  final bool isVoiceActive;
+
   /// 是否处于评估加载中
   final bool isProcessing;
 
@@ -97,9 +100,6 @@ class RepeatPracticePanel extends StatelessWidget {
   /// 评分阈值
   final RatingThresholds thresholds;
 
-  /// 是否显示评级/录音胶囊。
-  final bool showRatingBadge;
-
   /// 是否为当前录音 badge 提供 AI 复述评估入口。
   ///
   /// 默认关闭，跟读等其他复用页面不会显示该入口。
@@ -114,6 +114,7 @@ class RepeatPracticePanel extends StatelessWidget {
   const RepeatPracticePanel({
     super.key,
     this.recordingMode = RecordingButtonMode.idle,
+    this.isVoiceActive = false,
     this.isProcessing = false,
     this.currentAttempt,
     required this.l10n,
@@ -126,7 +127,6 @@ class RepeatPracticePanel extends StatelessWidget {
     this.ratingBadgeController,
     this.ratingPreviewControllerFactory,
     this.thresholds = RatingThresholds.listenAndRepeat,
-    this.showRatingBadge = true,
     this.showAiReviewButton = false,
     this.isAiReviewLoading = false,
     this.onAiReviewTap,
@@ -204,17 +204,21 @@ class RepeatPracticePanel extends StatelessWidget {
                             child: IgnorePointer(
                               ignoring: !hasBadge,
                               child: currentBadgeAttempt != null
-                                  ? SpeechRatingBadge(
-                                      l10n: l10n,
-                                      attempt: currentBadgeAttempt,
-                                      onBeforePlayback:
-                                          currentBadgeAttempt.hasRecording
-                                          ? onBeforePlayback
-                                          : null,
-                                      thresholds: thresholds,
-                                      controller: ratingBadgeController,
-                                      previewControllerFactory:
-                                          ratingPreviewControllerFactory,
+                                  ? Semantics(
+                                      identifier: 'recording-badge',
+                                      container: true,
+                                      child: SpeechRatingBadge(
+                                        l10n: l10n,
+                                        attempt: currentBadgeAttempt,
+                                        onBeforePlayback:
+                                            currentBadgeAttempt.hasRecording
+                                            ? onBeforePlayback
+                                            : null,
+                                        thresholds: thresholds,
+                                        controller: ratingBadgeController,
+                                        previewControllerFactory:
+                                            ratingPreviewControllerFactory,
+                                      ),
                                     )
                                   : const SizedBox.shrink(),
                             ),
@@ -362,15 +366,15 @@ class RepeatPracticePanel extends StatelessWidget {
   ///
   /// 只要有有效录音文件，就必须保留回放 badge。
   ///
-  /// 评分开启且 ASR 成功时显示评分；关闭评分或 ASR 失败时统一降级为
+  /// 识别成功时显示评分；识别失败时统一降级为
   /// `unavailable + filePath`，让 [SpeechRatingBadge] 显示「录音」胶囊。
   SpeechPracticeAttempt? get _badgeAttempt {
     final attempt = currentAttempt;
     if (attempt == null) return null;
     if (!attempt.hasRecording) {
-      return showRatingBadge && attempt.hasFinalFeedback ? attempt : null;
+      return attempt.hasFinalFeedback ? attempt : null;
     }
-    if (showRatingBadge && !attempt.isRecognitionFailure) {
+    if (!attempt.isRecognitionFailure) {
       return attempt.hasFinalFeedback ? attempt : null;
     }
     return attempt.copyWith(
@@ -409,7 +413,16 @@ class RepeatPracticePanel extends StatelessWidget {
 
     // 停顿中：录音按钮
     if (isInPause) {
-      return RecordingButton(mode: recordingMode, onTap: onRecordTap);
+      return Semantics(
+        identifier: 'recording-button',
+        button: true,
+        container: true,
+        child: RecordingButton(
+          mode: recordingMode,
+          isVoiceActive: isVoiceActive,
+          onTap: onRecordTap,
+        ),
+      );
     }
 
     return const SizedBox.shrink();
@@ -418,16 +431,35 @@ class RepeatPracticePanel extends StatelessWidget {
   /// 错误文案允许更高的状态槽位（避免英文提示在窄屏截断）。
   bool get _usesExpandedStatusSlot => currentAttempt?.errorMessage != null;
 
+  /// 失败提示文案。
+  ///
+  /// [SpeechPracticeAttempt.errorMessage] 是底层异常原文，只用于日志与判断是否提示，
+  /// 不能直接展示给用户。
+  String _failureText(SpeechPracticeAttempt attempt) =>
+      switch (attempt.status) {
+        SpeechPracticeAttemptStatus.noEnglishDetected =>
+          l10n.listenAndRepeatRecognitionNoEnglish,
+        SpeechPracticeAttemptStatus.authRequired =>
+          l10n.listenAndRepeatRecognitionAuthRequired,
+        SpeechPracticeAttemptStatus.quotaExceeded =>
+          attempt.quotaRejection?.isPaidPlan == true
+              ? l10n.aiQuotaPausedRecording
+              : l10n.listenAndRepeatRecognitionQuotaExceeded,
+        _ when attempt.hasRecording => l10n.recordingRatingFailed,
+        // 没有录音时左侧胶囊已显示具体原因（如缺少权限），这里只提示重试。
+        _ => l10n.recordingFailedRetry,
+      };
+
   /// 状态文字（录音提示 / 错误信息）
   Widget? _buildStatusText(BuildContext context) {
     if (!isInPause || isProcessing) return null;
 
-    final errorMessage = currentAttempt?.errorMessage;
-    if (errorMessage != null) {
+    final attempt = currentAttempt;
+    if (attempt != null && attempt.errorMessage != null) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Text(
-          errorMessage,
+          _failureText(attempt),
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.visible,

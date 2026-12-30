@@ -9,6 +9,7 @@ import '../analytics/analytics_providers.dart';
 import '../analytics/audio_event_params.dart';
 import '../analytics/models/event_names.dart';
 import '../features/usage/usage_event.dart';
+import '../features/user_sync/providers/audio_progress_sync_providers.dart';
 import '../features/usage/usage_providers.dart';
 import '../database/enums.dart';
 import '../database/providers.dart';
@@ -65,6 +66,16 @@ class LearningProgressState {
   /// 指定音频的完成集合（不存在返回空集合）。
   Set<String> completionsFor(String audioItemId) =>
       completionsByAudio[audioItemId] ?? const {};
+
+  /// 指定音频是否已开始学习。
+  ///
+  /// 大阶段内可乱序完成：先做完后续步骤时 currentSubStage 会回指入口步骤，
+  /// 仅看进度行会误判为「未开始」，因此同时参考真实完成记录。
+  bool isStarted(String audioItemId) {
+    final progress = progressMap[audioItemId];
+    if (progress == null) return false;
+    return progress.isStarted || completionsFor(audioItemId).isNotEmpty;
+  }
 }
 
 /// 学习进度管理 Provider
@@ -118,14 +129,48 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
   /// 无死循环风险。
   Future<void> _autoSkipRetellIfEnabled(String audioItemId) async {
     final settings = ref.read(learningSettingsProvider);
-    if (!settings.autoSkipRetell) return;
+    final current = state.progressMap[audioItemId];
+    if (!settings.autoSkipRetell) {
+      if (current != null && isRetellSubStage(current.currentSubStage)) {
+        AppLogger.log(
+          'LearningProgress',
+          '自动跳过复述未执行 audio=$audioItemId reason=setting_disabled '
+              'stage=${current.currentStage.key} '
+              'subStage=${current.currentSubStage.key}',
+        );
+      }
+      return;
+    }
     var safety = 0;
     while (safety++ < 100) {
       final p = state.progressMap[audioItemId];
       if (p == null || p.isCompleted) return;
       if (!isRetellSubStage(p.currentSubStage)) return;
+      final from = '${p.currentStage.key}:${p.currentSubStage.key}';
       final ok = await _doSkipCore(audioItemId, source: 'auto');
-      if (!ok) return; // 早返回（如已 completed 该 key、review 锁等）
+      if (!ok) {
+        final locked = p.isReviewLockedAt(ref.read(nowProvider)());
+        final key = '${p.currentStage.key}:${p.currentSubStage.key}';
+        final completed =
+            state.completionsByAudio[audioItemId]?.contains(key) ?? false;
+        AppLogger.log(
+          'LearningProgress',
+          '自动跳过复述被拦截 audio=$audioItemId stage=${p.currentStage.key} '
+              'subStage=${p.currentSubStage.key} reviewLocked=$locked '
+              'completedKey=$completed '
+              'skippedKey=${p.skippedSubStageKeys.contains(key)}',
+        );
+        return;
+      }
+      final updated = state.progressMap[audioItemId];
+      final to = updated == null
+          ? 'unknown'
+          : '${updated.currentStage.key}:${updated.currentSubStage.key}';
+      AppLogger.log(
+        'LearningProgress',
+        '自动跳过复述推进 audio=$audioItemId from=$from to=$to '
+            'completed=${updated?.isCompleted ?? false}',
+      );
     }
     AppLogger.log(
       'LearningProgress',
@@ -138,7 +183,7 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
   /// 失败时会：
   ///   1. 记录日志；
   ///   2. 把 `isLoading` 重置为 false，避免永久卡在加载态；
-  ///   3. rethrow，让上层调用方（有 BuildContext）负责给用户反馈（snackbar 等）。
+  ///   3. rethrow，让上层调用方（有 BuildContext）负责给用户反馈（toast 等）。
   ///
   /// 加载后若 `autoSkipRetell` 已开启，跑 [_autoSkipScanAllProgress] 把停在
   /// 复述位置的进度推进。
@@ -282,23 +327,36 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
   /// 完成当前子步骤，自动推进到下一步
   ///
   /// 通过 [learningPlanForAudioProvider] 按 audio 的 `planVersionsByStage`
-  /// 读取计划：以 `plan.subStagesFor(stage)` 为推进序列。同阶段内推进 →
-  /// planned 列表下一项；推进到下一大阶段时跳过 planned 为空的阶段。
+  /// 读取计划。大阶段内可乱序完成：同阶段仍有未处理（未完成且未跳过）的
+  /// 子步骤时，指向按计划顺序第一个未处理项；全部处理后进入下一大阶段，
+  /// 并跳过 planned 为空的阶段。
   ///
   /// 写入 stage_completions（真实完成事件，用户已做完此步）+ 累加耗时。
   Future<void> completeCurrentSubStage(String audioItemId) async {
     final progress = state.progressMap[audioItemId];
-    if (progress == null || progress.isCompleted) return;
+    if (progress == null || progress.isCompleted) {
+      AppLogger.log(
+        'LearningProgress',
+        '完成子步骤被忽略 audio=$audioItemId '
+            'reason=${progress == null ? 'no_progress' : 'already_completed'}',
+      );
+      return;
+    }
     final checkNow = ref.read(nowProvider)();
-    if (progress.isReviewLockedAt(checkNow)) return;
+    if (progress.isReviewLockedAt(checkNow)) {
+      AppLogger.log(
+        'LearningProgress',
+        '完成子步骤被拦截 audio=$audioItemId reason=review_locked '
+            'at=${progress.currentStage.key}:${progress.currentSubStage.key}',
+      );
+      return;
+    }
 
     // 持久化时间始终用真实时间，避免 debug 偏移导致复习链断裂
     final now = DateTime.now();
 
     final plan = _planFor(progress);
     final stage = progress.currentStage;
-    final planned = plan.subStagesFor(stage);
-    final currentIdx = planned.indexOf(progress.currentSubStage);
 
     final durationMs = progress.currentStageStartedAt != null
         ? now.difference(progress.currentStageStartedAt!).inMilliseconds
@@ -349,10 +407,14 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
         ? (progress.skippedSubStageKeys.toSet()..remove(completionKey))
         : null;
 
-    if (currentIdx >= 0 && currentIdx + 1 < planned.length) {
-      // 同阶段内推进子步骤
+    final nextSubStage = progress
+        .copyWith(skippedSubStageKeys: clearedSkippedKeys)
+        .firstUnhandledSubStage(plan, updatedCompletions[audioItemId]!);
+
+    if (nextSubStage != null) {
+      // 同阶段仍有未处理子步骤：指向按计划顺序第一个未处理项
       updated = progress.copyWith(
-        currentSubStage: planned[currentIdx + 1],
+        currentSubStage: nextSubStage,
         currentStageStartedAt: now,
         totalStudyDurationMs: newTotalDuration,
         updatedAt: now,
@@ -403,7 +465,8 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
       'completeCurrentSubStage audio=$audioItemId '
           'from=${stage.key}:${progress.currentSubStage.key} → '
           'to=${updated.currentStage.key}:${updated.currentSubStage.key} '
-          '(advancedToNextStage=$advancedToNextStage)',
+          '(advancedToNextStage=$advancedToNextStage) '
+          'stageStatus=[${_stageStatusForLog(progress.copyWith(skippedSubStageKeys: clearedSkippedKeys), updatedCompletions[audioItemId]!)}]',
     );
 
     // 埋点：阶段推进（最后一个子步骤完成时触发）
@@ -469,14 +532,69 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
         .read(bookmarkDaoProvider)
         .getBookmarkedIndices(audioItemId);
     if (bookmarks.isNotEmpty) return;
+    AppLogger.log('LearningProgress', '精听完成后无难句，自动完成难句跟读 audio=$audioItemId');
     await completeCurrentSubStage(audioItemId);
+  }
+
+  /// 用户在计划页点选当前大阶段内某个未处理的子步骤，作为本次正式学习任务。
+  ///
+  /// 大阶段内子步骤可任意顺序完成：把 currentSubStage 指向所选步骤，后续播放器
+  /// 的完成 / 跳过流程沿用 [completeCurrentSubStage] / [skipCurrentSubStage]。
+  /// 返回 false 表示该步骤当前不可开始（不在当前大阶段、已处理、复习未解锁等）。
+  Future<bool> selectSubStage(
+    String audioItemId,
+    LearningStage stage,
+    SubStageType subStage,
+  ) async {
+    final progress = state.progressMap[audioItemId];
+    if (progress == null) return false;
+    final canStart = progress.canStartSubStage(
+      stage,
+      subStage,
+      _planFor(progress),
+      state.completionsFor(audioItemId),
+      ref.read(nowProvider)(),
+    );
+    if (!canStart) {
+      AppLogger.log(
+        'LearningProgress',
+        '选择子步骤被拦截 audio=$audioItemId '
+            'target=${stage.key}:${subStage.key} '
+            'current=${progress.currentStage.key}:${progress.currentSubStage.key} '
+            'reviewLocked=${progress.isReviewLockedAt(ref.read(nowProvider)())} '
+            'stageStatus=[${_stageStatusForLog(progress, state.completionsFor(audioItemId))}]',
+      );
+      return false;
+    }
+    if (progress.currentSubStage == subStage) return true;
+
+    final now = DateTime.now();
+    final updated = progress.copyWith(
+      currentSubStage: subStage,
+      // 耗时从选中该步骤起算
+      currentStageStartedAt: now,
+      updatedAt: now,
+    );
+    await _persistProgress(updated);
+
+    final newMap = Map<String, LearningProgress>.from(state.progressMap);
+    newMap[audioItemId] = updated;
+    state = state.copyWith(progressMap: newMap);
+
+    AppLogger.log(
+      'LearningProgress',
+      '选择子步骤 audio=$audioItemId stage=${stage.key} '
+          'from=${progress.currentSubStage.key} to=${subStage.key} '
+          'stageStatus=[${_stageStatusForLog(progress, state.completionsFor(audioItemId))}]',
+    );
+    return true;
   }
 
   /// 用户跳过当前子阶段（手动按钮 / 自动跳过策略）。
   ///
   /// - **不**写 stage_completions
   /// - 把 `'stage.key:subStage.key'` 加入 [LearningProgress.skippedSubStageKeys] 并持久化
-  /// - 推进 currentSubStage（同阶段下一项 / 跨阶段跳空阶段，逻辑同 [completeCurrentSubStage]）
+  /// - 推进 currentSubStage（同阶段第一个未处理项 / 跨阶段跳空阶段，逻辑同 [completeCurrentSubStage]）
   /// - 清断点索引
   /// - 互斥：若该 key 已在 completed → 早返回（理论上不会触发）
   /// - 推进后调 [_autoSkipRetellIfEnabled]（连续吃掉相邻复述位置）
@@ -503,6 +621,7 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
         .read(bookmarkDaoProvider)
         .getBookmarkedIndices(audioItemId);
     if (bookmarks.isNotEmpty) return;
+    AppLogger.log('LearningProgress', '跳过后落到难句跟读且无难句，连带跳过 audio=$audioItemId');
     await _doSkipCore(audioItemId, source: 'auto_no_difficult');
   }
 
@@ -513,9 +632,14 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
     final progress = state.progressMap[audioItemId];
     if (progress == null || progress.isCompleted) return false;
     final checkNow = ref.read(nowProvider)();
-    if (progress.isReviewLockedAt(checkNow)) return false;
-    // 首次学习的第一个盲听不可跳过（UI 之外的兜底护栏）
-    if (!progress.canSkipCurrentSubStage) return false;
+    if (progress.isReviewLockedAt(checkNow)) {
+      AppLogger.log(
+        'LearningProgress',
+        '跳过子步骤被拦截 audio=$audioItemId source=$source reason=review_locked '
+            'at=${progress.currentStage.key}:${progress.currentSubStage.key}',
+      );
+      return false;
+    }
 
     final stage = progress.currentStage;
     final subStage = progress.currentSubStage;
@@ -530,8 +654,6 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
 
     final now = DateTime.now();
     final plan = _planFor(progress);
-    final planned = plan.subStagesFor(stage);
-    final currentIdx = planned.indexOf(subStage);
 
     // 断点清除：跳过时同样要清断点，避免残留状态指向已离开的子阶段
     final clearBlindListen = subStage == SubStageType.blindListen;
@@ -541,12 +663,15 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
     final clearRetell = isRetellSubStage(subStage);
 
     final newSkipped = {...progress.skippedSubStageKeys, key};
+    final nextSubStage = progress
+        .copyWith(skippedSubStageKeys: newSkipped)
+        .firstUnhandledSubStage(plan, completedSet);
 
     LearningProgress updated;
-    if (currentIdx >= 0 && currentIdx + 1 < planned.length) {
-      // 同阶段内推进
+    if (nextSubStage != null) {
+      // 同阶段仍有未处理子步骤：指向按计划顺序第一个未处理项
       updated = progress.copyWith(
-        currentSubStage: planned[currentIdx + 1],
+        currentSubStage: nextSubStage,
         currentStageStartedAt: now,
         updatedAt: now,
         clearBlindListenSentenceIndex: clearBlindListen,
@@ -591,6 +716,15 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
     final newMap = Map<String, LearningProgress>.from(state.progressMap);
     newMap[audioItemId] = updated;
     state = state.copyWith(progressMap: newMap);
+
+    AppLogger.log(
+      'LearningProgress',
+      '跳过子步骤 audio=$audioItemId source=$source '
+          'from=$key → '
+          'to=${updated.currentStage.key}:${updated.currentSubStage.key} '
+          '(advancedToNextStage=${updated.currentStage != stage}) '
+          'stageStatus=[${_stageStatusForLog(progress.copyWith(skippedSubStageKeys: newSkipped), completedSet)}]',
+    );
 
     ref.read(analyticsServiceProvider).track(Events.retellSkipped, {
       EventParams.audioId: audioItemId,
@@ -859,9 +993,12 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
     if (deleteFromDb) {
       final progressDao = ref.read(learningProgressDaoProvider);
       final completionDao = ref.read(stageCompletionDaoProvider);
+      final clear = ref.read(clearSyncedAudioProgressProvider);
       for (final audioItemId in audioItemIds) {
-        await progressDao.deleteByAudioId(audioItemId);
-        await completionDao.deleteByAudioId(audioItemId);
+        await clear(audioItemId, () async {
+          await progressDao.deleteByAudioId(audioItemId);
+          await completionDao.deleteByAudioId(audioItemId);
+        });
       }
     }
 
@@ -891,9 +1028,21 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
     required List<Sentence> oldSentences,
     required List<Sentence> newSentences,
   }) async {
-    if (hasSameSentenceStructure(oldSentences, newSentences)) return;
+    if (hasSameSentenceStructure(oldSentences, newSentences)) {
+      AppLogger.log(
+        'LearningProgress',
+        'event=breakpoints-unchanged audioItemId=$audioItemId reason=same-structure',
+      );
+      return;
+    }
     final progress = await getLatestByAudioId(audioItemId);
-    if (progress == null) return;
+    if (progress == null) {
+      AppLogger.log(
+        'LearningProgress',
+        'event=breakpoints-unchanged audioItemId=$audioItemId reason=no-progress',
+      );
+      return;
+    }
 
     int? remap(int? index) => index == null
         ? null
@@ -1191,6 +1340,27 @@ class LearningProgressNotifier extends _$LearningProgressNotifier {
   /// UI 侧仍走 [learningPlanForAudioProvider]。
   LearningPlan _planFor(LearningProgress progress) =>
       LearningPlan.standard(stagePlanVersions: progress.planVersionsByStage);
+
+  /// 日志用：当前大阶段各计划子步骤的处理状态，格式 `sub=done|skip|todo`。
+  ///
+  /// 大阶段内可乱序完成，推进是否正确取决于各步骤状态，日志里一并输出便于核对。
+  String _stageStatusForLog(
+    LearningProgress progress,
+    Set<String> completedKeys,
+  ) {
+    final stage = progress.currentStage;
+    return _planFor(progress)
+        .subStagesFor(stage)
+        .map((sub) {
+          final status = progress.isSubStageCompleted(stage, sub, completedKeys)
+              ? 'done'
+              : progress.isSubStageSkipped(stage, sub)
+              ? 'skip'
+              : 'todo';
+          return '${sub.key}=$status';
+        })
+        .join(',');
+  }
 
   /// 序列化跳过集合：以 ',' 拼接；空集合 → 空字符串。
   static String _encodeSkippedKeys(Set<String> keys) =>

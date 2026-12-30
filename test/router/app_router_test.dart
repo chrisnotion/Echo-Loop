@@ -15,8 +15,6 @@ import 'package:echo_loop/router/app_router.dart';
 import 'package:echo_loop/providers/settings_provider.dart';
 import 'package:echo_loop/providers/audio_library_provider.dart';
 import 'package:echo_loop/providers/collection_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/package_info_provider.dart';
 import 'package:echo_loop/services/app_logger.dart';
 import 'package:echo_loop/theme/app_theme.dart';
@@ -38,8 +36,6 @@ void main() {
         appSettingsProvider.overrideWith(() => TestAppSettings()),
         audioLibraryProvider.overrideWith(() => TestAudioLibrary()),
         collectionListProvider.overrideWith(() => TestCollectionList()),
-        listeningPracticeProvider.overrideWith(() => TestListeningPractice()),
-        audioEngineProvider.overrideWith(() => TestAudioEngine()),
         packageInfoProvider.overrideWithValue(testPackageInfo),
       ]),
       child: MaterialApp.router(
@@ -63,7 +59,6 @@ void main() {
       expect(AppRoutes.study, '/study');
       expect(AppRoutes.favorites, '/favorites');
       expect(AppRoutes.settings, '/settings');
-      expect(AppRoutes.backupRestore, '/backup-restore');
     });
 
     test('collectionDetail 构建正确路径', () {
@@ -82,6 +77,10 @@ void main() {
         AppRoutes.learningPlan('col-1', 'audio-2'),
         '/collections/col-1/audio-2/plan',
       );
+      expect(
+        AppRoutes.learningPlan('col-1', 'audio-2', autoStart: true),
+        '/collections/col-1/audio-2/plan?autoStart=true',
+      );
     });
 
     test('player 构建正确路径', () {
@@ -93,6 +92,10 @@ void main() {
 
     test('独立音频学习路径可用于 Universal Links', () {
       expect(AppRoutes.audioLearningPlan('audio-2'), '/audio/audio-2/plan');
+      expect(
+        AppRoutes.audioLearningPlan('audio-2', autoStart: true),
+        '/audio/audio-2/plan?autoStart=true',
+      );
       expect(AppRoutes.audioPlayer('audio-2'), '/audio/audio-2/player');
       expect(
         AppRoutes.blindListenPlayer(null, 'audio-2'),

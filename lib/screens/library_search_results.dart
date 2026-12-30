@@ -26,13 +26,13 @@ class LibrarySearchResults extends ConsumerWidget {
       audioLibraryProvider.select((state) => state.audioItems),
     );
 
-    if (collectionState.isLoading) {
+    if (collectionState.isLoadingWithoutContent) {
       return const Center(child: CircularProgressIndicator());
     }
 
     // collections 已按用户排序并置顶，过滤保持该顺序。
     final matchedCollections = filterCollectionsByKeyword(
-      collectionState.collections,
+      collectionState.libraryCollections,
       query,
     );
     final matchedAudios = filterAudioItemsByKeyword(audioItems, query);

@@ -18,15 +18,14 @@ import 'package:echo_loop/features/chatbot/services/chat_api_client.dart';
 import 'package:echo_loop/features/chatbot/services/ndjson_text_stream.dart';
 import 'package:echo_loop/features/chatbot/state/chat_session_state.dart';
 import 'package:echo_loop/features/chatbot/widgets/chat_view.dart';
-import 'package:echo_loop/features/subscription/models/premium_feature.dart';
-import 'package:echo_loop/features/subscription/providers/ai_trial_usage_provider.dart';
+import 'package:echo_loop/features/onboarding_survey/providers/onboarding_survey_provider.dart';
 import 'package:echo_loop/features/subscription/providers/subscription_controller.dart';
-import 'package:echo_loop/features/subscription/services/free_allowance_policy.dart';
 import 'package:echo_loop/features/subscription/state/entitlement_state.dart';
 import 'package:echo_loop/providers/settings_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../helpers/mock_providers.dart';
@@ -52,13 +51,6 @@ class _SlowApi implements ChatApi {
 
   @override
   void dispose() {}
-}
-
-class _Trial extends AiTrialUsageNotifier {
-  @override
-  Map<PremiumFeature, int> build() => const {};
-  @override
-  void consume(PremiumFeature feature) {}
 }
 
 class _FreeSub extends SubscriptionController {
@@ -87,6 +79,9 @@ const _config = ChatbotConfig(
 
 void main() {
   testWidgets('流式中关-开 sheet：保活续上会话，在途被 stop 成 done 且不崩', (tester) async {
+    // ChatSessionController 收尾时读取 AI 额度存储，其依赖的 sharedPreferences 需在测试中覆盖。
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     await pumpChatWidget(
       tester,
       Builder(
@@ -110,13 +105,12 @@ void main() {
         ),
         chatApiClientProvider.overrideWithValue(_SlowApi()),
         isAuthenticatedProvider.overrideWithValue(true),
-        supabaseSessionProvider.overrideWithValue(AsyncData<Session?>(_session())),
-        freeAllowancePolicyProvider.overrideWithValue(
-          const AlwaysAllowPolicy(),
+        supabaseSessionProvider.overrideWithValue(
+          AsyncData<Session?>(_session()),
         ),
         subscriptionControllerProvider.overrideWith(() => _FreeSub()),
-        aiTrialUsageProvider.overrideWith(() => _Trial()),
         appSettingsProvider.overrideWith(() => TestAppSettings()),
+        sharedPreferencesProvider.overrideWithValue(prefs),
       ]),
     );
     await tester.pump();

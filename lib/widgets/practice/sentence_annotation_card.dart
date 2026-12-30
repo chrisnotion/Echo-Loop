@@ -26,6 +26,7 @@ import '../guide_flow.dart';
 import 'selectable_sentence_text.dart';
 import 'sense_group_text.dart';
 import '../common/word_highlight_builder.dart';
+import '../app_toast.dart';
 
 /// 句子 AI 请求来源。
 enum SentenceAiRequestSource { automatic, userTap }
@@ -134,6 +135,9 @@ class SentenceAnnotationCard extends ConsumerStatefulWidget {
   /// 正在播放的意群索引
   final int? playingSenseGroupIndex;
 
+  /// 快捷菜单当前指向的意群索引
+  final int? selectedSenseGroupIndex;
+
   /// 已播放过的意群索引集合
   final Set<int> playedSenseGroupIndices;
 
@@ -178,6 +182,9 @@ class SentenceAnnotationCard extends ConsumerStatefulWidget {
   /// 用户点击工具栏按钮（意群/翻译/解析）时触发，通知外部切换到手动模式
   final VoidCallback? onToolbarButtonTapped;
 
+  /// 桌面端右键时请求句子菜单。
+  final ValueChanged<Offset>? onContextMenuRequested;
+
   /// 新手引导步骤：指向句子文本区域（点词查词典、长按复制）
   final GuideStep? sentenceGuideStep;
 
@@ -212,6 +219,7 @@ class SentenceAnnotationCard extends ConsumerStatefulWidget {
     this.senseGroupTimings,
     this.onSenseGroupModeChanged,
     this.playingSenseGroupIndex,
+    this.selectedSenseGroupIndex,
     this.playedSenseGroupIndices = const {},
     this.onTapSenseGroup,
     this.onRequestSenseGroups,
@@ -221,6 +229,7 @@ class SentenceAnnotationCard extends ConsumerStatefulWidget {
     this.showToolbar = true,
     this.onToolbarStateChanged,
     this.onToolbarButtonTapped,
+    this.onContextMenuRequested,
     this.savedGroupTexts = const {},
     this.onTapGroupWithRect,
     this.sentenceGuideStep,
@@ -666,10 +675,9 @@ class SentenceAnnotationCardState
           '翻译请求失败: source=$source error=$error',
         );
         if (!automatic) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(AppLocalizations.of(context)!.aiTranslationFailed),
-            ),
+          showMessageToast(
+            context,
+            AppLocalizations.of(context)!.aiTranslationFailed,
           );
         }
       }
@@ -820,10 +828,9 @@ class SentenceAnnotationCardState
           '解析请求失败: source=$source error=$error',
         );
         if (!automatic) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(AppLocalizations.of(context)!.aiAnalysisFailed),
-            ),
+          showMessageToast(
+            context,
+            AppLocalizations.of(context)!.aiAnalysisFailed,
           );
         }
       }
@@ -993,6 +1000,7 @@ class SentenceAnnotationCardState
               chunks: _activeSenseGroups!,
               timings: widget.senseGroupTimings ?? const [],
               playingGroupIndex: widget.playingSenseGroupIndex,
+              selectedGroupIndex: widget.selectedSenseGroupIndex,
               playedGroupIndices: widget.playedSenseGroupIndices,
               onTapGroup: widget.onTapSenseGroup ?? (_) {},
               savedGroupTexts: widget.savedGroupTexts,
@@ -1017,6 +1025,7 @@ class SentenceAnnotationCardState
                 sentenceEndMs: widget.sentenceEndMs,
               ),
               onBeforeLookup: () => widget.onToolbarButtonTapped?.call(),
+              onContextMenuRequested: widget.onContextMenuRequested,
             ),
     );
 
@@ -1370,7 +1379,12 @@ class _AnalysisContent extends StatelessWidget {
       if (m.start > last) {
         spans.add(TextSpan(text: text.substring(last, m.start)));
       }
-      spans.add(TextSpan(text: m.group(1), style: TextStyle(color: cs.primary)));
+      spans.add(
+        TextSpan(
+          text: m.group(1),
+          style: TextStyle(color: cs.primary),
+        ),
+      );
       last = m.end;
     }
     if (last < text.length) {

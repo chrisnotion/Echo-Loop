@@ -2,14 +2,17 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../models/bookmark_review_settings.dart';
 import '../../../models/dictionary/dictionary_settings.dart';
 import '../../../models/favorite_review_settings.dart';
 import '../../../models/subtitle_text_prefs.dart';
 import '../../../models/reminder_settings.dart';
 import '../../../providers/learning_settings_provider.dart';
+import '../../../providers/sense_group_playback_speed_provider.dart'
+    show senseGroupPlaybackSpeedKey;
 import '../../../providers/subtitle_text_prefs_provider.dart'
     show subtitleFontSizePercentKey, subtitleFontWeightPercentKey;
+import '../../../utils/playback_speed.dart';
+import '../../manual_order/collection_list_preferences.dart';
 import '../domain/user_preferences_document.dart';
 
 /// 将当前仍使用的用户偏好映射到同步文档；设备/开发状态不在此白名单中。
@@ -32,12 +35,28 @@ class LocalUserPreferencesStore {
   static const _promptMarkerFieldNames = <String, String>{
     LearningSettingsKeys.retellAutoPlaybackPromptShown:
         'retellAutoPlaybackPromptShown',
+    LearningSettingsKeys.listenAndRepeatAutoPlaybackPromptShown:
+        'listenAndRepeatAutoPlaybackPromptShown',
     LearningSettingsKeys.pdfExportReminderShown: 'pdfExportReminderShown',
     LearningSettingsKeys.unclearAutoSaveReminderShown:
         'unclearAutoSaveReminderShown',
     LearningSettingsKeys.podcastTranscriptReminderShown:
         'podcastTranscriptReminderShown',
   };
+
+  /// 播放间隔设置：快照字段名 -> SharedPreferences 键。
+  ///
+  /// 快照只写出用户显式设置过的值，默认值不写入：基线里没有该字段时，若快照带默认值，
+  /// 合并会把「基线缺失」误判为本机修改，较晚升级的设备会用默认值覆盖另一台设备的选择。
+  /// 应用云端时缺失或非法则删除本机键（回到默认值），与账号切换清回默认的语义一致。
+  static const _playGapBoolKeys = <String, String>{
+    'playGapEnabled': 'play_gap_enabled',
+    'playGapVideoEnabled': 'play_gap_video_enabled',
+    'playGapAudioEnabled': 'play_gap_audio_enabled',
+  };
+
+  /// 意群试听速度在 playback 组中的字段名，缺失语义与播放间隔一致。
+  static const _senseGroupPlaybackSpeedField = 'senseGroupPlaybackSpeed';
 
   static const _practiceKeys = <String, String>{
     'intensiveListen': 'intensive_listen_prefs_v2',
@@ -49,19 +68,27 @@ class LocalUserPreferencesStore {
   static const _learningDefaults = <String, bool>{
     LearningSettingsKeys.autoSkipRetell: false,
     LearningSettingsKeys.autoExpandCachedAnnotation: true,
-    LearningSettingsKeys.autoShowAiExplanation: true,
-    LearningSettingsKeys.autoShowAiAnalysis: true,
-    LearningSettingsKeys.autoShowAiTranslation: true,
-    LearningSettingsKeys.autoShowAiSenseGroups: false,
     LearningSettingsKeys.autoPlayRetellRecordingAfterCompletion: false,
-    LearningSettingsKeys.listenAndRepeatRatingEnabled: true,
-    LearningSettingsKeys.retellRatingEnabled: true,
-    LearningSettingsKeys.showStudyRecommendation: true,
     LearningSettingsKeys.showWeeklyStudyChart: true,
     LearningSettingsKeys.showPlaybackSpeedButton: true,
-    LearningSettingsKeys.autoSaveOnUnclear: true,
-    LearningSettingsKeys.autoShowDailyShare: true,
   };
+
+  /// 只在用户显式设置过时才写出的学习设置，缺失语义与播放间隔一致。
+  ///
+  /// 默认值一旦写入快照就会被当成用户的选择，会覆盖其他设备上的选择；对默认值可由
+  /// 远程配置调整的选项，之后的远程调整也不再对该账号生效。
+  static const _explicitOnlyLearningKeys = <String>[
+    LearningSettingsKeys.autoShowAiExplanation,
+    LearningSettingsKeys.autoShowAiAnalysis,
+    LearningSettingsKeys.autoShowAiTranslation,
+    LearningSettingsKeys.autoShowAiSenseGroups,
+    LearningSettingsKeys.autoSaveOnUnclear,
+    LearningSettingsKeys.showStudyRecommendation,
+    LearningSettingsKeys.autoShowDailyShare,
+    LearningSettingsKeys.autoPlayListenAndRepeatRecording,
+  ];
+
+  static const _bookmarkReviewKey = 'bookmark_review_settings_v1';
 
   UserPreferencesDocument capture() {
     final shareDate = _preferences.getString(dailyShareDateKey);
@@ -87,6 +114,10 @@ class LocalUserPreferencesStore {
       for (final entry in _promptMarkerFieldNames.entries)
         entry.value: _preferences.getBool(entry.key) ?? false,
     };
+    for (final key in _explicitOnlyLearningKeys) {
+      final stored = _preferences.getBool(key);
+      if (stored != null) learning[_learningFieldName(key)] = stored;
+    }
     final storedThreshold = _preferences.getInt('silence_threshold_seconds');
     final playback = <String, Object?>{
       'skipSilenceEnabled':
@@ -97,21 +128,30 @@ class LocalUserPreferencesStore {
       'resumeFromSentenceStartEnabled':
           _preferences.getBool('resume_from_sentence_start_enabled') ?? false,
       'aiTranscriptionAutoMergeEnabled':
-          _preferences.getBool('ai_transcription_auto_merge_enabled') ?? true,
+          _preferences.getBool('ai_transcription_auto_merge_enabled') ?? false,
     };
+
+    for (final entry in _playGapBoolKeys.entries) {
+      final stored = _preferences.getBool(entry.value);
+      if (stored != null) playback[entry.key] = stored;
+    }
+    // 与播放间隔同理：只写出用户显式设置过的速度。
+    final senseGroupSpeed = _preferences.getDouble(senseGroupPlaybackSpeedKey);
+    if (senseGroupSpeed != null) {
+      playback[_senseGroupPlaybackSpeedField] = senseGroupSpeed;
+    }
 
     final practice = <String, Object?>{
       for (final entry in _practiceKeys.entries)
         entry.key: _readJsonObject(_preferences.getString(entry.value)),
     };
+    final bookmarkReview = _preferences.getString(_bookmarkReviewKey);
     final review = <String, Object?>{
-      'bookmark': _readJsonObject(
-        _preferences.getString('bookmark_review_settings_v1'),
-        fallback: const BookmarkReviewSettings().toJson(),
-      ),
+      // 其中的 AI 展示选项默认值可远程调整，没有设置过时不写出。
+      if (bookmarkReview != null) 'bookmark': _readJsonObject(bookmarkReview),
       'favorites': _readJsonObject(
         _preferences.getString('favorite_review_settings_v1') ??
-            _preferences.getString('bookmark_review_settings_v1') ??
+            bookmarkReview ??
             _preferences.getString('favorite_vocabulary_review_settings_v1'),
         fallback: const FavoriteReviewSettings().toJson(),
       ),
@@ -127,6 +167,7 @@ class LocalUserPreferencesStore {
     final lists = <String, Object?>{
       'audioSortType':
           _preferences.getString('audio_list_sort_type') ?? 'dateDesc',
+      ...CollectionListPreferences(_preferences).captureForSync(),
     };
 
     return UserPreferencesDocument({
@@ -181,6 +222,14 @@ class LocalUserPreferencesStore {
         entry.value,
       );
     }
+    for (final key in _explicitOnlyLearningKeys) {
+      final value = learning[_learningFieldName(key)];
+      if (value is bool) {
+        await _preferences.setBool(key, value);
+      } else {
+        await _preferences.remove(key);
+      }
+    }
     for (final entry in _promptMarkerFieldNames.entries) {
       await _markShownIfTrue(entry.key, learning[entry.value]);
     }
@@ -211,8 +260,26 @@ class LocalUserPreferencesStore {
     await _writeBool(
       'ai_transcription_auto_merge_enabled',
       playback['aiTranscriptionAutoMergeEnabled'],
-      true,
+      false,
     );
+
+    for (final entry in _playGapBoolKeys.entries) {
+      final value = playback[entry.key];
+      if (value is bool) {
+        await _preferences.setBool(entry.value, value);
+      } else {
+        await _preferences.remove(entry.value);
+      }
+    }
+    final senseGroupSpeed = playback[_senseGroupPlaybackSpeedField];
+    if (senseGroupSpeed is num) {
+      await _preferences.setDouble(
+        senseGroupPlaybackSpeedKey,
+        snapSenseGroupPlaybackSpeed(senseGroupSpeed.toDouble()),
+      );
+    } else {
+      await _preferences.remove(senseGroupPlaybackSpeedKey);
+    }
 
     final practice = _group(groups, 'practice');
     for (final entry in _practiceKeys.entries) {
@@ -220,11 +287,12 @@ class LocalUserPreferencesStore {
     }
 
     final review = _group(groups, 'review');
-    await _writeJsonObject(
-      'bookmark_review_settings_v1',
-      review['bookmark'],
-      fallback: const BookmarkReviewSettings().toJson(),
-    );
+    final bookmarkReview = review['bookmark'];
+    if (bookmarkReview is Map) {
+      await _writeJsonObject(_bookmarkReviewKey, bookmarkReview);
+    } else {
+      await _preferences.remove(_bookmarkReviewKey);
+    }
     await _writeJsonObject(
       'favorite_review_settings_v1',
       review['favorites'],
@@ -240,11 +308,13 @@ class LocalUserPreferencesStore {
       groups['reminders'],
       fallback: const ReminderSettings().toJson(),
     );
+    final lists = _group(groups, 'lists');
     await _writeString(
       'audio_list_sort_type',
-      _group(groups, 'lists')['audioSortType'],
+      lists['audioSortType'],
       'dateDesc',
     );
+    await CollectionListPreferences(_preferences).applyFromSync(lists);
   }
 
   static const _learningFieldNames = <String, String>{
@@ -257,9 +327,8 @@ class LocalUserPreferencesStore {
     LearningSettingsKeys.autoShowAiSenseGroups: 'autoShowAiSenseGroups',
     LearningSettingsKeys.autoPlayRetellRecordingAfterCompletion:
         'autoPlayRetellRecordingAfterCompletion',
-    LearningSettingsKeys.listenAndRepeatRatingEnabled:
-        'listenAndRepeatRatingEnabled',
-    LearningSettingsKeys.retellRatingEnabled: 'retellRatingEnabled',
+    LearningSettingsKeys.autoPlayListenAndRepeatRecording:
+        'autoPlayListenAndRepeatRecording',
     LearningSettingsKeys.showStudyRecommendation: 'showStudyRecommendation',
     LearningSettingsKeys.showWeeklyStudyChart: 'showWeeklyStudyChart',
     LearningSettingsKeys.showPlaybackSpeedButton: 'showPlaybackSpeedButton',

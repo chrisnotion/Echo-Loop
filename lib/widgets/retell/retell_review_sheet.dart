@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/app_localizations.dart';
 import '../../features/subscription/models/premium_feature.dart';
 import '../../features/subscription/models/ai_quota_rejection.dart';
+import '../../features/subscription/providers/subscription_controller.dart';
+import '../../features/subscription/state/entitlement_state.dart';
 import '../../features/subscription/utils/ai_quota_copy.dart';
 import '../../models/retell_review_evaluation.dart';
 import '../../providers/retell_review_evaluation_provider.dart';
@@ -20,7 +22,7 @@ import 'retell_review_report.dart';
 
 /// 把 controller 的 `errorCode` 映射成用户可见文案。
 ///
-/// 弹窗内失败态和页面级 SnackBar 共用，保证同一失败说的是同一句话。
+/// 弹窗内失败态和页面级 toast 共用，保证同一失败说的是同一句话。
 String retellReviewErrorMessage(
   AppLocalizations l10n,
   String? errorCode, {
@@ -29,9 +31,20 @@ String retellReviewErrorMessage(
   'audio_preparation_failed' => l10n.retellAiReviewAudioPreparationError,
   'audio_too_large' => l10n.retellAiReviewAudioTooLarge,
   'auth_required' => l10n.retellAiReviewSignInRequiredTitle,
+  'feature_disabled' => aiQuotaTitleFor(
+    l10n,
+    PremiumFeature.aiRetellReview,
+    quotaReason,
+  ),
   'quota_exceeded' => aiQuotaTitleFor(
     l10n,
     PremiumFeature.aiRetellReview,
+    quotaReason,
+  ),
+  // 转录在复述评分时已由云端识别完成，这里额度不足时说明是云端识别额度。
+  'transcription_quota_exceeded' => aiQuotaTitleFor(
+    l10n,
+    PremiumFeature.aiListenRepeat,
     quotaReason,
   ),
   _ => l10n.retellAiReviewError,
@@ -91,6 +104,10 @@ class _RetellReviewSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final state = ref.watch(retellReviewEvaluationProvider);
+    final isPaidPlan =
+        state.quotaRejection?.isPaidPlan == true ||
+        ref.watch(subscriptionControllerProvider).status ==
+            EntitlementStatus.premium;
     final evaluation = state.evaluation;
     final isPending =
         state.phase == RetellReviewEvaluationPhase.loading ||
@@ -115,7 +132,7 @@ class _RetellReviewSheet extends ConsumerWidget {
               const SizedBox(height: AppSpacing.xs),
               _StreamProgressBar(isActive: isPending),
               const SizedBox(height: AppSpacing.s),
-              Expanded(child: _buildBody(l10n, state, evaluation)),
+              Expanded(child: _buildBody(l10n, state, evaluation, isPaidPlan)),
             ],
           ),
         ),
@@ -127,18 +144,26 @@ class _RetellReviewSheet extends ConsumerWidget {
     AppLocalizations l10n,
     RetellReviewEvaluationState state,
     RetellReviewEvaluation? evaluation,
+    bool isPaidPlan,
   ) {
     if (state.phase == RetellReviewEvaluationPhase.failed) {
       return _ReviewFailure(
         errorCode: state.errorCode,
-        message: retellReviewErrorMessage(
-          l10n,
-          state.errorCode,
-          quotaReason: state.quotaReason,
-        ),
+        message:
+            isPaidPlan &&
+                state.quotaReason == AiQuotaRejectionReason.exhausted &&
+                (state.errorCode == 'quota_exceeded' ||
+                    state.errorCode == 'transcription_quota_exceeded')
+            ? aiQuotaPaidMessageFor(l10n, state.quotaRejection?.resetAt)
+            : retellReviewErrorMessage(
+                l10n,
+                state.errorCode,
+                quotaReason: state.quotaReason,
+              ),
         onRetry: onRetry,
         onUpgrade: onUpgrade,
         onSignIn: onSignIn,
+        isPaidPlan: isPaidPlan,
       );
     }
     if (evaluation == null) return const _ReviewSkeleton();
@@ -232,9 +257,8 @@ class _StreamProgressBar extends StatelessWidget {
             borderRadius: BorderRadius.circular(2),
             child: LinearProgressIndicator(
               minHeight: 3,
-              backgroundColor: Theme.of(
-                context,
-              ).colorScheme.outlineVariant.withValues(alpha: .4),
+              backgroundColor: Theme.of(context).colorScheme.outlineVariant
+                  .withValues(alpha: .4),
             ),
           )
         : null,
@@ -283,16 +307,14 @@ class _SkeletonBlock extends StatelessWidget {
   );
 }
 
-/// 失败态：按 errorCode 说清原因，并给出对应的唯一出路。
-///
-/// 未登录与额度用尽不能给「重试」——重试必然再撞同一堵墙，还白跑一次本地转码
-/// 与 2MB 上传。这两种码分别换成登录与升级入口。
+/// 根据失败原因展示登录、升级或重试入口。
 class _ReviewFailure extends StatelessWidget {
   final String? errorCode;
   final String message;
   final Future<void> Function() onRetry;
   final Future<void> Function() onUpgrade;
   final Future<void> Function() onSignIn;
+  final bool isPaidPlan;
 
   const _ReviewFailure({
     required this.errorCode,
@@ -300,6 +322,7 @@ class _ReviewFailure extends StatelessWidget {
     required this.onRetry,
     required this.onUpgrade,
     required this.onSignIn,
+    required this.isPaidPlan,
   });
 
   @override
@@ -307,7 +330,7 @@ class _ReviewFailure extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final (actionLabel, actionIcon, onAction) = switch (errorCode) {
-      'quota_exceeded' => (
+      'quota_exceeded' || 'transcription_quota_exceeded' => (
         l10n.aiQuotaExceededSubscribe,
         Icons.workspace_premium_rounded,
         onUpgrade,
@@ -344,11 +367,14 @@ class _ReviewFailure extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.l),
-            FilledButton.tonalIcon(
-              onPressed: onAction,
-              icon: Icon(actionIcon, size: 18),
-              label: Text(actionLabel),
-            ),
+            if (!(isPaidPlan &&
+                (errorCode == 'quota_exceeded' ||
+                    errorCode == 'transcription_quota_exceeded')))
+              FilledButton.tonalIcon(
+                onPressed: onAction,
+                icon: Icon(actionIcon, size: 18),
+                label: Text(actionLabel),
+              ),
           ],
         ),
       ),

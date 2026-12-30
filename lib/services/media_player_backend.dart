@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 /// 媒体播放后端抽象。真实实现是 media_kit；测试注入 fake。
 ///
-/// 位置与时长均为绝对时间，media_kit 链路不使用 just_audio 的 clip 语义。
+/// 位置与时长均为媒体内的绝对时间。
 abstract class MediaPlayerBackend {
   Future<void> open(
     String filePath, {
@@ -24,9 +24,8 @@ abstract class MediaPlayerBackend {
 
   /// 设置音频输出缓冲时长，下次 [open] 起生效。
   ///
-  /// 播到 [setPlaybackEnd] 的原生终点时播放器立即暂停，输出缓冲里尚未播出的
-  /// 声音随之丢弃，句尾被截掉约一个缓冲长度。缓冲越小截得越少，但解码跟不上
-  /// 时越容易断音；只在需要精确听到句尾的场景（字幕编辑）调小。
+  /// 缓冲越小，暂停与定位的响应越快，但解码跟不上时越容易断音；只在需要精确
+  /// 对齐边界的场景（字幕编辑）调小。
   Future<void> setAudioOutputBuffer(Duration buffer);
   Future<void> setVideoTrackEnabled(bool enabled);
 

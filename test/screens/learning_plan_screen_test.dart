@@ -1,6 +1,13 @@
 // 学习计划表页面测试
 import 'dart:async';
 
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:echo_loop/features/audio_import/audio_import_models.dart';
+import 'package:echo_loop/features/audio_import/audio_import_provider.dart';
+import 'package:echo_loop/features/audio_import/audio_import_service.dart';
+import 'package:echo_loop/features/cloud_drive/cloud_failure.dart';
+import 'package:echo_loop/features/cloud_drive/cloud_source.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,10 +32,6 @@ import 'package:echo_loop/models/stage_settings_overrides.dart'
 import 'package:echo_loop/database/enums.dart';
 import 'package:echo_loop/providers/audio_library_provider.dart';
 import 'package:echo_loop/providers/audio_sentences_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
-import 'package:echo_loop/providers/asr_model_installation_gate.dart';
-import 'package:echo_loop/providers/asr_model_installation_provider.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
 import 'package:echo_loop/providers/intensive_listen_prefs_provider.dart';
 import 'package:echo_loop/models/sentence.dart';
@@ -51,6 +54,7 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../helpers/mock_providers.dart';
+import '../helpers/toast_helpers.dart';
 
 class _EmptyBookmarkDao implements BookmarkDao {
   @override
@@ -78,8 +82,7 @@ class _ReadySpeechPermissionService implements SpeechPermissionService {
       );
 
   @override
-  Future<SpeechPracticePermissionState> request({required bool onlyMic}) =>
-      getStatus();
+  Future<SpeechPracticePermissionState> request() => getStatus();
 
   @override
   Future<void> openAppSettings() async {}
@@ -92,6 +95,28 @@ Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {
     await tester.pump();
   }
   expect(finder, findsOneWidget);
+}
+
+class _UnauthorizedSource extends Fake implements CloudSource {
+  @override
+  Future<void> authorize(String accountId) async =>
+      throw CloudFailure.authorization;
+}
+
+class _UnauthorizedDrive extends Fake implements AudioImportService {
+  final urls = <String>[];
+
+  @override
+  Future<DownloadedAudio> downloadEpisodeToSandbox({
+    required String url,
+    required String displayName,
+    String? enclosureType,
+    CancelToken? cancelToken,
+    AudioImportProgressCallback? onProgress,
+  }) async {
+    urls.add(url);
+    throw CloudFailure.authorization;
+  }
 }
 
 void main() {
@@ -169,20 +194,6 @@ void main() {
     });
   }
 
-  /// 模拟 AI 转录完成后，LP 强制重载 DB 字幕内容并拿到新句子。
-  ///
-  /// 真实实现会从 audio_items.transcript_srt 读取字幕；测试中直接在
-  /// forceTranscriptReload=true 时填入句子，验证计划页监听和重载链路。
-  TestListeningPractice createTranscriptionReloadLp(
-    AudioItem initialItem,
-    List<Sentence> reloadedSentences,
-  ) {
-    return _TranscriptionReloadListeningPractice(
-      ListeningPracticeState(currentAudioItem: initialItem),
-      reloadedSentences,
-    );
-  }
-
   /// 构造「截至当前阶段所有过去阶段子步骤都完成」的 completedKeys。
   ///
   /// + 当前阶段中位于 currentSubStage 之前的子步骤也算完成。
@@ -229,11 +240,8 @@ void main() {
     LearningProgressState? progressState,
     AudioItem? audioItem,
     bool autoStart = false,
-    bool retellRatingEnabled = true,
     DateTime? fixedNow,
-    ListeningPracticeState? lpState,
-    TestListeningPractice Function()? listeningPracticeOverride,
-    List<Sentence>? videoSentences,
+    List<Sentence>? sentences,
     Map<String, DateTime>? completedStageTimes,
     List<Override> extraOverrides = const [],
   }) {
@@ -337,23 +345,10 @@ void main() {
         ...studyTimeOverrides(),
         sharedPreferencesProvider.overrideWithValue(prefs),
         // plan 静态全量；默认 autoSkipRetell=false（手动跳过路径）
-        ...learningSettingsOverrides(retellRatingEnabled: retellRatingEnabled),
+        ...learningSettingsOverrides(),
         audioLibraryProvider.overrideWith(
           () => TestAudioLibrary(AudioLibraryState(audioItems: [item])),
         ),
-        listeningPracticeProvider.overrideWith(
-          listeningPracticeOverride ??
-              () => TestListeningPractice(
-                lpState ??
-                    (item.hasTranscript
-                        ? ListeningPracticeState(
-                            currentAudioItem: item,
-                            sentences: createTestSentences(),
-                          )
-                        : ListeningPracticeState(currentAudioItem: item)),
-              ),
-        ),
-        audioEngineProvider.overrideWith(() => TestAudioEngine()),
         // 媒体就绪以本地文件存在为前提；测试中直接视为存在，避免真实 IO 挂起 FakeAsync。
         localMediaFileExistsProvider(item.id)
             .overrideWith((ref) => Future.value(true)),
@@ -362,8 +357,11 @@ void main() {
               TestLearningProgressNotifier(withAutoCompletions(progressState)),
         ),
         learningSessionProvider.overrideWith(() => TestLearningSession()),
-        if (videoSentences != null)
-          audioSentencesProvider(item.id).overrideWith((ref) => videoSentences),
+        audioSentencesProvider(item.id).overrideWith(
+          (ref) =>
+              sentences ??
+              (item.hasTranscript ? createTestSentences() : const <Sentence>[]),
+        ),
         if (fixedNow != null) nowProvider.overrideWithValue(() => fixedNow),
         ...extraOverrides,
         reviewStageCompletionTimesProvider(item.id).overrideWith(
@@ -387,6 +385,23 @@ void main() {
   }
 
   group('LearningPlanScreen', () {
+    testWidgets('网盘匹配字幕后仍从原添加字幕按钮进入管理字幕', (tester) async {
+      await tester.pumpWidget(
+        createTestWidget(
+          audioItem: testAudioItemNoTranscript.copyWith(
+            podcastEnclosureUrl: 'cloud://baidu/1/2.mp3',
+            podcastTranscriptUrl: 'cloud://baidu/1/3.lrc',
+            podcastTranscriptFormat: 'lrc',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add Subtitle'));
+      await tester.pumpAndSettle();
+      expect(find.text('Import from cloud drive'), findsOneWidget);
+      expect(find.text('Download Subtitles'), findsOneWidget);
+    });
+
     testWidgets('AppBar 显示所属合集名，进度卡片标题显示文件名', (tester) async {
       await tester.pumpWidget(
         createTestWidget(extraOverrides: [_collectionOverride()]),
@@ -445,23 +460,18 @@ void main() {
     });
 
     testWidgets('视频条目：页面正常渲染不崩溃，AppBar 显示视频名称', (tester) async {
-      final lp = _RecordingListeningPractice();
       await tester.pumpWidget(
         createTestWidget(
           audioItem: testVideoItem,
-          listeningPracticeOverride: () => lp,
         ),
       );
       await tester.pumpAndSettle();
 
       // 无合集时 AppBar 退回文件名，卡片标题也是文件名
       expect(find.text('Test Video'), findsWidgets);
-      // 视频条目不进入听力练习引擎：loadAudio 从未被调用（引擎不被该视频 id 触碰）。
-      expect(lp.loadAudioCalls, isEmpty);
     });
 
     testWidgets('视频条目：逐句精听走独立媒体会话且不加载音频链路', (tester) async {
-      final lp = _RecordingListeningPractice();
       final sentences = createTestSentences();
       final progressState = LearningProgressState(
         progressMap: {
@@ -477,8 +487,7 @@ void main() {
         createTestWidget(
           audioItem: testVideoItem,
           progressState: progressState,
-          listeningPracticeOverride: () => lp,
-          videoSentences: sentences,
+          sentences: sentences,
         ),
       );
       await tester.pumpAndSettle();
@@ -495,15 +504,12 @@ void main() {
 
       final session = container.read(learningSessionProvider);
       expect(session.learningMode, LearningMode.intensiveListen);
-      expect(session.playbackChain, LearningPlaybackChain.mediaEngine);
       expect(session.audioItemId, testVideoItem.id);
-      expect(lp.loadAudioCalls, isEmpty);
       expect(find.text('Listen sentence by sentence'), findsOneWidget);
     });
 
     testWidgets('视频条目：计划内复习盲听走独立媒体会话且不加载音频链路', (tester) async {
       final now = DateTime(2026, 8, 11, 10);
-      final lp = _RecordingListeningPractice();
       final sentences = createTestSentences();
       final progressState = LearningProgressState(
         progressMap: {
@@ -521,8 +527,7 @@ void main() {
           audioItem: testVideoItem,
           progressState: progressState,
           fixedNow: now,
-          listeningPracticeOverride: () => lp,
-          videoSentences: sentences,
+          sentences: sentences,
         ),
       );
       await tester.pumpAndSettle();
@@ -536,21 +541,12 @@ void main() {
 
       final session = container.read(learningSessionProvider);
       expect(session.learningMode, LearningMode.blindListen);
-      expect(session.playbackChain, LearningPlaybackChain.mediaEngine);
       expect(session.audioItemId, testVideoItem.id);
-      expect(lp.loadAudioCalls, isEmpty);
       expect(find.text('Listen without subtitles'), findsOneWidget);
     });
 
     testWidgets('音频条目：计划内盲听也延迟启动并使用共享媒体会话', (tester) async {
       final now = DateTime(2026, 8, 11, 10);
-      final sentences = createTestSentences();
-      final lp = _RecordingListeningPractice(
-        ListeningPracticeState(
-          currentAudioItem: testAudioItem,
-          sentences: sentences,
-        ),
-      );
       final progressState = LearningProgressState(
         progressMap: {
           testAudioItem.id: LearningProgress(
@@ -567,7 +563,6 @@ void main() {
           audioItem: testAudioItem,
           progressState: progressState,
           fixedNow: now,
-          listeningPracticeOverride: () => lp,
         ),
       );
       await tester.pumpAndSettle();
@@ -581,14 +576,12 @@ void main() {
 
       final session = container.read(learningSessionProvider);
       expect(session.learningMode, LearningMode.blindListen);
-      expect(session.playbackChain, LearningPlaybackChain.mediaEngine);
       expect(session.audioItemId, testAudioItem.id);
       expect(find.text('Listen without subtitles'), findsOneWidget);
     });
 
     testWidgets('视频条目：已完成复习盲听可用媒体链路自由练习并保留补做目标', (tester) async {
       final now = DateTime(2026, 8, 11, 10);
-      final lp = _RecordingListeningPractice();
       final sentences = createTestSentences();
       final progressState = LearningProgressState(
         progressMap: {
@@ -608,8 +601,7 @@ void main() {
           audioItem: testVideoItem,
           progressState: progressState,
           fixedNow: now,
-          listeningPracticeOverride: () => lp,
-          videoSentences: sentences,
+          sentences: sentences,
         ),
       );
       await tester.pumpAndSettle();
@@ -645,19 +637,15 @@ void main() {
 
       final session = container.read(learningSessionProvider);
       expect(session.learningMode, LearningMode.blindListen);
-      expect(session.playbackChain, LearningPlaybackChain.mediaEngine);
       expect(session.isFreePlay, isTrue);
       expect(session.catchUpStage, LearningStage.review1);
       expect(session.catchUpSubStage, SubStageType.blindListen);
-      expect(lp.loadAudioCalls, isEmpty);
     });
 
     testWidgets('视频条目：随心听进入媒体页', (tester) async {
-      final lp = _RecordingListeningPractice();
       await tester.pumpWidget(
         createTestWidget(
           audioItem: testVideoItem,
-          listeningPracticeOverride: () => lp,
         ),
       );
       await tester.pumpAndSettle();
@@ -745,13 +733,11 @@ void main() {
 
       expect(find.text('Learning progress has been reset'), findsOneWidget);
       expect(find.text('Start practicing'), findsOneWidget);
-      // 重置成功 SnackBar 位于底部，会暂时遮挡固定的开始学习按钮。
-      final planContext = tester.element(find.byType(LearningPlanScreen));
-      ScaffoldMessenger.of(planContext).hideCurrentSnackBar();
-      await tester.pumpAndSettle();
+      // 提示显示在顶部，不遮挡底部固定的开始学习按钮。
       await tester.tap(find.widgetWithText(FilledButton, 'Start practicing'));
       await tester.pumpAndSettle();
       expect(find.text('Start Practicing'), findsOneWidget);
+      await dismissToasts(tester);
     });
 
     testWidgets('显示进度卡片（0%，未开始）', (tester) async {
@@ -993,23 +979,13 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Listen sentence by sentence'));
-      await tester.pump();
-      expect(find.byType(SnackBar), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(SnackBar),
-          matching: find.text('This audio has no subtitles yet'),
-        ),
-        findsOneWidget,
-      );
-
-      ScaffoldMessenger.of(tester.element(find.byType(LearningPlanScreen)))
-          .hideCurrentSnackBar();
-      await tester.pumpAndSettle();
+      await pumpUntilToast(tester, 'This audio has no subtitles yet');
+      await dismissToasts(tester);
+      expect(appToastFinder, findsNothing);
 
       await tester.tap(find.text('Start practicing'));
-      await tester.pump();
-      expect(find.byType(SnackBar), findsOneWidget);
+      await pumpUntilToast(tester, 'This audio has no subtitles yet');
+      await dismissToasts(tester);
     });
 
     testWidgets('进行中时底部显示"继续学习"', (tester) async {
@@ -1286,12 +1262,16 @@ void main() {
         wordCount: 25,
       );
       final reloadedSentences = createTestSentences();
-      final lp = createTranscriptionReloadLp(pendingItem, reloadedSentences);
+      var storedSentences = const <Sentence>[];
 
       await tester.pumpWidget(
         createTestWidget(
           audioItem: pendingItem,
-          listeningPracticeOverride: () => lp,
+          extraOverrides: [
+            audioSentencesProvider(
+              pendingItem.id,
+            ).overrideWith((ref) => storedSentences),
+          ],
         ),
       );
       await tester.pumpAndSettle();
@@ -1301,6 +1281,7 @@ void main() {
       await container
           .read(audioLibraryProvider.notifier)
           .updateAudioItem(completedItem);
+      storedSentences = reloadedSentences;
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Start practicing'));
@@ -1308,8 +1289,6 @@ void main() {
 
       expect(find.text('Listen without subtitles'), findsAtLeast(1));
       expect(find.text('Start Practicing'), findsOneWidget);
-      final lpState = container.read(listeningPracticeProvider);
-      expect(lpState.sentences, hasLength(reloadedSentences.length));
     });
 
     testWidgets('简报弹窗点击开始练习后导航到精听播放器（v2 首步）', (tester) async {
@@ -1350,6 +1329,81 @@ void main() {
       expect(find.text('Start Practicing'), findsOneWidget);
     });
 
+    testWidgets('当前大阶段内未处理的非当前步骤可直接点选开始（大阶段内不限顺序）', (tester) async {
+      final progressState = LearningProgressState(
+        progressMap: {
+          'test-1': LearningProgress(
+            audioItemId: 'test-1',
+            currentStage: LearningStage.firstLearn,
+            currentSubStage: SubStageType.intensiveListen,
+            updatedAt: DateTime(2026, 5, 1),
+          ),
+        },
+      );
+
+      await tester.pumpWidget(createTestWidget(progressState: progressState));
+      await tester.pumpAndSettle();
+
+      // 精听尚未完成，直接点第 3 步「全文盲听」。
+      final blindListenStep = find.text('Listen without subtitles');
+      await tester.ensureVisible(blindListenStep);
+      await tester.pumpAndSettle();
+      await tester.tap(blindListenStep);
+      await tester.pumpAndSettle();
+
+      // 弹出盲听段落选择弹窗，且当前任务已切换为盲听。
+      expect(find.text('Start Practicing'), findsOneWidget);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(LearningPlanScreen)),
+      );
+      expect(
+        container
+            .read(learningProgressProvider)
+            .progressMap['test-1']!
+            .currentSubStage,
+        SubStageType.blindListen,
+      );
+    });
+
+    testWidgets('未解锁的复习轮次步骤不可点选', (tester) async {
+      final now = DateTime(2026, 5, 1, 10);
+      final progressState = LearningProgressState(
+        progressMap: {
+          'test-1': LearningProgress(
+            audioItemId: 'test-1',
+            currentStage: LearningStage.review0,
+            currentSubStage: SubStageType.reviewDifficultPractice,
+            lastStageCompletedAt: now,
+            updatedAt: now,
+          ),
+        },
+      );
+
+      await tester.pumpWidget(
+        createTestWidget(progressState: progressState, fixedNow: now),
+      );
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(LearningPlanScreen)),
+      );
+      // review0 第 2 步「全文盲听」，未到解锁时间 → 点击不切换任务、不弹窗
+      final reviewBlindListenStep = find.text('Listen without subtitles').last;
+      await tester.ensureVisible(reviewBlindListenStep);
+      await tester.pumpAndSettle();
+      await tester.tap(reviewBlindListenStep, warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Start Practicing'), findsNothing);
+      expect(
+        container
+            .read(learningProgressProvider)
+            .progressMap['test-1']!
+            .currentSubStage,
+        SubStageType.reviewDifficultPractice,
+      );
+    });
+
     testWidgets('无字幕时点击当前步骤卡片无反应', (tester) async {
       final progressState = LearningProgressState(
         progressMap: {
@@ -1375,6 +1429,7 @@ void main() {
 
       // 无字幕 → 回调为 null，点击不弹出任何练习面板。
       expect(find.text('Start Practicing'), findsNothing);
+      await dismissToasts(tester);
     });
 
     testWidgets('精听子步骤无字幕时显示提示对话框', (tester) async {
@@ -1389,14 +1444,11 @@ void main() {
         },
       );
 
-      // LP 有 currentAudioItem 但无句子（模拟字幕缺失）
+      // 素材标记有字幕，但读不到句子
       await tester.pumpWidget(
         createTestWidget(
           progressState: progressState,
-          lpState: ListeningPracticeState(
-            currentAudioItem: testAudioItem,
-            sentences: const [],
-          ),
+          sentences: const [],
         ),
       );
       await tester.pumpAndSettle();
@@ -1405,7 +1457,7 @@ void main() {
       await tester.tap(find.text('Start practicing'));
       await tester.pumpAndSettle();
 
-      // LP 无句子时应弹出"无字幕"提示对话框
+      // 无句子时应弹出"无字幕"提示对话框
       expect(find.text('No Subtitles Available'), findsOneWidget);
     });
 
@@ -1501,10 +1553,6 @@ void main() {
             audioLibraryProvider.overrideWith(
               () => TestAudioLibrary(), // 空音频库
             ),
-            listeningPracticeProvider.overrideWith(
-              () => TestListeningPractice(),
-            ),
-            audioEngineProvider.overrideWith(() => TestAudioEngine()),
             learningProgressProvider.overrideWith(
               () => TestLearningProgressNotifier(),
             ),
@@ -1553,12 +1601,6 @@ void main() {
               () =>
                   TestAudioLibrary(AudioLibraryState(audioItems: [longAudio])),
             ),
-            listeningPracticeProvider.overrideWith(
-              () => TestListeningPractice(
-                ListeningPracticeState(currentAudioItem: longAudio),
-              ),
-            ),
-            audioEngineProvider.overrideWith(() => TestAudioEngine()),
             localMediaFileExistsProvider(longAudio.id)
                 .overrideWith((ref) => Future.value(true)),
             learningProgressProvider.overrideWith(
@@ -1607,7 +1649,7 @@ void main() {
       await tester.pump();
 
       expect(find.textContaining('Audio too long'), findsOneWidget);
-      expect(find.byType(SnackBar), findsNothing);
+      expect(appToastFinder, findsNothing);
 
       await tester.pump(const Duration(seconds: 12));
       await tester.pumpAndSettle();
@@ -1638,22 +1680,6 @@ void main() {
       // 应弹出盲听段落选择弹窗，并保留步骤标签。
       expect(find.text('Listen without subtitles'), findsAtLeast(1));
       expect(find.text('Start Practicing'), findsOneWidget);
-    });
-
-    testWidgets('未完成盲听步骤不可点击', (tester) async {
-      await tester.pumpWidget(createTestWidget());
-      await tester.pumpAndSettle();
-
-      // 盲听步骤是当前步骤（未完成），点击不应弹出简报弹窗
-      final blindListeningCard = find.ancestor(
-        of: find.text('Listen without subtitles').first,
-        matching: find.byType(InkWell),
-      );
-      await tester.tap(blindListeningCard.first);
-      await tester.pumpAndSettle();
-
-      // 不应弹出简报弹窗（因为没有 onTap），步骤标签仍可见但不会多出弹窗标题
-      expect(find.text('Listen without subtitles'), findsOneWidget);
     });
 
     testWidgets('过去阶段跳过的复述可点击进入自由练习（重开复述后补做）', (tester) async {
@@ -1727,12 +1753,8 @@ void main() {
           createTestWidget(
             audioItem: item,
             progressState: progressState,
-            retellRatingEnabled: false,
-            videoSentences: isVideo ? createTestSentences() : null,
+            sentences: isVideo ? createTestSentences() : null,
             extraOverrides: [
-              asrModelInstallationGateProvider.overrideWithValue(
-                AsrModelInstallationGate(({required shouldCommit}) async {}),
-              ),
               speechPermissionServiceProvider.overrideWithValue(
                 const _ReadySpeechPermissionService(),
               ),
@@ -1767,10 +1789,6 @@ void main() {
         expect(
           container.read(learningSessionProvider).learningMode,
           LearningMode.retell,
-        );
-        expect(
-          container.read(learningSessionProvider).playbackChain,
-          LearningPlaybackChain.mediaEngine,
         );
         expect(container.read(learningSessionProvider).isFreePlay, isTrue);
       });
@@ -2292,9 +2310,6 @@ void main() {
             progressState: progressState,
             extraOverrides: [
               bookmarkDaoProvider.overrideWithValue(_EmptyBookmarkDao()),
-              asrModelInstallationGateProvider.overrideWithValue(
-                AsrModelInstallationGate(({required shouldCommit}) async {}),
-              ),
               speechPermissionServiceProvider.overrideWithValue(
                 const _ReadySpeechPermissionService(),
               ),
@@ -2487,14 +2502,10 @@ void main() {
         (ref) => const MediaNotDownloaded(),
       );
       final community = _RecordingCommunityDownload();
-      final listening = _RecordingListeningPractice(
-        ListeningPracticeState(currentAudioItem: notDownloaded),
-      );
 
       await tester.pumpWidget(
         createTestWidget(
           audioItem: notDownloaded,
-          listeningPracticeOverride: () => listening,
           extraOverrides: [
             mediaReadinessProvider(notDownloaded.id)
                 .overrideWith((ref) => ref.watch(readiness)),
@@ -2506,21 +2517,16 @@ void main() {
 
       expect(find.byKey(const Key('media_preparing_retry')), findsOneWidget);
       expect(community.startedIds, [notDownloaded.id]);
-      expect(listening.loadAudioCalls, isEmpty);
     });
 
     testWidgets('下载中显示占位页进度，就绪后切换为正常计划页并加载学习内容', (tester) async {
       final readiness = StateProvider<MediaReadiness>(
         (ref) => const MediaDownloading(progress: 0.5),
       );
-      final listening = _RecordingListeningPractice(
-        ListeningPracticeState(currentAudioItem: notDownloaded),
-      );
 
       await tester.pumpWidget(
         createTestWidget(
           audioItem: notDownloaded,
-          listeningPracticeOverride: () => listening,
           extraOverrides: [
             mediaReadinessProvider(notDownloaded.id)
                 .overrideWith((ref) => ref.watch(readiness)),
@@ -2530,10 +2536,10 @@ void main() {
           ],
         ),
       );
-      await tester.pumpAndSettle();
+      // 下载进度环持续旋转，不能等待动画结束。
+      await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.textContaining('50%'), findsOneWidget);
-      expect(listening.loadAudioCalls, isEmpty);
 
       final container = ProviderScope.containerOf(
         tester.element(find.byType(LearningPlanScreen)),
@@ -2542,9 +2548,43 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('media_preparing_retry')), findsNothing);
-      expect(listening.loadAudioCalls.map((item) => item.id), [
-        notDownloaded.id,
-      ]);
+    });
+
+    testWidgets('网盘未授权时直接连接，取消后可手动重连，重试不循环弹窗', (tester) async {
+      const url = 'cloud://baidu/1/2.mp3';
+      final drive = _UnauthorizedDrive();
+      await tester.pumpWidget(
+        createTestWidget(
+          audioItem: AudioItem(
+            id: 'test-1',
+            name: 'Test',
+            addedDate: DateTime(2026),
+            podcastEnclosureUrl: url,
+          ),
+          extraOverrides: [
+            audioImportServiceProvider.overrideWithValue(drive),
+            cloudSourcesProvider.overrideWithValue({
+              'baidu': _UnauthorizedSource(),
+            }),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byKey(const Key('media_preparing_retry')), findsNothing);
+      expect(
+        find.textContaining('Podcast episode download failed'),
+        findsNothing,
+      );
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(drive.urls, [url]);
+      await tester.tap(find.text('Connect Baidu Netdisk'));
+      await tester.pumpAndSettle();
+      Navigator.pop(tester.element(find.byType(BottomSheet)), true);
+      await tester.pumpAndSettle();
+      expect(drive.urls, [url, url]);
+      expect(find.byType(BottomSheet), findsNothing);
     });
 
     testWidgets('下载失败显示错误并支持重试再次发起下载', (tester) async {
@@ -2654,45 +2694,4 @@ Override _collectionOverride() {
       ),
     ),
   );
-}
-
-class _RecordingListeningPractice extends TestListeningPractice {
-  _RecordingListeningPractice([super.initialState]);
-
-  final List<AudioItem> loadAudioCalls = [];
-
-  @override
-  Future<void> loadAudio(
-    AudioItem audioItem, {
-    bool forceTranscriptReload = false,
-  }) async {
-    loadAudioCalls.add(audioItem);
-    await super.loadAudio(
-      audioItem,
-      forceTranscriptReload: forceTranscriptReload,
-    );
-  }
-}
-
-class _TranscriptionReloadListeningPractice extends TestListeningPractice {
-  final List<Sentence> reloadedSentences;
-
-  _TranscriptionReloadListeningPractice(
-    super.initialState,
-    this.reloadedSentences,
-  );
-
-  @override
-  Future<void> loadAudio(
-    AudioItem audioItem, {
-    bool forceTranscriptReload = false,
-  }) async {
-    state = state.copyWith(
-      currentAudioItem: audioItem,
-      sentences: forceTranscriptReload ? reloadedSentences : state.sentences,
-      currentFullIndex: forceTranscriptReload && reloadedSentences.isNotEmpty
-          ? 0
-          : state.currentFullIndex,
-    );
-  }
 }

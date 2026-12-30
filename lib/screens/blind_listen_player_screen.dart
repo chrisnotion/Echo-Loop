@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/auth/providers/auth_providers.dart';
+import '../features/auth/sign_in_required_dialog.dart';
 import '../features/rating_prompt/rating_prompt_providers.dart';
 import '../router/app_router.dart';
 import '../database/enums.dart';
@@ -22,22 +23,22 @@ import '../utils/playback_speed.dart';
 import '../utils/wakelock_mixin.dart';
 import '../l10n/app_localizations.dart';
 import '../models/media_learning_startup.dart';
+import '../models/practice_completion_result.dart';
 import '../models/retell_settings.dart';
 import '../models/sentence.dart';
 import '../models/word_highlight_binding.dart';
 import '../providers/learning_plan_provider.dart';
 import '../providers/learning_progress_provider.dart';
 import '../providers/learning_settings_provider.dart';
+import '../providers/audio_library_provider.dart';
 import '../providers/learning_session/blind_listen_player_provider.dart';
 import '../providers/learning_session/learning_session_provider.dart';
 import '../providers/media_engine/media_engine_provider.dart';
 import '../providers/media_engine/media_sense_group_range_playback.dart';
-import '../providers/listening_practice/listening_practice_provider.dart';
 import '../providers/new_user_guide_provider.dart';
 import 'sentence_detail_screen.dart';
 import '../services/app_logger.dart';
 import '../theme/app_theme.dart';
-import '../widgets/speech_permission_dialog.dart';
 import '../widgets/dialogs/step_complete_dialog.dart';
 import '../widgets/review/review_briefing_sheet.dart';
 import '../widgets/blind_listen_settings_sheet.dart';
@@ -52,6 +53,7 @@ import '../widgets/player_hotkey_scope.dart';
 import '../widgets/practice/practice_play_count_label.dart';
 import '../widgets/common/practice_media_presentation_host.dart';
 import '../widgets/study/study_activity_detector.dart';
+import '../widgets/app_toast.dart';
 
 /// 盲听播放器页面
 class BlindListenPlayerScreen extends ConsumerStatefulWidget {
@@ -120,7 +122,7 @@ class _BlindListenPlayerScreenState
     _silenceSkipSub = ref
         .read(blindListenPlayerProvider.notifier)
         .silenceSkipEventStream
-        .listen(_showSilenceSkippedSnackBar);
+        .listen(_showSilenceSkippedToast);
     if (widget.mediaStartup == null) {
       _scheduleStartPlaying();
     }
@@ -159,17 +161,14 @@ class _BlindListenPlayerScreenState
   }
 
   /// 弹出"已自动跳过 Xs 静音"提示
-  void _showSilenceSkippedSnackBar(Duration gap) {
+  void _showSilenceSkippedToast(Duration gap) {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(l10n.silenceSkipped(gap.inSeconds)),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    showMessageToast(
+      context,
+      l10n.silenceSkipped(gap.inSeconds),
+      duration: const Duration(seconds: 2),
+    );
   }
 
   // ========== 句子点击 ==========
@@ -180,6 +179,21 @@ class _BlindListenPlayerScreenState
   /// 完成立即返回，_playCurrentParagraph 是 unawaited 异步执行）。
   /// 用 guard 隔离与 _handleSentenceDetail 的 pause+navigate 并发：避免 pause 写完
   /// state 后被 _playCurrentParagraph 同步部分覆盖。
+  /// 收藏句需要登录；取消收藏不经过登录门槛。
+  Future<void> _handleSentenceBookmarkToggle(Sentence sentence) async {
+    final isBookmarked = ref
+        .read(blindListenPlayerProvider)
+        .bookmarkedSentenceIndices
+        .contains(sentence.index);
+    if (!isBookmarked &&
+        !await ensureSignedInForFavorite(context: context, ref: ref)) {
+      return;
+    }
+    await ref
+        .read(blindListenPlayerProvider.notifier)
+        .toggleBookmark(widget.audioItemId, sentence);
+  }
+
   Future<void> _handleSentencePlayFrom(Sentence sentence) async {
     if (_isSeeking) return;
     _isSeeking = true;
@@ -206,8 +220,12 @@ class _BlindListenPlayerScreenState
       return;
     }
 
-    final lpState = ref.read(listeningPracticeProvider);
-    final audioName = lpState.currentAudioItem?.name ?? '';
+    final audioName =
+        ref
+            .read(audioLibraryProvider.notifier)
+            .getItemById(widget.audioItemId)
+            ?.name ??
+        '';
     final mediaReady = widget.mediaStartup != null && _mediaStartupReady;
     final usesVideo =
         widget.mediaStartup?.showVideoLoading == true && _mediaStartupReady;
@@ -272,7 +290,8 @@ class _BlindListenPlayerScreenState
     if (session.isFreePlay) {
       _showFreePlayCompleteDialog();
     } else if (session.hasRemainingPasses) {
-      // 未达目标遍数 → 再来一遍
+      // 未达目标遍数 → 再来一遍。没有弹窗，立即复位标记，否则最后一遍播完不会再弹窗。
+      _isShowingDialog = false;
       ref.read(learningSessionProvider.notifier).replayBlindListen();
     } else {
       _showCompleteDialog();
@@ -284,11 +303,15 @@ class _BlindListenPlayerScreenState
   /// 自由练习完成对话框
   Future<void> _showFreePlayCompleteDialog() async {
     final l10n = AppLocalizations.of(context)!;
+    // 完成弹窗期间不计学习时长；关闭弹窗或重新练习时恢复，确认完成后随退出停止。
+    final player = ref.read(blindListenPlayerProvider.notifier)
+      ..pauseStudySession();
 
     await handleFreePlayComplete(
       context: context,
       title: l10n.blindListenComplete,
       onStudyAgain: () async {
+        player.resumeStudySession();
         await ref.read(learningSessionProvider.notifier).replayBlindListen();
       },
       onExit: () async {
@@ -308,6 +331,8 @@ class _BlindListenPlayerScreenState
         await ref.read(learningSessionProvider.notifier).exitLearningMode();
       },
     );
+    // 弹窗被关闭按钮或系统返回关闭时继续留在页面学习，恢复计时。
+    if (!_isExiting && mounted) player.resumeStudySession();
     _isShowingDialog = false;
   }
 
@@ -316,6 +341,9 @@ class _BlindListenPlayerScreenState
     if (!mounted) return;
 
     final stepCtx = _getStepContext();
+    // 完成弹窗期间不计学习时长；关闭弹窗时恢复，确认完成后随退出停止。
+    final player = ref.read(blindListenPlayerProvider.notifier)
+      ..pauseStudySession();
 
     final l10n = AppLocalizations.of(context)!;
     final result = await showStepCompleteDialog(
@@ -324,14 +352,22 @@ class _BlindListenPlayerScreenState
       stepIndex: stepCtx.stepIndex,
       totalSteps: stepCtx.totalSteps,
       stageName: stepCtx.stageName,
-      nextStepName: stepCtx.nextStepName,
       isLastStep: stepCtx.isLastStep,
     );
 
-    if (!mounted || result == null) {
+    if (!mounted) return;
+    if (result == null) {
+      player.resumeStudySession();
       _isShowingDialog = false;
       return;
     }
+
+    AppLogger.log(
+      'BlindListenScreen',
+      '完成弹窗选择 audio=${widget.audioItemId} '
+          'action=${result.action.name} stage=${stepCtx.stageName} '
+          'isLastStep=${stepCtx.isLastStep}',
+    );
 
     // 用户确认后：标记完成（难度已在逐句精听完成时自动判定，盲听不再设难度）
     try {
@@ -359,21 +395,11 @@ class _BlindListenPlayerScreenState
     await ref.read(learningSessionProvider.notifier).exitLearningMode();
     if (!mounted) return;
 
-    if (result.action == StepCompleteAction.continueNext) {
-      await _navigateBackToPlanAndAutoStart();
-    } else {
-      context.pop();
-    }
+    context.pop(PracticeCompletionResult.completed);
   }
 
   /// 获取当前步骤上下文
-  ({
-    int stepIndex,
-    int totalSteps,
-    String stageName,
-    String? nextStepName,
-    bool isLastStep,
-  })
+  ({int stepIndex, int totalSteps, String stageName, bool isLastStep})
   _getStepContext() {
     final l10n = AppLocalizations.of(context)!;
     final plan = ref.read(learningPlanForAudioProvider(widget.audioItemId));
@@ -385,49 +411,20 @@ class _BlindListenPlayerScreenState
     final currentSub = progress?.currentSubStage ?? SubStageType.blindListen;
     final planned = plan.subStagesFor(stage);
     final currentIdx = planned.indexOf(currentSub);
-    final isLast = currentIdx < 0 || currentIdx >= planned.length - 1;
-
-    final next = plan.nextPlannedAfter(stage, currentSub);
-    final nextStepName = (next != null && _hasPlayerScreen(next.subStage))
-        ? _getSubStageName(next.subStage, l10n)
-        : null;
+    // 大阶段内可乱序完成：「最后一步」指当前大阶段最后一个未处理的子步骤
+    final isLast =
+        progress?.isLastUnhandledSubStage(
+          plan,
+          ref.read(learningProgressProvider).completionsFor(widget.audioItemId),
+        ) ??
+        false;
 
     return (
       stepIndex: currentIdx >= 0 ? currentIdx : planned.length,
       totalSteps: planned.length,
       stageName: reviewStageLabel(l10n, stage),
-      nextStepName: nextStepName,
       isLastStep: isLast,
     );
-  }
-
-  /// 返回学习计划页并自动启动下一个任务
-  ///
-  /// 先 go 回学习 Tab 清空导航栈，再 push 新的学习计划页（autoStart=true），
-  /// 效果等同于用户在学习列表点击"继续学习"。
-  Future<void> _navigateBackToPlanAndAutoStart() async {
-    if (!mounted) return;
-    final nextSubStage = ref
-        .read(learningProgressProvider)
-        .progressMap[widget.audioItemId]
-        ?.currentSubStage;
-    final canAutoStart = nextSubStage == null
-        ? true
-        : await ensureSpeechReadyForSubStage(context, ref, nextSubStage);
-    if (!mounted) return;
-
-    final route = widget.collectionId != null
-        ? AppRoutes.learningPlan(
-            widget.collectionId!,
-            widget.audioItemId,
-            autoStart: canAutoStart,
-          )
-        : AppRoutes.audioLearningPlan(
-            widget.audioItemId,
-            autoStart: canAutoStart,
-          );
-    GoRouter.of(context).go(AppRoutes.study);
-    GoRouter.of(context).push(route);
   }
 
   // ========== 退出处理 ==========
@@ -576,9 +573,7 @@ class _BlindListenPlayerScreenState
         child: PracticeMediaPresentationHost(
           enabled:
               mediaReady &&
-              widget.mediaStartup?.showVideoLoading == true &&
-              ref.read(learningSessionProvider).playbackChain ==
-                  LearningPlaybackChain.mediaEngine,
+              widget.mediaStartup?.showVideoLoading == true,
           suppressVisualView: _isNavigatingToDetail,
           audioItemId: widget.audioItemId,
           isPlaying: playerState.isPlaying,
@@ -753,9 +748,7 @@ class _BlindListenPlayerScreenState
               bookmarkedSentenceIndices: playerState.bookmarkedSentenceIndices,
               onSentenceExplanationTap: _handleSentenceDetail,
               onSentencePlayFrom: _handleSentencePlayFrom,
-              onSentenceBookmarkToggle: (sentence) => ref
-                  .read(blindListenPlayerProvider.notifier)
-                  .toggleBookmark(widget.audioItemId, sentence),
+              onSentenceBookmarkToggle: _handleSentenceBookmarkToggle,
               // 显示字幕时，收藏句原文下方附弱化译文；未登录不显示。
               sentenceSecondaryTextBuilder:
                   playerState.displayMode == BlindListenDisplayMode.showAll &&
@@ -864,6 +857,7 @@ class _BlindListenPlayerScreenState
               }
             },
             onCenter: () => _handleBlindMainTap(playerState, player),
+            studyElapsed: () => player.elapsed,
             isManualMode: playerState.settings.isManualMode,
             playCountText: formatPracticePlayCount(
               l10n,
@@ -934,26 +928,3 @@ void _handleBlindMainTap(
     unawaited(player.resume());
   }
 }
-
-/// 判断子步骤是否有专用播放器页面
-bool _hasPlayerScreen(SubStageType type) => switch (type) {
-  SubStageType.blindListen => true,
-  SubStageType.intensiveListen => true,
-  SubStageType.listenAndRepeat => true,
-  SubStageType.retell => true,
-  SubStageType.reviewDifficultPractice => true,
-  SubStageType.reviewRetellParagraph => true,
-  SubStageType.reviewRetellSummary => true,
-};
-
-/// 获取子步骤的本地化名称
-String _getSubStageName(SubStageType type, AppLocalizations l10n) =>
-    switch (type) {
-      SubStageType.blindListen => l10n.stepBlindListening,
-      SubStageType.intensiveListen => l10n.stepIntensiveListening,
-      SubStageType.listenAndRepeat => l10n.stepShadowing,
-      SubStageType.retell => l10n.stepRetelling,
-      SubStageType.reviewDifficultPractice => l10n.reviewDifficultPracticeTitle,
-      SubStageType.reviewRetellParagraph => l10n.stepRetelling,
-      SubStageType.reviewRetellSummary => l10n.stepRetelling,
-    };

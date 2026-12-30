@@ -19,6 +19,7 @@ import '../../models/collection.dart';
 import '../../providers/collection_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/list_item_text_styles.dart';
+import '../../widgets/app_toast.dart';
 import 'podcast_models.dart';
 import 'widgets/podcast_subscribe_tile.dart';
 
@@ -91,19 +92,9 @@ String? podcastRefreshStatusText(
 
   final refreshedAt = collection.podcastLastRefreshedAt;
   if (refreshedAt == null) return null;
-  if (!podcastHasRefreshError(collection)) return null;
+  if (!collection.hasPodcastRefreshError) return null;
   final time = _formatDateTime(refreshedAt);
   return isZh ? '失败 · $time' : 'Failed · $time';
-}
-
-/// Podcast 合集是否存在最近一次刷新错误。
-bool podcastHasRefreshError(Collection collection) {
-  return collection.podcastLastRefreshError?.trim().isNotEmpty == true;
-}
-
-/// Podcast 合集列表上的刷新失败短标记。
-String podcastRefreshFailedLabel(AppLocalizations l10n) {
-  return l10n.localeName.startsWith('zh') ? '刷新失败' : 'Refresh failed';
 }
 
 /// 展示通用 Podcast 信息弹窗。
@@ -347,16 +338,12 @@ Future<void> _openExternalUrl(BuildContext context, String value) async {
   final l10n = AppLocalizations.of(context)!;
   final uri = Uri.tryParse(value);
   if (uri == null) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(l10n.podcastOpenLinkFailed)));
+    showMessageToast(context, l10n.podcastOpenLinkFailed);
     return;
   }
   final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!opened && context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(l10n.podcastOpenLinkFailed)));
+    showMessageToast(context, l10n.podcastOpenLinkFailed);
   }
 }
 
@@ -782,9 +769,7 @@ class _LinkRow extends StatelessWidget {
     if (selected == 'copy' && context.mounted) {
       await Clipboard.setData(ClipboardData(text: link.url));
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.linkCopied)));
+      showMessageToast(context, l10n.linkCopied);
     }
   }
 }

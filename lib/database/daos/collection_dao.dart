@@ -24,6 +24,25 @@ class CollectionDao extends DatabaseAccessor<AppDatabase>
         .get();
   }
 
+  /// 获取资源库应展示的合集：未删除，且不是「从未补全资料就已下架」的社区订阅。
+  ///
+  /// 订阅即刻生效并立即展示，资料补全在后台进行；只有下架且从未补全的订阅保持隐藏，
+  /// 避免把只有占位名称、又无法补全的合集展示给用户。
+  Future<List<Collection>> getAllVisible() {
+    return (select(collections)
+          ..where(
+            (t) =>
+                t.deletedAt.isNull() &
+                (t.communityContentPending.equals(false) |
+                    t.deprecatedAt.isNull()),
+          )
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.isPinned),
+            (t) => OrderingTerm.desc(t.createdDate),
+          ]))
+        .get();
+  }
+
   /// 监听所有未删除的合集
   Stream<List<Collection>> watchAllActive() {
     return (select(collections)
@@ -137,7 +156,7 @@ class CollectionDao extends DatabaseAccessor<AppDatabase>
   /// 批量添加音频到合集。
   ///
   /// 只读取一次当前最大排序序号，再按传入顺序追加，避免大批量 Podcast episode
-  /// 导入时逐条查询和逐条通知数据库。
+  /// 导入时逐条查询和逐条通知数据库。已在合集中的素材保持原位置。
   Future<void> addAudios(String collectionId, List<String> audioItemIds) async {
     if (audioItemIds.isEmpty) return;
 
@@ -159,8 +178,31 @@ class CollectionDao extends DatabaseAccessor<AppDatabase>
       b.insertAll(
         collectionAudioItems,
         entries,
-        mode: InsertMode.insertOrReplace,
+        mode: InsertMode.insertOrIgnore,
       );
+    });
+  }
+
+  /// 在同一事务中保存合集内文件的完整顺序与排序来源。
+  Future<void> saveItemOrder(
+    String collectionId, {
+    required String itemOrderMode,
+    required List<String> orderedItemIds,
+  }) {
+    return transaction(() async {
+      await (update(collections)..where((t) => t.id.equals(collectionId)))
+          .write(CollectionsCompanion(itemOrderMode: Value(itemOrderMode)));
+      await batch((b) {
+        for (final (index, itemId) in orderedItemIds.indexed) {
+          b.update(
+            collectionAudioItems,
+            CollectionAudioItemsCompanion(sortOrder: Value(index)),
+            where: (t) =>
+                t.collectionId.equals(collectionId) &
+                t.audioItemId.equals(itemId),
+          );
+        }
+      });
     });
   }
 

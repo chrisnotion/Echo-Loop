@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:echo_loop/features/auth/providers/auth_providers.dart';
 import 'package:echo_loop/features/subscription/models/ai_quota_rejection.dart';
-import 'package:echo_loop/features/usage/usage_counters.dart';
+import 'package:echo_loop/features/subscription/providers/subscription_controller.dart';
+import 'package:echo_loop/features/subscription/state/entitlement_state.dart';
+import 'package:echo_loop/features/subscription/providers/subscription_identity.dart';
+import 'package:echo_loop/features/onboarding_survey/providers/onboarding_survey_provider.dart'
+    show sharedPreferencesProvider;
 import 'package:echo_loop/features/usage/usage_event.dart';
 import 'package:echo_loop/features/usage/usage_providers.dart';
 import 'package:echo_loop/features/usage/usage_tracker.dart';
@@ -17,8 +21,15 @@ import 'package:echo_loop/services/dictionary/dictionary_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../helpers/mock_providers.dart';
+
+class _FreeSubscription extends SubscriptionController {
+  @override
+  EntitlementState build() => const EntitlementState.free();
+}
 
 /// 记录 record 事件的 tracker 桩，用于断言成功计数是否被触发
 class _RecordingUsageTracker implements UsageTracker {
@@ -31,12 +42,6 @@ class _RecordingUsageTracker implements UsageTracker {
   }) async {
     events.add(event);
   }
-
-  @override
-  UsageCounters loadCounters() => const UsageCounters();
-
-  @override
-  Future<void> resetForTests() async {}
 }
 
 /// 假 AI 源：满足 `is AiDictionarySource`，lookupStream 单帧返回可控结果/异常。
@@ -51,12 +56,14 @@ class _FakeAiSource extends AiDictionarySource {
 
   final DictionaryLookupResult? result;
   final Object? error;
+  int lookupCalls = 0;
 
   @override
   Stream<DictionaryLookupResult?> lookupStream(
     DictionaryLookupRequest request, {
     CancelToken? cancelToken,
   }) async* {
+    lookupCalls++;
     if (error != null) throw error!;
     yield result;
   }
@@ -174,14 +181,23 @@ Session _session(String accessToken) => Session(
 void main() {
   // 让 build() 里的 Future.microtask 跑完
   Future<void> pump() => Future<void>.delayed(Duration.zero);
+  late SharedPreferences preferences;
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    preferences = await SharedPreferences.getInstance();
+  });
 
   ProviderContainer makeContainer(
     Map<String, DictionarySource> sources, {
     String defaultId = 'a',
+    bool authenticated = true,
+    String? userId,
   }) {
     final c = ProviderContainer(
       overrides: dedupeOverrides([
         dictionarySourcesByIdProvider.overrideWithValue(sources),
+        isAuthenticatedProvider.overrideWithValue(authenticated),
         resolvedDefaultSourceIdProvider.overrideWithValue(defaultId),
         dictionaryLookupContextProvider.overrideWithValue(
           const DictionaryLookupContext(
@@ -189,6 +205,12 @@ void main() {
             targetLanguage: 'zh-CN',
           ),
         ),
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        subscriptionControllerProvider.overrideWith(_FreeSubscription.new),
+        if (userId != null)
+          subscriptionIdentityProvider.overrideWithValue(
+            SubscriptionIdentity(userId: userId),
+          ),
       ]),
     );
     addTearDown(c.dispose);
@@ -227,6 +249,19 @@ void main() {
     expect(state.current, isA<LookupLoaded>());
     expect((state.current! as LookupLoaded).result.headword, 'run');
     expect(ctrl, isNotNull);
+  });
+
+  test('未登录时不请求网络词典源并返回登录态', () async {
+    final source = ControllableSource('a');
+    final c = makeContainer({'a': source}, authenticated: false);
+    start(c, 'hello');
+    await pump();
+
+    expect(source.calls, isEmpty);
+    expect(
+      c.read(dictionaryLookupControllerProvider('hello')).current,
+      isA<LookupAuthRequired>(),
+    );
   });
 
   test('切到另一个源加载；切回不重复查询', () async {
@@ -305,6 +340,8 @@ void main() {
             targetLanguage: 'zh-CN',
           );
         }),
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        subscriptionControllerProvider.overrideWith(_FreeSubscription.new),
         usageTrackerProvider.overrideWithValue(_RecordingUsageTracker()),
       ]),
     );
@@ -312,8 +349,7 @@ void main() {
     start(c, 'run');
 
     await pump();
-    expect(ai.requests, hasLength(1));
-    expect(ai.requests.single.accessToken, isNull);
+    expect(ai.requests, isEmpty);
     expect(
       c.read(dictionaryLookupControllerProvider('run')).current,
       isA<LookupAuthRequired>(),
@@ -323,7 +359,7 @@ void main() {
     await pump();
     await pump();
 
-    expect(ai.requests, hasLength(2));
+    expect(ai.requests, hasLength(1));
     expect(ai.requests.last.accessToken, 'fresh-token');
     expect(
       c.read(dictionaryLookupControllerProvider('run')).current,
@@ -333,7 +369,7 @@ void main() {
     // token 刷新仍是已登录态，不应把已加载的 AI 结果重复请求一次。
     authEvents.add(_session('refreshed-token'));
     await pump();
-    expect(ai.requests, hasLength(2));
+    expect(ai.requests, hasLength(1));
   });
 
   test('词组过长 → LookupPhraseTooLong', () async {
@@ -391,6 +427,33 @@ void main() {
       c.read(dictionaryLookupControllerProvider('run')).current,
       isA<LookupQuotaExceeded>(),
     );
+  });
+
+  test('AI 词典 402 后重试重新请求后端', () async {
+    final source = _FakeAiSource(
+      error: DioException(
+        requestOptions: RequestOptions(path: '/api/v2/ai/dictionary'),
+        response: Response(
+          requestOptions: RequestOptions(path: '/api/v2/ai/dictionary'),
+          statusCode: 402,
+          data: {'code': 'quota_exceeded'},
+        ),
+      ),
+    );
+    final container = makeContainer(
+      {'ai': source},
+      defaultId: 'ai',
+      userId: 'dictionary-user',
+    );
+    final controller = start(container, 'run');
+    await pump();
+
+    expect(controller.state.current, isA<LookupQuotaExceeded>());
+    controller.retry();
+    await pump();
+
+    expect(source.lookupCalls, 2);
+    expect(controller.state.current, isA<LookupQuotaExceeded>());
   });
 
   test('后端 402 quota_exceeded + limit=0 → 免费版不支持原因', () async {
@@ -487,6 +550,7 @@ void main() {
     final c = ProviderContainer(
       overrides: dedupeOverrides([
         dictionarySourcesByIdProvider.overrideWithValue({'a': a, 'ai': ai}),
+        isAuthenticatedProvider.overrideWithValue(true),
         resolvedDefaultSourceIdProvider.overrideWithValue('a'),
         visibleDictionarySourcesProvider.overrideWithValue([a, ai]),
         dictionaryLookupContextProvider.overrideWithValue(
@@ -514,6 +578,7 @@ void main() {
     final c = ProviderContainer(
       overrides: dedupeOverrides([
         dictionarySourcesByIdProvider.overrideWithValue({'a': a}),
+        isAuthenticatedProvider.overrideWithValue(true),
         resolvedDefaultSourceIdProvider.overrideWithValue('a'),
         visibleDictionarySourcesProvider.overrideWithValue([a]),
         dictionaryLookupContextProvider.overrideWithValue(
@@ -552,6 +617,7 @@ void main() {
     final c = ProviderContainer(
       overrides: dedupeOverrides([
         dictionarySourcesByIdProvider.overrideWithValue({'a': a, 'b': b}),
+        isAuthenticatedProvider.overrideWithValue(true),
         resolvedDefaultSourceIdProvider.overrideWithValue('a'),
         visibleDictionarySourcesProvider.overrideWithValue([a, b]),
         dictionaryLookupContextProvider.overrideWithValue(
@@ -599,6 +665,7 @@ void main() {
     final c = ProviderContainer(
       overrides: dedupeOverrides([
         dictionarySourcesByIdProvider.overrideWithValue({'a': a}),
+        isAuthenticatedProvider.overrideWithValue(true),
         resolvedDefaultSourceIdProvider.overrideWithValue('a'),
         visibleDictionarySourcesProvider.overrideWithValue([a]),
         dictionaryLookupContextProvider.overrideWithValue(
@@ -630,6 +697,7 @@ void main() {
           'b': b,
           'ai': ai,
         }),
+        isAuthenticatedProvider.overrideWithValue(true),
         resolvedDefaultSourceIdProvider.overrideWithValue('a'),
         visibleDictionarySourcesProvider.overrideWithValue([a, b, ai]),
         dictionaryLookupContextProvider.overrideWithValue(
@@ -676,6 +744,7 @@ void main() {
     final c = ProviderContainer(
       overrides: dedupeOverrides([
         dictionarySourcesByIdProvider.overrideWithValue(sources),
+        isAuthenticatedProvider.overrideWithValue(true),
         resolvedDefaultSourceIdProvider.overrideWithValue(defaultId),
         dictionaryLookupContextProvider.overrideWithValue(
           const DictionaryLookupContext(

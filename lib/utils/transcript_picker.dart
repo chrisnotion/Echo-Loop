@@ -4,6 +4,7 @@
 // 供音频列表项菜单和合集详情页共用。
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:charset_converter/charset_converter.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import 'package:universal_io/io.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as path;
 import 'package:flutter_riverpod/misc.dart';
+
 import '../database/providers.dart';
 import '../features/audio_import/subtitle_pairing.dart'
     show subtitleImportExtensions;
@@ -21,11 +23,13 @@ import '../models/sentence.dart';
 import '../models/word_timestamp.dart';
 import '../providers/audio_library_provider.dart';
 import '../l10n/app_localizations.dart';
+import '../services/app_logger.dart';
 import '../services/lrc_parser.dart';
 import '../services/subtitle_parser.dart';
+import '../services/webvtt_parser.dart';
 import 'srt_generator.dart';
-import 'synthetic_word_timestamps.dart';
 import 'transcript_stats.dart';
+import '../widgets/app_toast.dart';
 
 /// 字幕字节解码结果。
 class TranscriptDecodeResult {
@@ -126,21 +130,36 @@ Future<List<Sentence>> parseSupportedSubtitle(
   );
 }
 
-/// 把任意受支持格式字幕文本规范化为句子级 SRT 字符串。
+/// 可直接入库的字幕：句子级 SRT，以及文件自带的词级时间戳（没有则为 null）。
+typedef NormalizedSubtitle = ({String srt, List<WordTimestamp>? words});
+
+/// 把任意受支持格式字幕文本规范化为可入库的内容。
 ///
+/// 只有 VTT 能携带词级时间戳；SRT / LRC 与句子级 VTT 只保留句子，不推算词级时间。
 /// [audioDuration] 供 lrc 补末句结束时间（srt/vtt 自带结束时间，用不到）。
 /// 失败抛 [SubtitleParseException]。
-Future<String> normalizeSubtitleToSrt(
+Future<NormalizedSubtitle> normalizeSubtitle(
   String text, {
   required String ext,
   Duration? audioDuration,
 }) async {
-  final sentences = await parseSupportedSubtitle(
-    text,
-    ext: ext,
-    audioDuration: audioDuration,
-  );
-  return generateSrtContent([
+  final List<Sentence> sentences;
+  List<WordTimestamp>? words;
+  if (ext.toLowerCase() == 'vtt') {
+    final cues = parseWebVttCues(text);
+    if (cues.isEmpty) {
+      throw const SubtitleParseException(SubtitleParseErrorKind.empty);
+    }
+    sentences = SubtitleParser.sentencesFromWebVttCues(cues);
+    words = extractWebVttWordTimestamps(cues);
+  } else {
+    sentences = await parseSupportedSubtitle(
+      text,
+      ext: ext,
+      audioDuration: audioDuration,
+    );
+  }
+  final srt = generateSrtContent([
     for (final s in sentences)
       TranscriptSentence(
         text: s.text,
@@ -148,12 +167,14 @@ Future<String> normalizeSubtitleToSrt(
         endTime: s.endTime,
       ),
   ]);
+  return (srt: srt, words: words);
 }
 
 /// 把一段字幕文本（含格式 [ext]）规范化为 SRT 并写入音频项 [item]。
 ///
-/// 统一入库主干：按音频时长补 lrc 末句 → 转 SRT → 统计句/词 → 合成近似词级时间戳
-/// → 原子落库（SRT + 词级时间戳）→ 标记来源为本地。失败抛 [SubtitleParseException]。
+/// 统一入库主干：按音频时长补 lrc 末句 → 转 SRT → 统计句/词
+/// → 原子落库（SRT + 文件自带的词级时间戳，没有则清空旧值）→ 标记来源为本地。
+/// 失败抛 [SubtitleParseException]。
 Future<void> importLocalSubtitle(
   WidgetRef ref,
   AudioItem item, {
@@ -182,22 +203,26 @@ Future<void> _importLocalSubtitleWithRead(
   required String text,
   required String ext,
 }) async {
-  final srt = await normalizeSubtitleToSrt(
+  final (:srt, :words) = await normalizeSubtitle(
     text,
     ext: ext,
     audioDuration: Duration(seconds: item.totalDuration),
   );
   final stats = await getTranscriptStatsFromSrt(srt);
-  final wordTimestampsJson = encodeWordTimestamps(
-    await generateSyntheticWordTimestampsFromSrt(srt),
-  );
   await read(audioItemDaoProvider).saveTranscriptContent(
     item.id,
     srt: srt,
-    wordTimestampsJson: wordTimestampsJson,
+    wordTimestampsJson: words == null ? null : encodeWordTimestamps(words),
   );
-  read(audioLibraryProvider.notifier).updateAudioItem(
-    item.copyWith(
+  AppLogger.log(
+    'SubtitleImport',
+    '导入字幕 audio=${item.id} format=$ext sentences=${stats.$1} '
+        'wordTimestamps=${words?.length ?? 0}',
+  );
+  final library = read(audioLibraryProvider.notifier);
+  final latest = library.getItemById(item.id) ?? item;
+  await library.updateAudioItem(
+    latest.copyWith(
       transcriptPath: null,
       sentenceCount: stats.$1,
       wordCount: stats.$2,
@@ -468,7 +493,7 @@ Future<void> uploadTranscriptForAudio(
     final transcript = await pickTranscriptContentWithMetadata();
     if (transcript == null) return;
 
-    // 按音频时长把字幕规范化为 SRT 并原子入库（含统计与近似词级时间戳）。
+    // 按音频时长把字幕规范化为 SRT 并原子入库（含统计与文件自带的词级时间戳）。
     await importLocalSubtitle(
       ref,
       audioItem,
@@ -477,14 +502,10 @@ Future<void> uploadTranscriptForAudio(
     );
   } on SubtitleParseException catch (e) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(subtitleParseErrorMessage(l10n, e))));
+    showMessageToast(context, subtitleParseErrorMessage(l10n, e));
   } catch (e) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${l10n.pickTranscriptFileFailed}: $e')),
-    );
+    showMessageToast(context, '${l10n.pickTranscriptFileFailed}: $e');
   }
 }
 

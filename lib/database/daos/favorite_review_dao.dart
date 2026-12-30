@@ -51,6 +51,78 @@ class FavoriteReviewDao extends DatabaseAccessor<AppDatabase>
   /// 创建收藏复习查询 DAO。
   FavoriteReviewDao(super.db);
 
+  /// 批量归档有效书签的活动快照，保留原有复习历史。
+  Future<int> archiveSentenceSchedulesForAudios(
+    Set<String> ids, {
+    required DateTime archivedAt,
+  }) {
+    if (ids.isEmpty) return Future.value(0);
+    final subjects = selectOnly(bookmarks)
+      ..addColumns([bookmarks.memorySubjectId])
+      ..where(
+        bookmarks.audioItemId.isIn(ids) &
+            bookmarks.deletedAt.isNull() &
+            bookmarks.memorySubjectId.isNotNull() &
+            bookmarks.memorySubjectId.equals('').not(),
+      );
+    return _archiveActiveSchedules(
+      kSavedSentenceNamespace,
+      subjects,
+      archivedAt,
+    );
+  }
+
+  /// 批量归档来源为这些音频的收藏单词与意群的活动快照，保留原有复习历史。
+  Future<int> archiveVocabularySchedulesForAudios(
+    Set<String> ids, {
+    required DateTime archivedAt,
+  }) async {
+    if (ids.isEmpty) return 0;
+    final words = selectOnly(savedWords)
+      ..addColumns([savedWords.memorySubjectId])
+      ..where(
+        savedWords.audioItemId.isIn(ids) &
+            savedWords.memorySubjectId.isNotNull(),
+      );
+    final senseGroups = selectOnly(savedSenseGroups)
+      ..addColumns([savedSenseGroups.memorySubjectId])
+      ..where(
+        savedSenseGroups.audioItemId.isIn(ids) &
+            savedSenseGroups.memorySubjectId.isNotNull(),
+      );
+    return await _archiveActiveSchedules(
+          kSavedWordOrPhraseNamespace,
+          words,
+          archivedAt,
+        ) +
+        await _archiveActiveSchedules(
+          kSavedSenseGroupNamespace,
+          senseGroups,
+          archivedAt,
+        );
+  }
+
+  Future<int> _archiveActiveSchedules(
+    String namespace,
+    BaseSelectStatement subjects,
+    DateTime archivedAt,
+  ) {
+    return (update(memorySchedules)..where(
+          (row) =>
+              row.namespace.equals(namespace) &
+              row.status.equals('active') &
+              row.subjectId.isInQuery(subjects),
+        ))
+        .write(
+          MemorySchedulesCompanion.custom(
+            status: const Constant('archived'),
+            archivedAt: Variable(archivedAt),
+            updatedAt: Variable(archivedAt),
+            revision: memorySchedules.revision + const Constant(1),
+          ),
+        );
+  }
+
   /// 一条 SQL 查询已到期、有效且来源音频未删除的收藏句。
   Future<List<DueFavoriteSentenceRow>> getDueSentences(
     DateTime dueBeforeOrAt,

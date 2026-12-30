@@ -13,11 +13,10 @@ enum TranscriptSource {
   /// AI 转录生成（云端）
   ai,
 
-  /// 设备本地转录生成（离线 Whisper）。
+  /// 由旧版设备本地转录生成，保留用于读取历史数据。
   ///
-  /// 词级时间戳与 [local] 一样是按字符长度合成的近似值（VAD 提供句级真实边界，
-  /// sherpa-onnx Whisper 不产词级时间戳），故凡按「ai vs 非 ai」区分词级时间戳
-  /// 质量的逻辑，[device] 都与 [local] 同侧处理。
+  /// 只有句子级字幕，没有词级时间戳，故凡按「ai vs 非 ai」区分词级时间戳来源的
+  /// 逻辑，[device] 都与 [local] 同侧处理。
   device;
 
   /// 从整数值创建（数据库存储用）
@@ -157,8 +156,8 @@ class AudioItem {
   /// 同步时按此反查本地行（复用 id）。
   final String? remoteAudioId;
 
-  /// 原始发布/播出日期（社区合集音频专用，如 VOA 某期节目日期）；
-  /// 用户自建音频为 null。供社区合集详情页「最早/最新发布」排序用。
+  /// 原始发布/播出日期（社区合集或播客单集）；用户导入音频通常为 null。
+  /// 来源未提供日期时由调用方按需回退到 [addedDate]。
   final DateTime? originalDate;
 
   /// 社区合集文件从服务端消失的时间；文件恢复后清空。
@@ -238,8 +237,17 @@ class AudioItem {
   /// 媒体文件是否已就绪（在本地可播）。音视频通用。
   bool get isAudioReady => audioPath != null && audioPath!.isNotEmpty;
 
-  /// 媒体类型（按 audioPath 扩展名派生的计算属性，不落库）
-  MediaType get mediaType => mediaTypeForPath(audioPath);
+  /// 媒体类型（按本地路径或网盘来源扩展名派生，不落库）。
+  MediaType get mediaType {
+    final localPath = audioPath;
+    if (localPath != null) return mediaTypeForPath(localPath);
+
+    final enclosureUrl = podcastEnclosureUrl;
+    if (enclosureUrl?.startsWith('cloud://') == true) {
+      return mediaTypeForPath(Uri.tryParse(enclosureUrl!)?.path);
+    }
+    return MediaType.audio;
+  }
 
   /// 是否为视频条目
   bool get isVideo => mediaType == MediaType.video;
@@ -249,6 +257,11 @@ class AudioItem {
 
   /// 是否为社区合集媒体条目。
   bool get isCommunity => remoteAudioId != null;
+
+  /// 已匹配网盘字幕，不代表字幕内容已入库。
+  bool get hasCloudSubtitle =>
+      podcastTranscriptUrl?.startsWith('cloud://') == true &&
+      podcastTranscriptFormat != null;
 
   /// 是否有字幕。
   ///

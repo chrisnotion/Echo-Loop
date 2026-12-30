@@ -20,6 +20,7 @@ import '../analytics/analytics_providers.dart';
 import '../analytics/models/event_names.dart';
 import '../services/runtime_endpoint_router.dart';
 import '../database/providers.dart';
+import '../features/cloud_drive/cloud_subscriptions.dart';
 import '../features/podcast/podcast_refresh_controller.dart';
 import '../features/daily_goal_check_in/providers/daily_check_in_share_provider.dart';
 import '../features/daily_goal_check_in/providers/daily_goal_check_in_provider.dart';
@@ -36,7 +37,6 @@ import '../providers/reminder_settings_provider.dart';
 import '../providers/review_reminder_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/startup_bootstrap_provider.dart';
-import '../providers/listening_practice/listening_practice_provider.dart';
 import '../providers/media_playback/media_playback_provider.dart';
 import '../providers/study_stats_provider.dart';
 import '../providers/study_duration_provider.dart';
@@ -51,16 +51,21 @@ import '../services/review_reminder_service.dart';
 import '../services/review_reminder_time_calculator.dart';
 import '../screens/log_viewer_screen.dart';
 import '../providers/new_user_guide_provider.dart';
-import '../features/subscription/widgets/member_tab_badge.dart';
 import '../features/rating_prompt/rating_prompt_presentation_guard.dart';
 import '../features/rating_prompt/rating_prompt_request.dart';
-import '../theme/app_theme.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/notification_permission_dialog.dart';
 import '../widgets/common/prewarm_visibility.dart';
 import '../widgets/startup_splash_screen.dart';
 import 'app_router.dart' show AppRoutes, rootNavigatorKey, rootRouteObserver;
+import 'widgets/main_shell_destination.dart';
 import 'widgets/main_shell_navigation_rail.dart';
+import 'widgets/navigation_item_highlight.dart';
+import '../features/level_assessment/widgets/assessment_reminder.dart';
+import '../features/local_account/providers/local_account_providers.dart';
+import '../features/local_account/widgets/account_switch_gate.dart';
+import '../features/user_sync/widgets/user_sync_prompts.dart';
 
 /// 主导航壳组件 — 包含 NavigationRail / NavigationBar + 内容区域
 class MainShell extends ConsumerStatefulWidget {
@@ -88,6 +93,7 @@ class _MainShellState extends ConsumerState<MainShell>
   late final AppLifecycleListener _lifecycleListener;
   bool _didStartPostLocalTasks = false;
   bool _rootRouteVisible = true;
+  bool _isCheckingAssessmentReminder = false;
 
   @override
   void didChangeDependencies() {
@@ -171,30 +177,13 @@ class _MainShellState extends ConsumerState<MainShell>
   /// Navigator 判定为取消。页面销毁会启动同一幂等收尾，这里只负责在返回后
   /// 等待已有 Future，确保 Study 首次刷新不会读到旧统计。
   Future<void> _finishFreePlayerSessionsThenRefreshStudyData() async {
-    final finishers = <({String name, Future<void> Function() finish})>[
-      (
-        name: 'audio',
-        finish: () =>
-            ref.read(listeningPracticeProvider.notifier).finishStudyPage(),
-      ),
-      (
-        name: 'media',
-        finish: () =>
-            ref.read(mediaPlaybackProvider.notifier).finishStudyPage(),
-      ),
-    ];
-
-    for (final finisher in finishers) {
-      if (!mounted) return;
-      try {
-        await finisher.finish();
-      } catch (error, stackTrace) {
-        AppLogger.log(
-          'StudyExit',
-          '${finisher.name} finish before Study refresh failed: '
-              '$error\n$stackTrace',
-        );
-      }
+    try {
+      await ref.read(mediaPlaybackProvider.notifier).finishStudyPage();
+    } catch (error, stackTrace) {
+      AppLogger.log(
+        'StudyExit',
+        'media finish before Study refresh failed: $error\n$stackTrace',
+      );
     }
 
     if (!mounted) return;
@@ -230,6 +219,10 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void initState() {
     super.initState();
+    _cloudTimer = Timer.periodic(
+      const Duration(minutes: 10),
+      (_) => unawaited(ref.read(cloudSubscriptionsProvider).refreshDue()),
+    );
     WidgetsBinding.instance.addObserver(this);
     activeStartupTrace?.mark('main_shell_init_state');
     // 缓存 controller，避免 dispose 阶段从已卸载的 ConsumerState ref 读取 provider。
@@ -355,21 +348,22 @@ class _MainShellState extends ConsumerState<MainShell>
         await ref.read(audioLibraryProvider.notifier).backfillTranscriptSrt();
         ref.read(audioLibraryProvider.notifier).backfillTranscriptStats();
         activeStartupTrace?.mark('study_bootstrap_success');
-        unawaited(_maybeShowDailyShare());
+        unawaited(_showHomePrompts());
       } catch (e, st) {
         // 启动预热失败：先落盘日志（崩溃/异常排查重度依赖落盘日志），再给用户反馈。
         AppLogger.log('StartupLoad', 'study bootstrap failed: $e');
         AppLogger.log('StartupLoad', st.toString());
         if (!mounted) return;
         final l10n = AppLocalizations.of(context)!;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.learningProgressLoadFailed),
-            action: SnackBarAction(
-              label: l10n.retry,
-              onPressed: () => unawaited(_retryStudyBootstrap()),
-            ),
-          ),
+        // 学习进度缺失会影响整个首页，停留更久以便用户看清并点击重试。
+        showAppToast(
+          overlayState: Overlay.of(context, rootOverlay: true),
+          message: l10n.learningProgressLoadFailed,
+          duration: const Duration(seconds: 6),
+          actionLabel: l10n.retry,
+          onTap: () {
+            if (mounted) unawaited(_retryStudyBootstrap());
+          },
         );
       }
 
@@ -487,8 +481,10 @@ class _MainShellState extends ConsumerState<MainShell>
     });
   }
 
+  late final Timer _cloudTimer;
   @override
   void dispose() {
+    _cloudTimer.cancel();
     WidgetsBinding.instance.removeObserver(this);
     if (_observedRoute != null) {
       rootRouteObserver.unsubscribe(this);
@@ -613,6 +609,8 @@ class _MainShellState extends ConsumerState<MainShell>
     ref.invalidate(studyTaskProvider);
     ref.invalidate(completedAudioProvider);
     ref.invalidate(studyDurationRecordsProvider);
+    // 学习页同样展示收藏复习入口，评分或到期后需要重新计数。
+    refreshFavoriteReviewDueCounts(ref);
     try {
       await ref.read(dailyGoalCheckInProvider.notifier).settlePendingCheckIns();
       if (!mounted) return;
@@ -623,7 +621,7 @@ class _MainShellState extends ConsumerState<MainShell>
         'complete source=$source '
             'todayInputWords=${stats?.todayInputWords ?? 'unknown'}',
       );
-      unawaited(_maybeShowDailyShare());
+      unawaited(_showHomePrompts());
     } catch (error, stackTrace) {
       AppLogger.log(
         'StudyRefresh',
@@ -633,15 +631,44 @@ class _MainShellState extends ConsumerState<MainShell>
     }
   }
 
+  /// 学习首页可见且没有新手引导时，才适合弹出提醒或分享。
+  bool _canPresentOnStudyHome() =>
+      mounted &&
+      _rootRouteVisible &&
+      widget.navigationShell.currentIndex == 1 &&
+      GoRouter.of(context).routeInformationProvider.value.uri.path ==
+          '/study' &&
+      !ref.read(guideControllerProvider).isActive;
+
+  /// 进入首页或回前台时依次检查测评提醒和每日分享，一次只弹出一个。
+  Future<void> _showHomePrompts() async {
+    if (!mounted || _isCheckingAssessmentReminder) return;
+    if (isAssessmentReminderDue(ref)) {
+      _isCheckingAssessmentReminder = true;
+      try {
+        await _waitForGuideToFinish();
+        if (!mounted) return;
+        final wasShown = await maybeShowAssessmentReminder(
+          context,
+          ref,
+          canPresent: () =>
+              _canPresentOnStudyHome() &&
+              (ModalRoute.of(context)?.isCurrent ?? false) &&
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed &&
+              ref.read(localAccountProvider).switchCandidateUserId == null,
+        );
+        if (wasShown) return;
+      } finally {
+        _isCheckingAssessmentReminder = false;
+      }
+    }
+    await _maybeShowDailyShare();
+  }
+
   /// 只由进入首页或回前台触发，图片准备完成本身不会补弹。
   Future<void> _maybeShowDailyShare() async {
-    bool canPresent() =>
-        mounted &&
-        _rootRouteVisible &&
-        widget.navigationShell.currentIndex == 1 &&
-        GoRouter.of(context).routeInformationProvider.value.uri.path ==
-            '/study' &&
-        !ref.read(guideControllerProvider).isActive;
+    bool canPresent() => _canPresentOnStudyHome();
     try {
       String? skipReason;
       if (!mounted) {
@@ -707,6 +734,7 @@ class _MainShellState extends ConsumerState<MainShell>
   /// 使用统一控制器静默刷新已订阅播客。
   Future<void> _refreshSubscribedPodcastsInBackground() async {
     try {
+      unawaited(ref.read(cloudSubscriptionsProvider).refreshDue());
       await ref.read(podcastRefreshControllerProvider).refreshIfStale();
     } catch (error, stackTrace) {
       AppLogger.log(
@@ -871,6 +899,10 @@ class _MainShellState extends ConsumerState<MainShell>
           body: Column(
             children: [
               if (startup.hasError) _buildStartupDegradedBanner(context, l10n),
+              if (startup.hasValue) ...[
+                AccountSwitchGate(enabled: _rootRouteVisible),
+                UserSyncPromptListener(enabled: _rootRouteVisible),
+              ],
               Expanded(
                 child: Row(
                   children: [
@@ -893,56 +925,36 @@ class _MainShellState extends ConsumerState<MainShell>
           ),
           bottomNavigationBar: isWideScreen
               ? null
-              : NavigationBar(
-                  selectedIndex: widget.navigationShell.currentIndex,
-                  onDestinationSelected: _onTabSelected,
-                  labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                  destinations: [
-                    NavigationDestination(
-                      icon: const SvgActionIcon(
-                        assetName: 'assets/icon/library.svg',
-                      ),
-                      selectedIcon: const SvgActionIcon(
-                        assetName: 'assets/icon/library.svg',
-                        color: AppTheme.navActiveColor,
-                      ),
-                      label: l10n.library,
+              : Theme(
+                  // 自带的水波纹和高亮只覆盖图标，全部关闭，
+                  // 由 NavigationItemHighlight 统一覆盖图标和文字。
+                  data: Theme.of(context)
+                      .copyWith(splashFactory: NoSplash.splashFactory),
+                  child: NavigationBar(
+                    selectedIndex: widget.navigationShell.currentIndex,
+                    onDestinationSelected: _onTabSelected,
+                    overlayColor: const WidgetStatePropertyAll(
+                      Colors.transparent,
                     ),
-                    NavigationDestination(
-                      icon: const SvgActionIcon(
-                        assetName: 'assets/icon/book-open.svg',
-                      ),
-                      selectedIcon: const SvgActionIcon(
-                        assetName: 'assets/icon/book-open.svg',
-                        color: AppTheme.navActiveColor,
-                      ),
-                      label: l10n.study,
-                    ),
-                    NavigationDestination(
-                      icon: const SvgActionIcon(
-                        assetName: 'assets/icon/bookmark.svg',
-                      ),
-                      selectedIcon: const SvgActionIcon(
-                        assetName: 'assets/icon/bookmark.svg',
-                        color: AppTheme.navActiveColor,
-                      ),
-                      label: l10n.favorites,
-                    ),
-                    NavigationDestination(
-                      icon: const MemberTabBadge(
-                        child: SvgActionIcon(
-                          assetName: 'assets/icon/account-round.svg',
+                    labelBehavior:
+                        NavigationDestinationLabelBehavior.alwaysShow,
+                    destinations: [
+                      for (final destination in mainShellDestinations(l10n))
+                        NavigationItemHighlight(
+                          child: NavigationDestination(
+                            icon: MainShellDestinationIcon(
+                              destination: destination,
+                              isSelected: false,
+                            ),
+                            selectedIcon: MainShellDestinationIcon(
+                              destination: destination,
+                              isSelected: true,
+                            ),
+                            label: destination.label,
+                          ),
                         ),
-                      ),
-                      selectedIcon: const MemberTabBadge(
-                        child: SvgActionIcon(
-                          assetName: 'assets/icon/account-round.svg',
-                          color: AppTheme.navActiveColor,
-                        ),
-                      ),
-                      label: l10n.profile,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
         );
       },

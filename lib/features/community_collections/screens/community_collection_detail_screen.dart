@@ -18,6 +18,7 @@ import '../providers/community_enrollment_provider.dart';
 import '../providers/discover_community_collections_provider.dart';
 import '../widgets/community_collection_header.dart';
 import '../widgets/community_difficulty_badge.dart';
+import '../../../widgets/app_toast.dart';
 
 /// 社区合集公开详情页；文件列表统一使用公开详情数据，订阅状态只决定底部操作。
 class CommunityCollectionDetailScreen extends ConsumerStatefulWidget {
@@ -37,9 +38,7 @@ class _CommunityCollectionDetailScreenState
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (ref
-              .read(communityCollectionFilesProvider(widget.remoteId))
-              .value !=
+      if (ref.read(communityCollectionFilesProvider(widget.remoteId)).value !=
           null) {
         unawaited(_forceRefreshRemoteFiles());
       }
@@ -49,7 +48,7 @@ class _CommunityCollectionDetailScreenState
   @override
   Widget build(BuildContext context) {
     final listedCatalogEntry = ref
-        .watch(discoverCommunityCollectionsProvider)
+        .watch(discoverCommunityCollectionsProvider())
         .whenOrNull(
           data: (page) => page.items
               .where((item) => item.id == widget.remoteId)
@@ -134,19 +133,26 @@ class _CommunityCollectionDetailScreenState
     );
     if (!allowed || !context.mounted) return;
     try {
+      final metadata =
+          ref
+              .read(communityCollectionFilesProvider(widget.remoteId))
+              .value
+              ?.collection ??
+          ref
+              .read(discoverCommunityCollectionsProvider())
+              .value
+              ?.items
+              .where((item) => item.id == widget.remoteId)
+              .firstOrNull;
       await ref
           .read(communityEnrollmentProvider.notifier)
-          .enroll(widget.remoteId);
+          .enroll(widget.remoteId, metadata: metadata);
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.enrollSucceeded)));
+        showMessageToast(context, l10n.enrollSucceeded);
       }
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.enrollFailed)));
+        showMessageToast(context, l10n.enrollFailed);
       }
     }
   }

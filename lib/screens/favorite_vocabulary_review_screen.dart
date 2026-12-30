@@ -14,6 +14,7 @@ import '../features/auth/sign_in_required_dialog.dart';
 import '../features/subscription/widgets/feature_gate.dart';
 import '../features/memory_scheduler/domain/memory_rating.dart';
 import '../features/memory_scheduler/domain/memory_scheduler_results.dart';
+import '../features/scheduled_flashcard/application/flashcard_auto_advance.dart';
 import '../features/scheduled_flashcard/widgets/flashcard_rating_action_bar.dart';
 import '../features/rating_prompt/rating_prompt_providers.dart';
 import '../providers/learning_session/favorite_vocabulary_review_provider.dart';
@@ -21,7 +22,6 @@ import '../providers/favorite_review_settings_provider.dart';
 import '../providers/dictionary/lookup_controller.dart';
 import '../providers/dictionary/dictionary_registry.dart';
 import '../providers/pronunciation/pronunciation_providers.dart';
-import '../providers/tts/tts_controller_provider.dart';
 import '../models/dictionary/dictionary_entry.dart';
 import '../models/dictionary/dictionary_lookup_result.dart';
 import '../models/dictionary/dict_speakable_texts.dart';
@@ -42,9 +42,12 @@ import '../widgets/bookmark_review/bookmark_review_settings_sheet.dart';
 import '../widgets/favorites/ai_lookup_toggle.dart';
 import '../widgets/favorites/source_sentence_card.dart';
 import '../widgets/review/review_status_bar.dart';
+import '../widgets/review/review_auto_advance_route_guard.dart';
 import '../widgets/review/review_completion_summary.dart';
 import '../widgets/review/review_front_layout.dart';
 import '../widgets/study/study_activity_detector.dart';
+import '../widgets/app_toast.dart';
+import '../widgets/media_readiness_toast.dart';
 
 class FavoriteVocabularyReviewScreen extends ConsumerStatefulWidget {
   const FavoriteVocabularyReviewScreen({super.key});
@@ -56,7 +59,7 @@ class FavoriteVocabularyReviewScreen extends ConsumerStatefulWidget {
 
 class _FavoriteVocabularyReviewScreenState
     extends ConsumerState<FavoriteVocabularyReviewScreen>
-    with WakelockMixin {
+    with WakelockMixin, ReviewAutoAdvanceRouteGuard {
   late final FavoriteVocabularyReview _review;
   Future<void>? _disposeSessionFuture;
   bool _isExiting = false;
@@ -77,13 +80,12 @@ class _FavoriteVocabularyReviewScreenState
   String? _aiLookupWord;
 
   /// 页面级 TTS 控制器，dispose 时直接取消本页的预热，不再依赖 ref。
-  late final TtsController _ttsController;
+  TextPlaybackController? _textPlaybackController;
 
   @override
   void initState() {
     super.initState();
     _review = ref.read(favoriteVocabularyReviewProvider.notifier);
-    _ttsController = ref.read(ttsControllerProvider.notifier);
     // 只有显式完成摘要才代表本次复习正常结束，中途退出不记为任务完成。
     ref.listenManual(
       favoriteVocabularyReviewProvider.select(
@@ -100,6 +102,15 @@ class _FavoriteVocabularyReviewScreenState
     );
     ref.listenManual(
       favoriteVocabularyReviewProvider.select(
+        (state) => state.sourceDownloadNotice,
+      ),
+      (_, notice) {
+        if (notice == null || !mounted || _isExiting) return;
+        showMediaReadinessToast(context, ref, notice.audioItemId);
+      },
+    );
+    ref.listenManual(
+      favoriteVocabularyReviewProvider.select(
         (state) => (state.currentCard, state.upcomingCards),
       ),
       (_, _) => _syncReviewPrewarms(),
@@ -108,11 +119,6 @@ class _FavoriteVocabularyReviewScreenState
       favoriteReviewSettingsProvider.select(
         (settings) => settings.autoShowAiLookup,
       ),
-      (_, _) => _syncReviewPrewarms(),
-    );
-    ref.listenManual(
-      ttsControllerProvider.select((state) => state.configurationVersion),
-      // TTS 配置落定或变化后，TTS 层已清空本页的去重记录，需按新配置重新提交。
       (_, _) => _syncReviewPrewarms(),
     );
     _syncReviewPrewarms();
@@ -139,7 +145,7 @@ class _FavoriteVocabularyReviewScreenState
 
   /// 单词发音预热覆盖当前卡与后续卡，与「自动显示 AI 查词」无关。
   ///
-  /// 重复调用安全：已提交的文本由 TtsController 按所有者去重，不会重复合成。
+  /// 重复调用安全：已提交的文本由文本音频控制器按所有者去重，不会重复合成。
   /// 只在页面内预热，离开页面时由 [dispose] 统一取消。
   void _syncWordAudioPrewarms() {
     final state = ref.read(favoriteVocabularyReviewProvider);
@@ -150,14 +156,15 @@ class _FavoriteVocabularyReviewScreenState
       for (final card in state.upcomingCards) card.displayText,
     };
     final playback = ref.read(textPlaybackProvider.notifier);
+    _textPlaybackController = playback;
     for (final word in words) {
-      unawaited(playback.prewarmWord(word, owner: this));
+      unawaited(playback.prewarmText(word, owner: this));
     }
   }
 
   /// 卡片变化时结束上一张的预热，并为新卡创建所有者。
   ///
-  /// 取消上一张的例句 TTS 预热与 AI 查词订阅；翻面不改变卡片，因此翻面不会取消预热。
+  /// 取消上一张的例句 CDN 预热与 AI 查词订阅；翻面不改变卡片，因此翻面不会取消预热。
   void _syncCardPrewarmOwner(FlashcardItem? card) {
     final key = card?.dbKey;
     if (key == _cardPrewarmKey) return;
@@ -187,10 +194,22 @@ class _FavoriteVocabularyReviewScreenState
       preferredSourceId: AiDictionarySource.sourceId,
     );
     _aiLookupSubscription = ref.listenManual(provider, (_, next) {
-      _prewarmLoadedAiLookup(context, ref, owner, next);
+      _prewarmLoadedAiLookup(
+        context,
+        ref,
+        owner,
+        next,
+        onPlaybackReady: (playback) => _textPlaybackController = playback,
+      );
     });
     // listenManual 不回放已完成的结果（如来自缓存），需主动处理当前值。
-    _prewarmLoadedAiLookup(context, ref, owner, ref.read(provider));
+    _prewarmLoadedAiLookup(
+      context,
+      ref,
+      owner,
+      ref.read(provider),
+      onPlaybackReady: (playback) => _textPlaybackController = playback,
+    );
   }
 
   void _closeAiLookupSubscription() {
@@ -199,23 +218,27 @@ class _FavoriteVocabularyReviewScreenState
     _aiLookupWord = null;
   }
 
-  /// 离开复习页时停止全部后台预热：单词窗口与当前卡的例句 TTS，以及当前卡的 AI 查词。
+  /// 离开复习页时停止全部后台预热：单词窗口与当前卡的句子 CDN，以及当前卡的 AI 查词。
   /// 不影响正在播放的音频。
   void _stopPrewarms() {
-    _ttsController.cancelTextsPrewarm(owner: this);
+    _textPlaybackController?.cancelTextPrewarm(owner: this);
     _cancelCardPrewarms();
   }
 
-  /// 结束当前卡的全部预热：取消例句 TTS 并关闭 AI 查词订阅。
+  /// 结束当前卡的全部预热：取消句子 CDN 预热并关闭 AI 查词订阅。
   void _cancelCardPrewarms() {
     _closeAiLookupSubscription();
     final owner = _cardPrewarmOwner;
     if (owner != null) {
-      _ttsController.cancelTextsPrewarm(owner: owner);
+      _textPlaybackController?.cancelTextPrewarm(owner: owner);
     }
     _cardPrewarmOwner = null;
     _cardPrewarmKey = null;
   }
+
+  @override
+  void takeOverAutoAdvance(String reason) =>
+      _review.takeOverAutoAdvance(reason);
 
   /// 页面生命周期内只启动一次会话收尾，避免返回回调与 dispose 兜底重复刷统计。
   Future<void> _disposeSessionOnce() =>
@@ -244,6 +267,7 @@ class _FavoriteVocabularyReviewScreenState
   }
 
   Future<void> _openSettings() async {
+    _review.takeOverAutoAdvance('settings');
     await _review.interruptPlayback();
     if (!mounted) return;
     await showModalBottomSheet<void>(
@@ -263,12 +287,9 @@ class _FavoriteVocabularyReviewScreenState
     if (!mounted) return;
     final error = ref.read(favoriteVocabularyReviewProvider).removeError;
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.bookmarkReviewUnsaveFailed,
-          ),
-        ),
+      showMessageToast(
+        context,
+        AppLocalizations.of(context)!.bookmarkReviewUnsaveFailed,
       );
     }
   }
@@ -276,6 +297,7 @@ class _FavoriteVocabularyReviewScreenState
   /// 同步词典面板状态，让面板关闭时保留 iOS 原生边缘返回手势。
   void _handleDictionaryPanelOpenStateChanged(bool isOpen) {
     if (_isDictionaryPanelOpen == isOpen) return;
+    if (isOpen) _review.takeOverAutoAdvance('dictionary');
     setState(() => _isDictionaryPanelOpen = isOpen);
   }
 
@@ -328,7 +350,12 @@ class _FavoriteVocabularyReviewScreenState
                     sentenceStartMs: card?.sentenceStartMs,
                     sentenceEndMs: card?.sentenceEndMs,
                   ),
-                  onBeforeOpen: () => unawaited(player.interruptPlayback()),
+                  onBeforeOpen: () {
+                    // 结束查词，避免选区操作条和词典面板留在 AI 助教弹窗后面。
+                    _dictionaryHostKey.currentState?.closeIfOpen();
+                    player.takeOverAutoAdvance('ai-chat');
+                    unawaited(player.interruptPlayback());
+                  },
                 ),
                 IconButton(
                   key: const Key('favorite-vocabulary-review-settings'),
@@ -388,6 +415,10 @@ class _FavoriteVocabularyReviewScreenState
                                           ),
                                       playbackState: state.wordPlaybackState,
                                       hasError: state.mediaError != null,
+                                      revealCountdown: _countdownFor(
+                                        state,
+                                        FlashcardAutoAdvanceAction.revealAnswer,
+                                      ),
                                       onReplay: () =>
                                           unawaited(player.replayCurrent()),
                                       onReveal: () =>
@@ -412,6 +443,10 @@ class _FavoriteVocabularyReviewScreenState
                                       ),
                                       isSubmitting: state.isSubmittingRating,
                                       isRemoving: state.isRemoving,
+                                      ratingCountdown: _countdownFor(
+                                        state,
+                                        FlashcardAutoAdvanceAction.rateGood,
+                                      ),
                                       onRating: (rating) => unawaited(
                                         player.selectRating(rating),
                                       ),
@@ -452,6 +487,15 @@ class _FavoriteVocabularyReviewScreenState
   }
 }
 
+/// 当前倒计时属于指定操作时才交给对应按钮显示。
+FlashcardAutoAdvanceCountdown? _countdownFor(
+  FavoriteVocabularyReviewState state,
+  FlashcardAutoAdvanceAction action,
+) {
+  final countdown = state.autoAdvance.countdown;
+  return countdown?.action == action ? countdown : null;
+}
+
 class _ReviewProgress extends StatelessWidget {
   const _ReviewProgress({required this.progress});
 
@@ -476,10 +520,10 @@ class _ReviewProgress extends StatelessWidget {
   }
 }
 
-/// 收藏卡是否为单词（非词组）。词组判定与背面 AI 查词一致：文本含空白即为词组。
+/// 收藏卡是否为单词（非词组）：按收藏的词形判断，不受用户编辑显示文本影响。
 bool _isSingleWordCard(FlashcardItem card) =>
     card is FlashcardWordItem &&
-    !card.displayText.trim().contains(RegExp(r'\s'));
+    !card.dbKey.trim().contains(RegExp(r'\s'));
 
 class _VocabularyFront extends StatelessWidget {
   const _VocabularyFront({
@@ -488,11 +532,13 @@ class _VocabularyFront extends StatelessWidget {
     required this.showWordDefinition,
     required this.playbackState,
     required this.hasError,
+    required this.revealCountdown,
     required this.onReplay,
     required this.onReveal,
   });
 
   final String vocabulary;
+  final FlashcardAutoAdvanceCountdown? revealCountdown;
   final bool showVocabulary;
   final bool showWordDefinition;
   final FavoriteVocabularyReviewPlaybackState playbackState;
@@ -523,6 +569,7 @@ class _VocabularyFront extends StatelessWidget {
       listenZoneKey: const Key('favorite-vocabulary-review-listen-zone'),
       revealZoneKey: const Key('favorite-vocabulary-review-reveal-zone'),
       revealLabel: l10n.favoriteVocabularyReviewReadyTitle,
+      revealCountdown: revealCountdown,
       onReplay: onReplay,
       onReveal: onReveal,
       listenContent: Column(
@@ -693,27 +740,28 @@ class _DefinitionText extends StatelessWidget {
   }
 }
 
-/// AI 查词结果加载成功后预热其中的发音：标题走 CDN 优先，例句进入 TTS 后台预热。
+/// AI 查词结果加载成功后预热标题与例句，按实际播放路由生成并缓存缺失音频。
 ///
 /// 在下一帧提交，避免在 build 或 provider 通知期间修改 TTS 状态；页面已销毁时跳过，
-/// 保证离开页面后不再产生新的预热。同一结果可重复调用，文本去重由 TtsController 按 [owner] 处理。
+/// 保证离开页面后不再产生新的预热。同一结果可重复调用，文本去重由文本音频控制器按 [owner] 处理。
 void _prewarmLoadedAiLookup(
   BuildContext context,
   WidgetRef ref,
   Object owner,
-  DictionaryLookupState lookup,
-) {
+  DictionaryLookupState lookup, {
+  void Function(TextPlaybackController playback)? onPlaybackReady,
+}) {
   final current = lookup.current;
   if (current is! LookupLoaded) return;
   final result = current.result;
   final texts = dictionaryPrewarmTexts(result);
   final playback = ref.read(textPlaybackProvider.notifier);
-  final tts = ref.read(ttsControllerProvider.notifier);
+  onPlaybackReady?.call(playback);
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!context.mounted) return;
-    unawaited(playback.prewarmWord(result.headword, owner: owner));
+    unawaited(playback.prewarmText(result.headword, owner: owner));
     if (texts.isEmpty) return;
-    unawaited(tts.prewarmTextsIncremental(texts, owner: owner));
+    unawaited(playback.prewarmTexts(texts, owner: owner));
   });
 }
 
@@ -728,9 +776,13 @@ class _VocabularyBack extends ConsumerStatefulWidget {
     required this.autoShowAiLookup,
     required this.isSubmitting,
     required this.isRemoving,
+    required this.ratingCountdown,
     required this.onRating,
     required this.onRemove,
   });
+
+  /// 自动模式下「听懂了」的倒计时；为空时评分栏与手动模式一致。
+  final FlashcardAutoAdvanceCountdown? ratingCountdown;
 
   /// 复习页的预热所有者：离开复习页时由页面统一取消背面的例句预热。
   final Object prewarmOwner;
@@ -787,9 +839,38 @@ class _VocabularyBackState extends ConsumerState<_VocabularyBack> {
   }
 
   Future<void> _toggleSourcePlayback() async {
+    final l10n = AppLocalizations.of(context);
+    if (l10n != null &&
+        !await ensureSignedInForAction(
+          context: context,
+          ref: ref,
+          title: l10n.pronunciationSignInRequiredTitle,
+          message: l10n.pronunciationSignInRequiredMessage,
+        )) {
+      return;
+    }
     await ref
         .read(favoriteVocabularyReviewProvider.notifier)
         .toggleSourcePlayback();
+    if (!mounted ||
+        ref.read(favoriteVocabularyReviewProvider).mediaError !=
+            'audio_unavailable') {
+      return;
+    }
+    if (l10n == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.playbackFailedTitle),
+        content: Text(l10n.playbackFailedMessage),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.cancel),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 显式登录按钮直接打开登录页；认证完成后当前 AI 查词会自动续跑。
@@ -881,7 +962,7 @@ class _VocabularyBackState extends ConsumerState<_VocabularyBack> {
                 ),
                 if (_isSingleWordCard(widget.card)) ...[
                   const SizedBox(height: AppSpacing.s),
-                  _LocalDictionarySection(word: card.displayText),
+                  _LocalDictionarySection(word: card.dbKey),
                 ],
                 if (sourceSentenceText != null &&
                     sourceSentenceText.isNotEmpty) ...[
@@ -897,7 +978,12 @@ class _VocabularyBackState extends ConsumerState<_VocabularyBack> {
                 AiLookupToggle(
                   key: const Key('favorite-vocabulary-review-ai-toggle'),
                   expanded: _showAi,
-                  onTap: () => setState(() => _showAi = !_showAi),
+                  onTap: () {
+                    ref
+                        .read(favoriteVocabularyReviewProvider.notifier)
+                        .takeOverAutoAdvance('ai-lookup');
+                    setState(() => _showAi = !_showAi);
+                  },
                 ),
                 if (_showAi) ...[
                   const SizedBox(height: AppSpacing.s),
@@ -995,6 +1081,7 @@ class _VocabularyBackState extends ConsumerState<_VocabularyBack> {
                   ),
                 ],
                 enabled: widget.preview != null && !widget.isSubmitting,
+                autoAdvanceCountdown: widget.ratingCountdown,
                 onSelected: (action) => widget.onRating(action.rating),
               ),
             ],

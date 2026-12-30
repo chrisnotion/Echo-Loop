@@ -1,6 +1,11 @@
 import 'dart:async';
 
 import 'package:echo_loop/database/providers.dart';
+import 'package:echo_loop/features/chatbot/widgets/sentence_chat_button.dart';
+import 'package:echo_loop/features/media_readiness/media_readiness.dart';
+import 'package:echo_loop/features/media_readiness/media_readiness_provider.dart';
+import 'package:echo_loop/features/remote_config/remote_config.dart';
+import 'package:echo_loop/features/remote_config/remote_config_providers.dart';
 import 'package:echo_loop/l10n/app_localizations.dart';
 import 'package:echo_loop/models/word_highlight_binding.dart';
 import 'package:echo_loop/models/sense_group_range_playback.dart';
@@ -12,6 +17,8 @@ import 'package:echo_loop/providers/sentence_ai_provider.dart';
 import 'package:echo_loop/screens/sentence_detail_screen.dart';
 import 'package:echo_loop/services/sentence_ai_api_client.dart';
 import 'package:echo_loop/widgets/common/practice_media_presentation_host.dart';
+import 'package:echo_loop/widgets/dictionary/dictionary_panel_host.dart';
+import 'package:echo_loop/widgets/practice/selectable_sentence_text.dart';
 import 'package:echo_loop/widgets/practice/sentence_explanation_view.dart';
 import 'package:flutter/material.dart';
 import 'package:echo_loop/widgets/common/bookmark_toggle_row.dart';
@@ -41,6 +48,7 @@ class _RecordingRangePlayback
   final resumedPositions = <Duration>[];
   int cancelCalls = 0;
   bool holdNextPlay = false;
+  Object? playError;
   Completer<void>? _activePlay;
 
   @override
@@ -59,7 +67,12 @@ class _RecordingRangePlayback
   }
 
   @override
-  Future<void> play(String audioItemId, Duration start, Duration end) {
+  Future<void> play(
+    String audioItemId,
+    Duration start,
+    Duration end, {
+    double? speed,
+  }) {
     playStarts.add(start);
     return _recordPlay(start, end);
   }
@@ -78,6 +91,8 @@ class _RecordingRangePlayback
   Future<void> _recordPlay(Duration start, Duration end) {
     this.start = start;
     this.end = end;
+    final playError = this.playError;
+    if (playError != null) return Future<void>.error(playError);
     if (!holdNextPlay) return Future<void>.value();
     holdNextPlay = false;
     final activePlay = Completer<void>();
@@ -278,6 +293,78 @@ void main() {
     ]);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets('素材正在下载时点播放提示下载进度，按钮恢复为可播放', (tester) async {
+    final rangePlayback = _RecordingRangePlayback()
+      ..playError = StateError('range_playback_failed:media-item');
+    await tester.pumpWidget(
+      createTestApp(
+        _detailScreen(
+          sentenceText: 'A sentence for media playback.',
+          rangePlaybackBuilder: (_) => rangePlayback,
+        ),
+        overrides: [
+          ...detailOverrides(),
+          mediaReadinessProvider(
+            'media-item',
+          ).overrideWithValue(const MediaDownloading(progress: 0.3)),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    final play = find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play));
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('30%'), findsOneWidget);
+    expect(play, findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('查词时点击 AI 助教，先关闭词典面板与选区操作条', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      createTestApp(
+        _detailScreen(sentenceText: 'A sentence for media playback.'),
+        overrides: [
+          ...detailOverrides(prefs: prefs),
+          dictionaryServiceOverride(),
+          remoteFeatureEnabledProvider(RemoteFeature.aiChatAssistant)
+              .overrideWithValue(true),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final toolbar = find.byKey(const ValueKey('selection_toolbar_surface'));
+    final host = tester.state<DictionaryPanelHostState>(
+      find.byType(DictionaryPanelHost),
+    );
+    // 点击正文首行开头的单词，走真实查词流程。
+    await tester.tapAt(
+      tester.getTopLeft(find.byType(SelectableSentenceText)) +
+          const Offset(40, 14),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(host.isOpen, isTrue);
+    expect(toolbar, findsOneWidget);
+
+    await tester.tap(find.byType(SentenceChatButton));
+    await tester.pump();
+    await tester.pump();
+
+    expect(host.isOpen, isFalse);
+    expect(toolbar, findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 500));
   });
 
   testWidgets('句子讲解页暂停后从准确位置继续', (tester) async {

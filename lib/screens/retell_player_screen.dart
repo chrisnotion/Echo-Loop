@@ -21,6 +21,7 @@ import '../features/subscription/models/premium_feature.dart';
 import '../features/subscription/widgets/ai_quota_exceeded_dialog.dart';
 import '../features/subscription/widgets/feature_gate.dart' show openPaywall;
 import '../l10n/app_localizations.dart';
+import '../providers/audio_library_provider.dart';
 import '../widgets/common/playback_controls.dart';
 import '../utils/playback_speed.dart';
 import '../models/retell_review_sample.dart';
@@ -33,7 +34,6 @@ import '../providers/learning_plan_provider.dart';
 import '../providers/learning_progress_provider.dart';
 import '../providers/learning_settings_provider.dart';
 import '../providers/settings_provider.dart';
-import '../providers/listening_practice/listening_practice_provider.dart';
 import '../providers/learning_session/learning_session_provider.dart';
 import '../providers/learning_session/retell_player_provider.dart';
 import '../providers/media_engine/media_engine_provider.dart';
@@ -51,6 +51,7 @@ import '../services/app_logger.dart';
 import '../utils/wakelock_mixin.dart';
 import '../router/app_router.dart';
 import 'sentence_detail_screen.dart';
+import '../widgets/dialogs/auto_playback_prompt_dialog.dart';
 import '../widgets/dialogs/free_play_complete_dialog.dart';
 import '../widgets/dialogs/step_complete_dialog.dart';
 import '../widgets/review/review_briefing_sheet.dart';
@@ -67,8 +68,10 @@ import '../widgets/common/paragraph_visibility_controls.dart';
 import '../widgets/retell/retell_settings_sheet.dart';
 import '../widgets/player_hotkey_scope.dart';
 import '../widgets/speech_permission_dialog.dart';
+import '../widgets/common/cloud_recognition_guide.dart';
 import '../widgets/practice/practice_play_count_label.dart';
 import '../widgets/retell/retell_review_sheet.dart';
+import '../widgets/app_toast.dart';
 
 /// 复述录音回放使用的试听控制器。
 ///
@@ -176,7 +179,7 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
     _silenceSkipSub = ref
         .read(retellPlayerProvider.notifier)
         .silenceSkipEventStream
-        .listen(_showSilenceSkippedSnackBar);
+        .listen(_showSilenceSkippedToast);
     _latestPlayerState = ref.read(retellPlayerProvider);
     _prewarmParagraphTranslationsIfNeeded(_latestPlayerState!);
     final initialRecordingState = ref.read(retellRecordingControllerProvider);
@@ -252,17 +255,14 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
   }
 
   /// 弹出"已自动跳过 Xs 静音"提示
-  void _showSilenceSkippedSnackBar(Duration gap) {
+  void _showSilenceSkippedToast(Duration gap) {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(l10n.silenceSkipped(gap.inSeconds)),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    showMessageToast(
+      context,
+      l10n.silenceSkipped(gap.inSeconds),
+      duration: const Duration(seconds: 2),
+    );
   }
 
   /// 看译文模式下，进入段落即预热整段句子的译文（不限于屏幕内）。
@@ -290,8 +290,6 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
       _handleTranslationSignInRequired();
       return;
     }
-    // 额度用尽不拦截：预热请求会在本地额度闸处直接失败（不访问后端），
-    // 译文位置就地提示订阅。
     unawaited(
       ref
           .read(sentenceAiPrewarmerProvider)
@@ -457,10 +455,7 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
   /// 将 AI 评估缓存精确绑定到 panel 中可见的录音 badge。
   void _syncReviewAttempt(RetellRecordingState recordingState) {
     final attempt = recordingState.currentAttempt;
-    final showRating = ref.read(learningSettingsProvider).retellRatingEnabled;
-    final isBadgeVisible =
-        attempt != null &&
-        (showRating ? attempt.hasFinalFeedback : attempt.hasRecording);
+    final isBadgeVisible = attempt != null && attempt.hasFinalFeedback;
     final path = attempt?.filePath;
     final attemptKey = isBadgeVisible && path != null && path.isNotEmpty
         ? '${attempt.promptId}:$path'
@@ -483,7 +478,7 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
     }
     if (next.phase == RetellReviewEvaluationPhase.failed &&
         !_isShowingReviewSheet) {
-      // 未登录与额度用尽有明确出路，走对应引导；其余仍是一次性 SnackBar。
+      // 未登录与额度用尽有明确出路，走对应引导；其余仍是一次性 toast。
       switch (next.errorCode) {
         case 'auth_required':
           unawaited(_showRetellReviewSignInDialog());
@@ -491,15 +486,20 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
         case 'quota_exceeded':
           unawaited(_showRetellReviewQuotaDialog());
           return;
+        case 'transcription_quota_exceeded':
+          unawaited(
+            _showRetellReviewQuotaDialog(
+              feature: PremiumFeature.aiListenRepeat,
+            ),
+          );
+          return;
       }
       final message = retellReviewErrorMessage(
         AppLocalizations.of(context)!,
         next.errorCode,
         quotaReason: next.quotaReason,
       );
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(SnackBar(content: Text(message)));
+      showMessageToast(context, message);
     }
   }
 
@@ -525,15 +525,18 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
   ///
   /// 用户主动点击 AI 评估时，和句子翻译/解析一致，不受全局提醒冷却期限制；
   /// 仍记录已展示时间，使其它自动触发的 AI 提醒遵守统一节流规则。
-  Future<void> _showRetellReviewQuotaDialog() async {
+  Future<void> _showRetellReviewQuotaDialog({
+    PremiumFeature feature = PremiumFeature.aiRetellReview,
+  }) async {
     if (_isShowingAiQuotaDialog || !mounted) return;
     _isShowingAiQuotaDialog = true;
     try {
       await showAiQuotaExceededDialog(
         context: context,
         ref: ref,
-        feature: PremiumFeature.aiRetellReview,
+        feature: feature,
         reason: ref.read(retellReviewEvaluationProvider).quotaReason,
+        rejection: ref.read(retellReviewEvaluationProvider).quotaRejection,
       );
     } finally {
       _isShowingAiQuotaDialog = false;
@@ -926,10 +929,7 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
         return;
       }
 
-      final retellRatingEnabled = ref
-          .read(learningSettingsProvider)
-          .retellRatingEnabled;
-      final pauseScore = retellRatingEnabled ? attempt?.score : null;
+      final pauseScore = attempt?.score;
       AppLogger.log('RetellScreen', '评估完成处理结束: 启动段间停顿 score=$pauseScore');
       player.startPostEvaluationPause(score: pauseScore);
     } finally {
@@ -954,46 +954,16 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
     }
 
     final l10n = AppLocalizations.of(context)!;
-    final colorScheme = Theme.of(context).colorScheme;
-    final enabled = await showDialog<bool>(
+    final enabled = await showAutoPlaybackPromptDialog(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.retellAutoPlaybackPromptTitle),
-        content: Text(l10n.retellAutoPlaybackPromptMessage),
-        actions: [
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colorScheme.errorContainer,
-                    foregroundColor: colorScheme.onErrorContainer,
-                    side: BorderSide(
-                      color: colorScheme.error.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: Text(l10n.retellAutoPlaybackKeepOff),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: Text(l10n.retellAutoPlaybackEnable),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+      title: l10n.retellAutoPlaybackPromptTitle,
+      message: l10n.retellAutoPlaybackPromptMessage,
     );
     if (!mounted) return;
 
     final learningSettings = ref.read(learningSettingsProvider.notifier);
     await learningSettings.markRetellAutoPlaybackPromptShown();
-    if (enabled == true) {
+    if (enabled) {
       await learningSettings.setAutoPlayRetellRecordingAfterCompletion(true);
       final retellState = ref.read(retellPlayerProvider);
       ref
@@ -1208,7 +1178,8 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
   }
 
   /// 获取当前步骤的上下文信息（按 plan 派生）
-  ({int stepIndex, int totalSteps, String stageName}) _getStepContext() {
+  ({int stepIndex, int totalSteps, String stageName, bool isLastStep})
+  _getStepContext() {
     final l10n = AppLocalizations.of(context)!;
     final plan = ref.read(learningPlanForAudioProvider(widget.audioItemId));
     final progress = ref
@@ -1219,10 +1190,18 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
     final currentSub = progress?.currentSubStage ?? SubStageType.retell;
     final planned = plan.subStagesFor(stage);
     final currentIdx = planned.indexOf(currentSub);
+    // 大阶段内可乱序完成：复述不一定是最后一步，按未处理子步骤判断
+    final isLast =
+        progress?.isLastUnhandledSubStage(
+          plan,
+          ref.read(learningProgressProvider).completionsFor(widget.audioItemId),
+        ) ??
+        false;
     return (
       stepIndex: currentIdx >= 0 ? currentIdx : planned.length,
       totalSteps: planned.length,
       stageName: reviewStageLabel(l10n, stage),
+      isLastStep: isLast,
     );
   }
 
@@ -1306,10 +1285,16 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
       stepIndex: stepCtx.stepIndex,
       totalSteps: stepCtx.totalSteps,
       stageName: stepCtx.stageName,
-      isLastStep: true,
+      isLastStep: stepCtx.isLastStep,
     );
 
     _isShowingDialog = false;
+    AppLogger.log(
+      'RetellScreen',
+      '完成弹窗选择 audio=${widget.audioItemId} '
+          'action=${result?.action.name ?? 'dismissed'} '
+          'stage=${stepCtx.stageName} isLastStep=${stepCtx.isLastStep}',
+    );
     if (!mounted) return;
 
     await ref
@@ -1513,6 +1498,21 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
   ///   保证状态机不在录音中，再取消录音，最后 seek。顺序参照 _handleSentenceTap
   ///   既有正确顺序：先 waiting → 后 cancel，避免 cancel 触发的 idle 监听器
   ///   误启动段间倒计时（troubleshooting 7.1 同款风险）。
+  /// 收藏句需要登录；取消收藏不经过登录门槛。
+  Future<void> _handleSentenceBookmarkToggle(Sentence sentence) async {
+    final isBookmarked = ref
+        .read(retellPlayerProvider)
+        .bookmarkedSentenceIndices
+        .contains(sentence.index);
+    if (!isBookmarked &&
+        !await ensureSignedInForFavorite(context: context, ref: ref)) {
+      return;
+    }
+    await ref
+        .read(retellPlayerProvider.notifier)
+        .toggleBookmark(widget.audioItemId, sentence);
+  }
+
   Future<void> _handleSentencePlayFrom(Sentence sentence) async {
     if (_isSeeking) return;
     _isSeeking = true;
@@ -1576,12 +1576,13 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
       return;
     }
 
-    final lpState = ref.read(listeningPracticeProvider);
-    final audioName = lpState.currentAudioItem?.name ?? '';
-    final usesMedia =
-        _mediaStartupReady &&
-        ref.read(learningSessionProvider).playbackChain ==
-            LearningPlaybackChain.mediaEngine;
+    final audioName =
+        ref
+            .read(audioLibraryProvider.notifier)
+            .getItemById(widget.audioItemId)
+            ?.name ??
+        '';
+    final usesMedia = _mediaStartupReady;
 
     await AppRoutes.pushNested(
       context,
@@ -1628,6 +1629,15 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(retellRecordingControllerProvider, (previous, next) {
+      guideCloudRecognitionFailure(
+        context,
+        ref,
+        previous?.currentAttempt,
+        next.currentAttempt,
+        feature: PremiumFeature.aiRetellReview,
+      );
+    });
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     // 只监听非倒计时字段，排除 pauseRemaining，
@@ -1659,14 +1669,16 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
     // watch 录音相关状态（仅监听 build 中实际使用的字段，避免转录更新触发重建）
     ref.watch(
       retellRecordingControllerProvider.select(
-        (s) =>
-            (s.phase, s.awaitingSpeechTimedOut, s.currentAttempt, s.promptId),
+        (s) => (
+          s.phase,
+          s.awaitingSpeechTimedOut,
+          s.currentAttempt,
+          s.promptId,
+          s.isVoiceActive,
+        ),
       ),
     );
     final retellRecState = ref.read(retellRecordingControllerProvider);
-    final retellRatingEnabled = ref.watch(
-      learningSettingsProvider.select((s) => s.retellRatingEnabled),
-    );
     final showPlaybackSpeedButton = ref.watch(
       learningSettingsProvider.select((s) => s.showPlaybackSpeedButton),
     );
@@ -1762,9 +1774,7 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
           enabled:
               mediaStartup != null &&
               _mediaStartupReady &&
-              mediaStartup.showVideoLoading &&
-              ref.read(learningSessionProvider).playbackChain ==
-                  LearningPlaybackChain.mediaEngine,
+              mediaStartup.showVideoLoading,
           suppressVisualView: _isNavigatingToDetail,
           audioItemId: widget.audioItemId,
           isPlaying: state.isPlaying,
@@ -1843,6 +1853,8 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
                           )
                         : null,
                     keywordMap: keywords,
+                    // 听句阶段跟随当前播放句；复述阶段 playingSentenceIndex 为 -1，不触发滚动。
+                    autoFocusEnabled: true,
                     playingSentenceIndex: state.phase == RetellPhase.listening
                         ? state.playingSentenceIndex
                         : -1,
@@ -1850,9 +1862,7 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
                     bookmarkedSentenceIndices: state.bookmarkedSentenceIndices,
                     onSentenceExplanationTap: _handleSentenceDetail,
                     onSentencePlayFrom: _handleSentencePlayFrom,
-                    onSentenceBookmarkToggle: (sentence) => ref
-                        .read(retellPlayerProvider.notifier)
-                        .toggleBookmark(widget.audioItemId, sentence),
+                    onSentenceBookmarkToggle: _handleSentenceBookmarkToggle,
                     guideTargetLocalIdx: guideTargetLocalIdx,
                     explanationAreaGuideStep: explanationStep,
                     bodyAreaGuideStep: bodyStep,
@@ -1867,6 +1877,7 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
                     l10n: l10n,
                     theme: theme,
                     recordingMode: recordingMode,
+                    isVoiceActive: retellRecState.isVoiceActive,
                     isProcessing: isProcessing,
                     currentAttempt: currentAttempt,
                     hintText: state.phase == RetellPhase.listening
@@ -1877,7 +1888,6 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
                     isInPause: state.phase == RetellPhase.retelling,
                     onRecordTap: _handleRecordTap,
                     onBeforePlayback: _prepareAttemptPlayback,
-                    showRatingBadge: retellRatingEnabled,
                     ratingBadgeController: _ratingBadgeController,
                     ratingPreviewControllerFactory: () =>
                         ref.read(retellRecordingPreviewProvider),
@@ -1918,6 +1928,7 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
                   onPrevious: _goToPreviousParagraph,
                   onNext: _goToNextParagraph,
                   onCenter: () => unawaited(_handleMainPlaybackTap()),
+                  studyElapsed: () => notifier.elapsed,
                   isManualMode: state.settings.isManualMode,
                   playCountText: formatPracticePlayCount(
                     l10n,

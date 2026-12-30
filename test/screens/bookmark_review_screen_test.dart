@@ -8,6 +8,8 @@ import 'package:echo_loop/features/rating_prompt/rating_prompt_providers.dart';
 import 'package:echo_loop/features/remote_config/remote_config.dart';
 import 'package:echo_loop/features/user_region/user_region_bootstrapper.dart';
 import 'package:echo_loop/features/user_region/user_region_providers.dart';
+import 'package:echo_loop/features/media_readiness/media_readiness.dart';
+import 'package:echo_loop/features/media_readiness/media_readiness_provider.dart';
 import 'package:echo_loop/features/memory_scheduler/domain/memory_rating.dart';
 import 'package:echo_loop/features/memory_scheduler/domain/memory_model_adapter.dart';
 import 'package:echo_loop/features/memory_scheduler/domain/memory_scheduler_results.dart';
@@ -48,6 +50,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/mock_providers.dart';
+import '../helpers/toast_helpers.dart';
 
 class _NoopSentenceAiApiClient extends SentenceAiApiClient {
   _NoopSentenceAiApiClient() : super.withDio(Dio());
@@ -55,6 +58,15 @@ class _NoopSentenceAiApiClient extends SentenceAiApiClient {
 
 /// 页面测试不加载原生 media_kit，发音按钮使用无副作用的短音频后端。
 class _NoopShortAudioBackend implements AudioClipPlayerBackend {
+  @override
+  Future<void> setRate(double rate) async {}
+
+  @override
+  Future<void> pause() async {}
+
+  @override
+  Future<void> resume() async {}
+
   @override
   Stream<void> get completed => const Stream<void>.empty();
 
@@ -98,6 +110,19 @@ class _EchoDictionarySource implements DictionarySource {
   }) async => LocalDictResult(
     DictEntry(word: request.word, phonetic: 'x', translation: 'definition'),
   );
+}
+
+/// 记录停止次数，用于断言切卡不会停掉共享播放器。
+class _StopCountingAudioPlayer extends LocalAudioClipPlayer {
+  _StopCountingAudioPlayer() : super(backend: _NoopShortAudioBackend());
+
+  int stops = 0;
+
+  @override
+  Future<void> stop() {
+    stops++;
+    return super.stop();
+  }
 }
 
 class _TestBookmarkReview extends BookmarkReview {
@@ -191,6 +216,18 @@ class _TestBookmarkReview extends BookmarkReview {
     state = state.copyWith(face: BookmarkReviewFace.back);
   }
 
+  /// 模拟因素材未下载而没有播放原声。
+  void notifySourceAwaitingDownload(String audioItemId) {
+    state = state.copyWith(
+      sourceDownloadNotice: SourceDownloadNotice(audioItemId),
+    );
+  }
+
+  /// 模拟评分后切到下一张卡的正面。
+  void showNextCardFront(BookmarkSentence card) {
+    state = state.copyWith(currentCard: card, face: BookmarkReviewFace.front);
+  }
+
   @override
   Future<void> removeCurrentBookmark() async {
     state = state.copyWith(
@@ -231,6 +268,8 @@ Widget _app({
   GoRouter? router,
   Future<void> Function()? disposeSessionWaiter,
   String? transcriptSrt,
+  LocalAudioClipPlayer? shortAudioPlayer,
+  MediaReadiness? sourceReadiness,
 }) {
   final child = router == null
       ? MaterialApp(
@@ -262,6 +301,8 @@ Widget _app({
       bookmarkReviewProvider.overrideWith(
         () => _TestBookmarkReview(disposeSessionWaiter: disposeSessionWaiter),
       ),
+      if (sourceReadiness != null)
+        mediaReadinessProvider('audio-1').overrideWithValue(sourceReadiness),
       bookmarkDaoProvider.overrideWithValue(_TestDao()),
       audioItemDaoProvider.overrideWithValue(
         FakeAudioItemDao()..transcriptSrtStore['audio-1'] = transcriptSrt ?? '',
@@ -292,7 +333,8 @@ Widget _app({
       }),
       resolvedDefaultSourceIdProvider.overrideWithValue(_dictionarySource.id),
       shortAudioPlayerProvider.overrideWithValue(
-        LocalAudioClipPlayer(backend: _NoopShortAudioBackend()),
+        shortAudioPlayer ??
+            LocalAudioClipPlayer(backend: _NoopShortAudioBackend()),
       ),
       dictionaryLookupContextProvider.overrideWithValue(
         const DictionaryLookupContext(targetLanguage: 'zh-CN'),
@@ -323,6 +365,22 @@ void main() {
     expect(find.text('Hidden sentence'), findsNothing);
     expect(find.byKey(const Key('bookmark-review-progress')), findsOneWidget);
     expect(find.byKey(const Key('bookmark-review-status-bar')), findsOneWidget);
+  });
+
+  testWidgets('素材未下载时提示点击下载，再次播放会再次提示', (tester) async {
+    await tester.pumpWidget(_app(sourceReadiness: const MediaNotDownloaded()));
+    await tester.pump();
+    final review =
+        ProviderScope.containerOf(
+              tester.element(find.byType(BookmarkReviewScreen)),
+            ).read(bookmarkReviewProvider.notifier)
+            as _TestBookmarkReview;
+    for (var i = 0; i < 2; i++) {
+      review.notifySourceAwaitingDownload('audio-1');
+      await pumpUntilToast(tester, '素材未下载，点击此处下载');
+      await dismissToasts(tester);
+      expect(appToastFinder, findsNothing);
+    }
   });
 
   testWidgets('sentence review uses its AI auto-display settings', (
@@ -397,6 +455,42 @@ void main() {
     expect(chat.target.sentenceIndex, isNull);
     expect(chat.target.sentenceStartMs, 1000);
     expect(chat.target.sentenceEndMs, 3500);
+  });
+
+  testWidgets('背面切到下一张卡时，旧讲解视图销毁不会停掉共享播放器', (tester) async {
+    final player = _StopCountingAudioPlayer();
+    await tester.pumpWidget(_app(shortAudioPlayer: player));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('bookmark-review-reveal-zone')));
+    await tester.pump();
+    expect(find.byType(SentenceExplanationView), findsOneWidget);
+    final notifier =
+        ProviderScope.containerOf(
+              tester.element(find.byType(BookmarkReviewScreen)),
+            ).read(bookmarkReviewProvider.notifier)
+            as _TestBookmarkReview;
+    player.stops = 0;
+
+    // 新卡在切卡的同一轮就开始播放，旧背面到下一帧才销毁。
+    notifier.showNextCardFront(
+      BookmarkSentence(
+        sentence: Sentence(
+          index: 3,
+          text: 'Next sentence',
+          startTime: const Duration(seconds: 4),
+          endTime: const Duration(seconds: 6),
+          isBookmarked: true,
+        ),
+        audioItemId: 'audio-1',
+        memorySubjectId: 'test-subject-3',
+        audioName: 'Daily Listening',
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+
+    expect(find.byType(SentenceExplanationView), findsNothing);
+    expect(player.stops, 0);
   });
 
   testWidgets('unsaving the final sentence shows the completion summary', (
@@ -803,7 +897,13 @@ void main() {
     await tester.tap(find.byKey(const Key('bookmark-review-settings')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Auto'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('bookmark-review-order-smart')),
+        matching: find.text('Auto'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Smart'), findsNothing);
     final earliestDueText = tester.getRect(find.text('Earliest due first'));
     final autoSegment = tester.getRect(

@@ -5,7 +5,9 @@ import 'package:echo_loop/models/dictionary/dictionary_entry.dart';
 
 import 'package:echo_loop/features/rating_prompt/data/rating_prompt_task_completion_store.dart';
 import 'package:echo_loop/features/rating_prompt/rating_prompt_providers.dart';
-import 'package:echo_loop/database/app_database.dart';
+import 'package:echo_loop/features/auth/providers/auth_providers.dart';
+import 'package:echo_loop/features/media_readiness/media_readiness.dart';
+import 'package:echo_loop/features/media_readiness/media_readiness_provider.dart';
 import 'package:echo_loop/features/memory_scheduler/domain/memory_rating.dart';
 import 'package:echo_loop/features/memory_scheduler/domain/memory_model_adapter.dart';
 import 'package:echo_loop/features/memory_scheduler/domain/memory_scheduler_results.dart';
@@ -25,7 +27,6 @@ import 'package:echo_loop/providers/favorite_review_settings_provider.dart';
 import 'package:echo_loop/providers/learning_settings_provider.dart';
 import 'package:echo_loop/providers/learning_session/favorite_vocabulary_review_provider.dart';
 import 'package:echo_loop/providers/pronunciation/pronunciation_providers.dart';
-import 'package:echo_loop/providers/tts/tts_controller_provider.dart';
 import 'package:echo_loop/screens/favorite_vocabulary_review_screen.dart';
 import 'package:echo_loop/services/pronunciation/local_audio_clip_player.dart';
 import 'package:echo_loop/widgets/dictionary/local_dict_result_view.dart';
@@ -45,6 +46,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/mock_providers.dart';
+import '../helpers/toast_helpers.dart';
 
 SavedWord _word(
   String text, {
@@ -200,41 +202,11 @@ class _PrewarmRecorder {
   /// 单词发音预热的（词，所有者）记录，用于区分页面窗口与当前卡的预热。
   final List<({String word, Object owner})> wordPrewarms = [];
 
+  /// 例句 CDN 预热的文本与所有者。
+  final List<({List<String> texts, Object owner})> sentencePrewarms = [];
+
   /// 被取消预热的所有者。
   final List<Object> cancelledOwners = [];
-}
-
-class _RecordingTtsController extends TtsController {
-  _RecordingTtsController(this.recorder);
-
-  final _PrewarmRecorder recorder;
-
-  @override
-  TtsControllerState build() => const TtsControllerState();
-
-  @override
-  Future<bool> warmUpCurrentEngine() async => true;
-
-  @override
-  Future<void> prewarmTextsIncremental(
-    List<String> texts, {
-    required Object owner,
-  }) async {}
-
-  @override
-  void cancelTextsPrewarm({required Object owner}) {
-    recorder.cancelledOwners.add(owner);
-  }
-
-  @override
-  Future<void> stop() async {}
-
-  @override
-  Future<AudioPlaybackResult> speakWithResult(
-    String text, {
-    String? key,
-    bool promptIfModelMissing = true,
-  }) async => AudioPlaybackResult.completed;
 }
 
 class _RecordingTextPlaybackController extends TextPlaybackController {
@@ -248,6 +220,24 @@ class _RecordingTextPlaybackController extends TextPlaybackController {
   @override
   Future<void> prewarmWord(String word, {required Object owner}) async {
     recorder.wordPrewarms.add((word: word, owner: owner));
+  }
+
+  @override
+  Future<void> prewarmText(String text, {required Object owner}) async {
+    recorder.wordPrewarms.add((word: text, owner: owner));
+  }
+
+  @override
+  Future<void> prewarmTexts(
+    Iterable<String> texts, {
+    required Object owner,
+  }) async {
+    recorder.sentencePrewarms.add((texts: texts.toList(), owner: owner));
+  }
+
+  @override
+  void cancelTextPrewarm({required Object owner}) {
+    recorder.cancelledOwners.add(owner);
   }
 
   @override
@@ -306,6 +296,13 @@ class _TestFavoriteVocabularyReview extends FavoriteVocabularyReview {
 
   /// 最近一次创建的实例，供测试切换当前卡片。
   static _TestFavoriteVocabularyReview? lastCreated;
+
+  /// 模拟来源句因素材未下载而没有播放。
+  void notifySourceAwaitingDownload(String audioItemId) {
+    state = state.copyWith(
+      sourceDownloadNotice: SourceDownloadNotice(audioItemId),
+    );
+  }
 
   /// 切换到另一张单词卡，模拟复习中进入下一张。
   void showCard(String word) {
@@ -413,6 +410,7 @@ Widget _app({
   _PrewarmRecorder? prewarmRecorder,
   GoRouter? router,
   Future<void> Function()? disposeSessionWaiter,
+  MediaReadiness? sourceReadiness,
 }) {
   final child = router == null
       ? MaterialApp(
@@ -449,10 +447,9 @@ Widget _app({
           disposeSessionWaiter: disposeSessionWaiter,
         ),
       ),
+      if (sourceReadiness != null)
+        mediaReadinessProvider('audio-1').overrideWithValue(sourceReadiness),
       if (prewarmRecorder != null) ...[
-        ttsControllerProvider.overrideWith(
-          () => _RecordingTtsController(prewarmRecorder),
-        ),
         textPlaybackProvider.overrideWith(
           () => _RecordingTextPlaybackController(prewarmRecorder),
         ),
@@ -466,6 +463,7 @@ Widget _app({
         ),
       ),
       sharedPreferencesProvider.overrideWithValue(_sharedPreferences),
+      isAuthenticatedProvider.overrideWithValue(true),
       ratingPromptTaskCompletionStoreProvider.overrideWithValue(
         _lastCompletionStore = _RecordingCompletionStore(_sharedPreferences),
       ),
@@ -480,8 +478,8 @@ Widget _app({
         _TestLocalDictionarySource(),
       ),
       if (wordDefinition != null) ...[
-        dictionaryLookupControllerProvider.overrideWith(
-          () => _FakeBasicLookup(wordDefinition),
+        dictionaryLookupControllerProvider.overrideWith2(
+          (_) => _FakeBasicLookup(wordDefinition),
         ),
         aiDictionarySourceProvider.overrideWithValue(
           _FakeAiDictionarySource(
@@ -1206,6 +1204,21 @@ void main() {
     );
   });
 
+  testWidgets('来源句素材未下载时提示点击下载，再次播放会再次提示', (tester) async {
+    await tester.pumpWidget(
+      _app(withSource: true, sourceReadiness: const MediaNotDownloaded()),
+    );
+    await tester.pump();
+    for (var i = 0; i < 2; i++) {
+      _TestFavoriteVocabularyReview.lastCreated!.notifySourceAwaitingDownload(
+        'audio-1',
+      );
+      await pumpUntilToast(tester, '素材未下载，点击此处下载');
+      await dismissToasts(tester);
+      expect(appToastFinder, findsNothing);
+    }
+  });
+
   testWidgets('词汇和来源句播放互相抢占但不联动图标状态', (tester) async {
     await tester.pumpWidget(_app(withSource: true));
     await tester.pump();
@@ -1345,6 +1358,7 @@ void main() {
       matching: find.byType(Switch),
     );
     expect(tester.widget<Switch>(switchControl).value, isFalse);
+    await tester.ensureVisible(switchControl);
     await tester.tap(switchControl);
     await tester.pump();
     expect(tester.widget<Switch>(switchControl).value, isTrue);

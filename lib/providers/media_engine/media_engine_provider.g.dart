@@ -114,7 +114,7 @@ final class MediaSessionRouterProvider
 }
 
 String _$mediaSessionRouterHash() =>
-    r'95c17c25348abbebce4bd91204a6a1042263ee16';
+    r'66aa6d1aa2460016f457bda080dcb91b869b36db';
 
 @ProviderFor(MediaEngine)
 final mediaEngineProvider = MediaEngineProvider._();
@@ -148,7 +148,7 @@ final class MediaEngineProvider
   }
 }
 
-String _$mediaEngineHash() => r'0f26baac0d3069b11c7e46088662c2741c1ec382';
+String _$mediaEngineHash() => r'2f5bd610ea7fb25765c6a5252b404b96741a887e';
 
 abstract class _$MediaEngine extends $Notifier<MediaEngineState> {
   MediaEngineState build();

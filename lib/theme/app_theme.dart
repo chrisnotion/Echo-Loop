@@ -29,11 +29,11 @@ class AppTheme {
   /// 导航栏选中态颜色：明亮蓝
   static const Color navActiveColor = Color(0xFF3AA0FF);
 
-  /// 视频类型图标的青绿色强调色；深色主题下提亮，维持可辨识度。
+  /// 视频类型图标的亮橙色强调色；深色主题下提亮，维持可辨识度。
   static Color videoMediaTypeColor(Brightness brightness) =>
       brightness == Brightness.dark
-      ? const Color(0xFF2DD4BF)
-      : const Color(0xFF0D9488);
+      ? const Color(0xFFFFB77A)
+      : const Color(0xFFEA6C0A);
 
   /// 音频类型的紫色强调色，与 `assets/icon/waveform.svg` 的填充色一致；音频默认图标的底色由它派生。
   static const Color audioMediaTypeColor = Color(0xFF924FF7);
@@ -62,6 +62,12 @@ class AppTheme {
       brightness == Brightness.dark
       ? Colors.orange.shade300
       : Colors.orange.shade400;
+
+  /// 语义色：学习页收藏词汇入口（青绿），与收藏句子的橙色区分；深色主题提亮。
+  static Color savedVocabularyColor(Brightness brightness) =>
+      brightness == Brightness.dark
+      ? const Color(0xFF34D399)
+      : const Color(0xFF10A981);
 
   /// 当前播放词的底色：用明显的绿色区分当前播放位置，同时保持文字易读。
   static Color wordHighlightBackgroundColor(ColorScheme colorScheme) =>
@@ -180,6 +186,9 @@ class AppTheme {
   /// 语义色：共享合集角标（绿色，配白字）。
   static const Color communityBadgeColor = successColor;
 
+  /// 网盘合集角标（深橙，配白字）。
+  static const Color cloudCollectionBadgeColor = Color(0xFF9A3412);
+
   /// 语义色：Podcast 合集角标（深紫，配白字）。
   static const Color podcastCollectionBadgeColor = Color(0xFF6A1B9A);
 
@@ -239,8 +248,27 @@ class AppTheme {
   static ThemeData _buildTheme(ColorScheme colorScheme, Brightness brightness) {
     final isLight = brightness == Brightness.light;
 
+    // 底部导航栏和宽屏侧栏共用的标签文字样式。
+    const navSelectedLabelStyle = TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: navActiveColor,
+    );
+    final navUnselectedLabelStyle = TextStyle(
+      fontSize: 12,
+      color: colorScheme.onSurfaceVariant,
+    );
+
     return ThemeData(
       useMaterial3: true,
+      // Flutter #188018：被全屏页覆盖的分支仍可能接收预测式返回，
+      // 导致合集和上层页面一起出栈。暂由 Router 将返回交给最上层页面。
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          ...const PageTransitionsTheme().builders,
+          TargetPlatform.android: const ZoomPageTransitionsBuilder(),
+        },
+      ),
       colorScheme: colorScheme,
       scaffoldBackgroundColor: isLight ? _scaffoldBg : _pureBlack,
 
@@ -302,13 +330,9 @@ class AppTheme {
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: navActiveColor,
-            );
+            return navSelectedLabelStyle;
           }
-          return TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant);
+          return navUnselectedLabelStyle;
         }),
       ),
 
@@ -318,15 +342,8 @@ class AppTheme {
         backgroundColor: isLight ? Colors.white : _pureBlack,
         selectedIconTheme: const IconThemeData(color: navActiveColor),
         unselectedIconTheme: IconThemeData(color: colorScheme.onSurfaceVariant),
-        selectedLabelTextStyle: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: navActiveColor,
-        ),
-        unselectedLabelTextStyle: TextStyle(
-          fontSize: 12,
-          color: colorScheme.onSurfaceVariant,
-        ),
+        selectedLabelTextStyle: navSelectedLabelStyle,
+        unselectedLabelTextStyle: navUnselectedLabelStyle,
       ),
 
       // 输入框主题：圆角 12
@@ -394,12 +411,6 @@ class AppTheme {
         labelColor: colorScheme.onSecondaryContainer,
         unselectedLabelColor: colorScheme.onSurfaceVariant,
         dividerColor: colorScheme.outlineVariant,
-      ),
-
-      // SnackBar 主题：圆角 12
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
 
       // ElevatedButton 主题：圆角 16 + 加粗文字 + 更大 padding

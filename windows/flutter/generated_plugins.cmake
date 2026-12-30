@@ -6,27 +6,29 @@ list(APPEND FLUTTER_PLUGIN_LIST
   app_links
   charset_converter
   connectivity_plus
+  desktop_webview_window
   ffmpeg_kit_flutter_new_min
   file_selector_windows
   firebase_core
   flutter_inappwebview_windows
+  flutter_onnxruntime
   flutter_secure_storage_windows
   flutter_timezone
-  flutter_tts
   gal
   media_kit_libs_windows_video
-  media_kit_video
   permission_handler_windows
   printing
+  record_windows
   screen_retriever_windows
-  share_plus
   url_launcher_windows
+  share_plus
+  media_kit_video
   window_manager
+  window_to_front
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
   flutter_local_notifications_windows
-  sherpa_onnx_windows
 )
 
 set(PLUGIN_BUNDLED_LIBRARIES)

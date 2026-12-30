@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../widgets/app_toast.dart';
 import '../../../widgets/selection/selection_toolbar_host.dart';
 import '../../auth/sign_in_required_dialog.dart';
 import '../../custom_ai/providers/custom_ai_provider.dart';
@@ -119,7 +120,6 @@ class _ChatViewState extends ConsumerState<ChatView> {
             ),
             ChatGateBanner(
               gate: gate,
-              onUpgrade: () => openPaywall(context, ref),
               onSignIn: () => _signIn(context, ref, l10n, notifier),
             ),
             if (_pendingQuote != null)
@@ -215,8 +215,6 @@ class _ChatViewState extends ConsumerState<ChatView> {
   /// 复制消息内容到剪贴板并提示。
   void _copy(BuildContext context, AppLocalizations l10n, String content) {
     Clipboard.setData(ClipboardData(text: content));
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(l10n.chatCopied)));
+    showMessageToast(context, l10n.chatCopied);
   }
 }

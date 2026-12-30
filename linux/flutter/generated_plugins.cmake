@@ -4,21 +4,24 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   charset_converter
+  desktop_webview_window
   ffmpeg_kit_flutter_new_min
   file_selector_linux
+  flutter_onnxruntime
   flutter_secure_storage_linux
   flutter_timezone
   gtk
   media_kit_libs_linux
-  media_kit_video
   printing
+  record_linux
   screen_retriever_linux
   url_launcher_linux
+  media_kit_video
   window_manager
+  window_to_front
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
-  sherpa_onnx_linux
 )
 
 set(PLUGIN_BUNDLED_LIBRARIES)

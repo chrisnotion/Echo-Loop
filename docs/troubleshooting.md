@@ -49,7 +49,10 @@
 - 7.37 同一资源多入口下载：查找再登记导致重复任务，取消需绑定具体任务
 - 7.38 Riverpod 3 暂停无监听 StreamProvider：启动会话永久挂起，登录后仍提示未登录
 - 7.41 百度网盘批量导入：下载时才取 dlink，切后台后队列无法接力下一个文件
-- 7.63 同一版本备份恢复提示「请先更新应用」：迁移版本常量落后于迁移链末尾
+- 7.64 CocoaPods 下载 ONNX Runtime 失败：改用 SPM 运行本地 Silero VAD
+- 7.65 Android release 一开始口语练习录音即闪退：R8 裁剪 ONNX Runtime Java 类
+- 7.66 widget 测试界面回调触发的真实异步流程卡住：假时间 Zone 与 runAsync 互相等待
+- 7.67 flutter test 连接本地后端请求全部 400、固定令牌被 Token Gate 拒绝
 
 ---
 
@@ -108,7 +111,7 @@
 - **现象**：点「清除缓存」后日志反复 `error-message=disk I/O error`，`DB=.../Library/Caches/<bundleId>/Cache.db`，`BEGIN IMMEDIATE TRANSACTION` 失败、`cannot commit - no transaction is active`。每次 app resume 触发原生网络请求就报一次（与磁盘空间无关）
 - **根因**：`cleanupAllTempFiles` 把 `getTemporaryDirectory()`（= iOS/macOS 的 `Library/Caches`）**整个根目录**一级条目逐个 `delete(recursive:true)`。`Library/Caches` 是系统/框架共享目录，其中 `<bundleId>/Cache.db`(+`-wal`/`-shm`) 是 `URLSession.shared`(NSURLCache) 正在打开的 SQLite 缓存库。文件被 unlink 后 URLSession 再写缓存即 SQLITE_IOERR(error-code=10)
 - **解法**：清缓存只清 app 自己的产物——
-  - `Library/Caches` 只删 app 自建导出/导入临时目录（前缀白名单 `audio_export_` / `echoloop_export_` / `echoloop_import_`），系统/框架缓存一律跳过
+  - `Library/Caches` 只删 app 自建导出/导入临时目录（前缀白名单，见 `_ownCacheTempPrefixes`，如 `audio_export_` / `pdf_export_`），系统/框架缓存一律跳过
   - 网络图片缓存走 `flutter_cache_manager` 的 `AppNetworkImageCache.instance.emptyCache()`（API 同时清文件+json 索引）
   - 沙盒 `tmp/`（NSTemporaryDirectory）仍可全量清（私有、语义可丢）
 - **规则**：**禁止用文件系统直接删 `Library/Caches` 根目录**。网络缓存清理必须走对应库/系统的 API（如 `URLCache.shared.removeAllCachedResponses()`、`flutter_cache_manager.emptyCache()`），不能 unlink 它正在打开的文件
@@ -533,8 +536,8 @@
 
 ### 7.30 跟读实时 VAD：固定 RMS 门槛把小声用户判成静音 → 说话中途被自动结束录音
 
-- 根因：Android `AndroidSpeechPracticeHandler` 与 iOS/macOS `AppDelegate.swift` 都用固定门槛 0.015（**增益前** RMS；写入 WAV 时才 ×2.2，离线 ASR 日志里的 rms² 是增益后的值，换算时别搞混）。Android 离线 ASR 录音中无实时转写，自动停止只靠声学静音兜底，判错即截断。
-- 规则：门槛按底噪自适应（`AdaptiveVadThreshold`，Kotlin + Swift 三端同源，改参数必须三端同步），**必须有上限（= 旧门槛）和下限**；底噪只统计判为静音的 buffer。排查时对比 `[RecordingDiag]` 的 `vadThreshold/vadNoiseFloor/vadVoicedBuffers` 与 `[ASREngine] VAD: x → y` 是否矛盾。
+- 固定音量门槛会误删低音量语音。旧版 Android 若只命中一个 128ms 窗口，加上前后缓冲，裁剪结果会反复出现 428ms。
+- 复述和跟读现在统一使用 Silero 判断人声。三端将增益前的 PCM 送入 Silero 和实时转录，写入录音文件时才放大 2.2 倍。Android 可在 `[RecordingDiag]` 中核对 `streamGain` 和 `fileGain`。检查 `[SileroVad]` 的确认段数和处理帧数，再看 `[RecordingDiag]` 的输入时长、裁剪范围和输出时长。只裁首尾，前后各留 300ms。无确认人声、流与文件相差超过 200ms 或写入失败时保留原录音。
 - 相关：跟读引擎的 `referenceDuration`/`maxDuration` 必须按播放倍速换算（`RepeatFlowConfig.playbackSpeed`），否则慢速播放时动态兜底降到 1s。
 
 ### 7.31 复述重听本段：清理录音置 idle 触发自动录音，抢在原文播放前启动 → 原音被录进去
@@ -819,7 +822,7 @@
 - 现象：字幕编辑页打开部分视频条目时整页报错「(-11828) 无法打开」，保存按钮不可用；同一版本里 mp4 视频正常。日志中这些条目都是 `videos/*.mkv`。
 - 根因：字幕编辑器的声音走 just_audio（全局 `AudioEngine`），iOS/macOS 上底层是 AVPlayer。AVFoundation 不解封装 matroska / avi，打开即报 `AVErrorFileFormatNotRecognized`（-11828）。视频白名单加入 mkv/webm/avi 时只有画面链路（media_kit）能处理，声音链路没跟上。macOS 同样用 AVFoundation，桌面上即可复现。
 - 解法：字幕编辑器改为独占一个 media_kit 播放器（`SubtitleEditorAudioPlayer`，与剪辑页同一模式：页面创建、离开释放，不接入全局引擎和系统媒体会话），只开音轨，画面仍由独立预览播放器负责。区间试听用 mpv 原生终点裁切句尾，会话隔离与原实现一致。字幕读取抽为 `loadTranscriptSentences`，两个 just_audio 引擎改为复用它；进入编辑页暂停其它播放改用共享的 `pauseOtherPlaybackProvider`（原剪辑页私有）。
-- 关联坑：mpv 播到原生终点（`end`）时 keep-open 立即暂停，输出缓冲里未播出的声音被丢弃。默认 `audio-buffer=0.2` 会把单词 / 句尾截掉约 200ms（日志：781ms 的单词实际只播 587ms，位置先停在句尾前 233ms 再跳到句尾）。编辑器播放器打开媒体前把输出缓冲设为 50ms（`MediaPlayerBackend.setAudioOutputBuffer`），实测播放时长与区间误差 ≤50ms。全局 `MediaEngine` 的区间播放用的是同一机制、默认缓冲，学习页句尾可能同样被截，尚未处理。
+- 关联坑：mpv 播到原生终点（`end`）时 keep-open 立即暂停，输出缓冲里未播出的声音被丢弃。默认 `audio-buffer=0.2` 会把单词 / 句尾截掉约 200ms（日志：781ms 的单词实际只播 587ms，位置先停在句尾前 233ms 再跳到句尾）。编辑器播放器打开媒体前把输出缓冲设为 50ms（`MediaPlayerBackend.setAudioOutputBuffer`），实测播放时长与区间误差 ≤50ms。全局 `MediaEngine` 的区间播放同样受影响（日志：任何速度都少播约 190ms，1.2x 时相当于丢 0.22 秒内容）。根因是 mpv 默认的无缝模式（`gapless-audio=weak`）解码到终点就报 EOF、不等输出缓冲放完；`MediaKitPlayerBackend.open` 统一设置 `gapless-audio=no` 后，用 app 自带的 mpv 0.36.0 在 macOS 实测 720ms 区间：1.0x 由 554ms 变为 727ms，1.2x 由 399ms 变为 608ms（应为 600ms）。核对方法：`[MediaEngine Range]` 的 `start-gate` 到 `return` 的间隔应约等于区间时长 ÷ 速度。
 - 关联坑 2：波形同样读不了。just_waveform 在 iOS/macOS 上用 ExtAudioFile 解码，打开 mkv/avi 报 `ExtAudioOpenURL error 1954115647`（`'typ?'`，不支持的文件类型），波形区显示「波形生成失败」。字幕编辑改用剪辑页的 `MediaTrimWaveformLoader`，两页共用 `waveforms/{id}.wave` 缓存；日志标签改为 `[MediaWaveform]`。随后波形生成整体改为 FFmpeg 解码 PCM + 自研峰值计算，见 7.61。
 - 规则：新增视频扩展名时，确认所有出声链路都走 media_kit、所有系统解码器读取（波形等）都先抽音轨；用原生终点做区间播放时，按 `区间播放 started/return … played=` 日志核对实际播放时长，而不是只看位置。
 - 验证：`integration_test/subtitle_editor_media_kit_audio_test.dart`（macOS 真实 media_kit，合成 mkv / avi：加载成功、不经 just_audio、句 / 词 / 2x 试听播放时长误差 ≤100ms、切句与停止按取消结束、视频画面加载、离开释放）；`test/features/subtitle_editor/subtitle_editor_audio_player_test.dart`；同一集成测试断言 mkv / avi 波形提取成功（修复前 macOS 上以 ExtAudioOpenURL 失败）。iOS 真机待验证：打开 mkv 条目的字幕编辑页，日志应出现 `[SubtitleEditorAudio] 打开媒体 complete file=*.mkv`。
@@ -845,11 +848,89 @@
 - 修复：仅对 Android 的 `h264_mediacodec` 禁用全局头部预探测，MP4 封装器从实际码流提取 H.264 配置。校验视频轨时长，防止音轨掩盖失败。Android 文档明确指出，编码器回到 Flushed 状态的行为未定义。见 [Android MediaCodec 文档](https://developer.android.com/reference/android/media/MediaCodec)和 [FFmpeg 8.0 MediaCodec 源码](https://ffmpeg.org/doxygen/8.0/mediacodecenc_8c_source.html)。
 - 记录时间：2026-11-19。
 
-### 7.63 同一版本创建的备份恢复时提示「请先更新应用」：迁移版本常量落后于迁移链
+### 7.64 CocoaPods 下载 ONNX Runtime 失败，改用 SPM 运行本地 Silero VAD
 
-- 现象：1.0.46 及以后版本导出的备份，在同一版本恢复时报「此备份由更新版本的应用创建，请先更新应用」。日志为 `Unsupported app update migration version: 12`，异常码 `incompatibleVersion`，失败发生在读取 manifest 阶段。
-- 根因：提交 `49854753` 在升级迁移链末尾新增了 v12，但常量 `currentAppUpdateMigrationVersion` 仍为 11。应用启动后迁移进度写为 12，导出的 manifest 记录 12；恢复校验 `12 > 11`，把自己生成的备份判定为新版本备份。
-- 解法：常量改为 12，并在常量注释中写明必须与 `buildAppUpdateMigrations` 末尾版本一致。已有的 v12 备份无需迁移，修复后可直接恢复。
-- 规则：新增升级迁移时必须同步更新 `currentAppUpdateMigrationVersion`。备份测试使用的是迁移链真实末尾版本，而不是常量本身，否则测试会和被测代码一起错误。版本一致性由 `test/services/app_update_migration_test.dart` 断言，恢复链路由 `test/services/backup/backup_service_test.dart` 的「同一应用导出的迁移进度可直接恢复」覆盖。
-- 相关代码：`lib/services/app_update_migration.dart`、`lib/services/backup/backup_service.dart`（`_validateAppUpdateMigrationVersion`、`_runRestoredAppUpdateMigrations`）。
-- 记录时间：2026-11-19。
+- 现象：首次接入 `vad` 时，CocoaPods 拉取 ONNX Runtime 1.22.0 失败，下载域名证书主机名不匹配，阻断 Apple 平台构建。
+- 根因：`vad` 将录音管理与 ONNX Runtime 原生依赖打包在一起，并通过 CocoaPods 依赖微软下载服务；项目本身已有录音、缓存和 ASR 流程，不需要其录音层。
+- 解法：移除 `vad` 与项目本地 ONNX Runtime CocoaPods 归档，改为 `flutter_onnxruntime` + 项目内 Silero VAD v6.3 模型。iOS/macOS 由插件 Swift Package Manager 集成，模型从 app assets 加载。启用 Flutter SPM 支持，最低部署版本需满足 iOS 16 / macOS 14。保留官方模型 MIT License；模型 SHA-256 为 `f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31`。不关闭 TLS 验证、不改 Pub cache、不再打包第二份 ONNX Runtime。
+- 验证：Android 真机运行 64 帧推理及 reset 后概率复现通过；2 个 intra-op 线程平均 12.6 ms、p95 17.5 ms；实时 ASR transport integration test 6 项通过。macOS/iOS SPM 构建尚未完成：Xcode package resolver 在 macOS Keychain `SecItemCopyMatching` 等待，终止后可重试；当前没有连接 iPhone。
+- 相关代码：`lib/services/silero_vad_model.dart`、`lib/services/speech_vad_pipeline.dart`、`assets/models/`、`ios/Podfile`、`macos/Podfile`。
+- 记录时间：2026-12-06。
+
+### 7.65 Android release 一开始口语练习录音即闪退：R8 裁剪 ONNX Runtime Java 类
+
+- 现象：Google Play 版（1.1.0+1990）在跟读、复述开始录音约 1 秒后闪退，三星 S10+、A06 等机型均可复现；debug 构建正常。应用日志停在 `[SileroVad] 模型就绪`，从未出现 `首帧推理正常`。
+- 根因：tombstone 为 `JNI DETECTED ERROR IN APPLICATION: java_class == null`，调用栈 `Java_ai_onnxruntime_OrtSession_run → convertOrtValueToONNXValue → convertToTensorInfo → GetMethodID`。ORT 原生层按类名与构造器签名反射创建 `TensorInfo`、`OnnxTensor`、`OrtException` 等，这些构造器在 Java 侧无调用方；`onnxruntime-android` AAR 不带 consumer 规则，release 的 R8 把 `TensorInfo` 改名为 `ai.onnxruntime.f` 并删除 `TensorInfo(long[],String[],int)`、`OrtException(int,String)` 等构造器。创建 session 不经过这些路径，所以首次 `session.run` 才崩。
+- 解法：`android/app/proguard-rules.pro` 增加 `-keep class ai.onnxruntime.** { *; }` 与 `-dontwarn ai.onnxruntime.**`。
+- 验证：`flutter build apk --flavor dev --release` 后 `build/app/outputs/mapping/devRelease/usage.txt` 不再含 `ai.onnxruntime`，`mapping.txt` 中相关类名保持不变；A06（Android 14）真机安装 release 包，跟读与复述均出现 `首帧推理正常` 并正常确认语音，进程不退出、crash 缓冲区无新记录。
+- 规则：新增带 JNI 的原生依赖时，必须用 release 构建在真机验证核心路径，并检查 `usage.txt` 是否裁掉了该依赖的类；debug 与集成测试（`flutter drive` 不支持 release）都不开 R8，覆盖不到此类问题。
+- 相关代码：`android/app/proguard-rules.pro`、`lib/services/silero_vad_model.dart`。
+- 记录时间：2026-12-13。
+
+### 7.66 widget 测试中界面回调触发的真实异步流程卡住：假时间 Zone 与 runAsync 互相等待
+
+- 现象：用户同步多设备场景在 `flutter test` 下，点击首次选择弹窗的「开始同步」后，`chooseInitialStrategy` 的后续步骤（`manager_start`）恰好在 `runAsync` 内等待超时（10 秒）后才执行；在根 Zone 执行的操作里调用 `expect` 报 `OutsideTestException`；根 Zone 中未注册错误回调的异常直接让 flutter_tester 崩溃，所有用例显示 did not complete。
+- 根因：`test/flutter_test_config.dart` 固定使用假时间绑定。弹窗回调在测试的假时间 Zone 中运行，其 Drift 和服务 Future 只有在推进帧时才继续；而 `tester.runAsync` 内等待真实时间时不推进假时间，两边互相等待。`runAsync` 不能嵌套，也不能把等待放进其中。
+- 解法：场景驱动统一用三个原语：`act` 在根 Zone 启动服务或数据库操作，并在根 Zone 内注册完成与错误回调；`until` / `waitUi` 循环执行「`runAsync` 推进 10 ms 真实时间 + `pump` 一帧」，直到日志事件或界面目标出现。断言一律在测试 Zone 中执行，`act` 只返回数据。
+- 规则：同时涉及界面回调和真实异步（Drift、网络替身）的 widget 测试，不要在 `runAsync` 里等待界面触发的流程，也不要在根 Zone 回调里断言；同一驱动在原生集成测试的实时绑定下同样可用。
+- 相关代码：`test/features/user_sync/support/user_sync_device_scenarios.dart`（`_Scenario.act`、`until`、`waitUi`）。
+- 记录时间：2026-11-22。
+
+### 7.67 flutter test 里连接本地后端：请求全部返回 400，固定令牌被 Token Gate 拒绝
+
+- 现象：用户同步联调测试（`test/features/user_sync/user_sync_backend_e2e_test.dart`）用 Dio 访问本地后端时，所有请求都得到 400；改用固定 access token 驱动生产 `SupabaseTokenCoordinator` 时，每次请求都先尝试刷新会话。
+- 根因：`TestWidgetsFlutterBinding` 初始化时设置 `HttpOverrides.global = _MockHttpOverrides()`，所有 `HttpClient` 请求在本进程内直接返回 400。Token Gate 对无法确认到期时间的 token fail closed（`expiresAt == null` 视为不可用）。
+- 解法：联调测试在 `setUpAll` 中设 `HttpOverrides.global = null`（每个测试文件是独立 isolate，不影响其它测试）；固定会话从 JWT 的 `exp` 解析 `expiresAt`，刷新回调保持原令牌，让服务端 401 原样回到同步流程。
+- 规则：需要真实网络的 widget/单元测试必须显式移除 HTTP 覆盖；不要为测试放宽 Token Gate 的到期判断。
+- 相关代码：`test/features/user_sync/support/backend_sync_remote.dart`。
+- 记录时间：2026-11-22。
+
+### 7.67 社区合集首次同步后显示「已下架」，刷新详情页又恢复：云端拒绝订阅被当作下架
+
+- 现象：首次同步（合并两端）后，部分社区合集被标记「已下架」，同步失败横幅提示「N 个合集的修改未能同步」（横幅已于 2026-11-25 移除，之后失败只记诊断日志 `event=mutation_failed`）。进入合集详情页刷新后标记消失，但合集只保留在本机，没有同步到其它设备。
+- 根因：云端拒绝订阅（`COLLECTION_NOT_FOUND`）时，客户端 `detachSubscription(unavailable: true)` 写入 `deprecatedAt`，界面显示「已下架」。随后详情页内容补全读到 200，`_restore` 清除了标记，界面看起来正常，但合集仍是仅本机，没有同步。
+- 解法：修正客户端错误状态映射：云端拒绝订阅时不再标记合集已下架；详情刷新后同时核对同步归属。
+- 规则：同步失败状态要区分「不存在」「不可订阅」「已下架」，诊断日志中的原因不能混用；刷新成功清除下架标记时，同时确认同步归属是否仍然有效。
+- 相关代码：`lib/features/community_collections/data/community_collection_repository.dart`（`detachSubscription`）、`lib/features/community_collections/data/community_sync_service.dart`（`_restore`）、`lib/features/user_sync/domain/collection_subscription_sync_handler.dart`。
+- 记录时间：2026-11-24。
+
+### 7.67 加入社区合集后资源库迟迟不显示：全量同步在途时，新订阅的补全被合并漏掉
+
+- 现象：回前台后立即加入合集，卡片要等几十秒才出现；日志中加入后约 30 秒才看到该合集的详情请求。
+- 根因：订阅补全原先走 `syncAll()`。回前台的全量同步与它 key 相同（`community-subscriptions-background`），`RefreshCoordinator.run` 对同 key 直接返回在途任务，而该任务的待补全快照在开跑时已取好，不含新订阅。待补全标记要等下一轮用户同步的 `pending_content` 检查才会重试。
+- 修复：订阅后改为 `syncCollection(本地 ID)`，使用独立 key，不会被合并；同步循环里的待补全分支与 Pull 投影带来的 changed 分支，也改为逐个补全待补全合集，不再调用全量；补全请求带 onlyIfPending，串行执行时仍待补全才拉取，避免与全量同步重复拉取；后台加入只记 `subscribe_content_deferred`，回前台后由待补全重试处理。资源库仍在资料补全后才显示卡片。
+- 判读：`CommunitySync` 日志中 `event=sync_requested ... merged=true` 表示该请求没有执行，只共享了在途任务；`event=sync_snapshot snapshot= pending=` 可确认快照是否包含待补全合集；`sync_started waitedMs=` 是排在串行队列中等待的时间。
+
+### 7.68 冷启动全量同步重复拉取未变化的合集，请求数随订阅数增长
+
+- 现象：每次冷启动或回前台，超过 2 小时基线的合集都会请求全部详情分页。本机实测 6 个合集、约 40 次详情请求，结果全部 `added=0`，耗时约 17 秒。
+- 根因：全量同步只有 2 小时基线，没有利用合集的内容版本判断是否有变化。
+- 做法：详情第一页的 `updatedAt` 与本地一致（按秒比较）时只请求第一页，不应用远端文件。以下情况仍完整拉取：本地记录的完整拉取时间超过 7 天、待补全、已下架、强制同步、单合集补全。完整拉取成功后记录时间；文件移除失败时清除记录，下次扫描重新拉取。
+- 前提（客户端假设）：公开接口的合集 `updatedAt` 在内容变化时推进，具体语义以服务端文档为准。7 天兜底周期用于覆盖该假设不成立时的漏更新。
+- 判读：`collection_unchanged` 表示只请求了第一页；`sync_summary scanned= unchanged=` 给出本次扫描统计；`full_fetch_cleared` 表示移除失败，下次扫描会完整拉取。
+- 相关代码：`lib/features/community_collections/data/community_sync_service.dart`（`_fetchCollection`、`_canSkipUnchanged`、`_recordFullFetch`）。
+- 记录时间：2026-12-01。
+
+### 7.69 点击列表句子时列表瞬间跳动：播放恢复的即时定位打断了选句的平滑滚动
+
+- 现象：随心听 / 精听列表中点击一个句子，列表瞬间跳到目标位置（可见时先被顶到顶边再回弹），没有平滑滚动。
+- 根因：点击句子会依次触发「选句（平滑滚动开始）→ 对齐时暂停（`isPlaying=false`）→ 后端恢复播放（`isPlaying=true`）」。恢复播放时旧逻辑走即时定位，`ItemScrollController.jumpTo(alignment: 0)` 在下一帧把目标顶到顶边，校正帧才拉回锚点；该即时定位还会在约 30–50ms 内打断选句的 280ms 动画。
+- 修复：
+  - 恢复播放时，若当前播放句已是最近一次定位的目标（选句动画进行中或已到位），不重复定位，沿用原动画；
+  - 否则用平滑动画回到当前句，不再即时定位（用户暂停时滚走后开始播放也一样）；
+  - 页面级即时定位（进入页面、从详情页返回、段落切换）保留即时定位；目标句在视口内时直接跳到 0.4 锚点，不经过顶边定位。
+- 判读：`ParagraphListFocus` 日志中，`playback-start keep-focus-animation` 表示恢复播放时沿用了选句动画；`playback-start animate-to-current` 表示恢复时重新平滑回到当前句；`visible-anchor` 表示页面级即时定位的可见句直接对齐。
+- 已知限制：页面级即时定位对视口外的远距离句子仍是两步定位（中间帧仍在），未改。
+- 相关代码：`lib/widgets/common/paragraph_sentence_list_card.dart`（`didUpdateWidget` 的播放开始分支、`_focusWithPlaybackAnimation`、`_isFocusTargetPlaying`、`_snapVisibleSentenceToAnchor`）。
+- 回归测试：`test/widgets/common/paragraph_sentence_list_card_test.dart` 中「开始播放后平滑回到当前句」「点击可见句后恢复播放：选句的平滑滚动不被暂停恢复打断」。
+- 记录时间：2026-12-01。
+
+### 7.70 复述 / 盲听暂停在句间空隙后继续播放，回退到上一句：高亮与续播的句子归属不一致
+
+- 现象：暂停时高亮的是下一句（句间空隙或下一句的前导区间），继续播放却从上一句句首开始，回放一整句。开启「从句首继续」时最明显。
+- 根因：播放高亮用 `_findSentenceIndex`，空隙归下一句；暂停与续播用 `lastIndexWhere(startTime <= 位置)`，空隙归上一句。两套归属不一致，且只有暂停落在空隙时才会暴露。
+- 修复：暂停和续播的句子下标统一改用 `_findSentenceIndex`，与高亮一致（`retell_player_provider.dart`、`blind_listen_player_provider.dart`）。
+- 影响：关闭「播放句间间隔」时，暂停在空隙并开启「从句首继续」的行为也随之改变（之前回退上一句，现在从高亮的下一句开始），这是同一缺陷的修复。
+- 判读：`PlayGap` 的 `paragraph-clip` 日志中 `resumed=true` 时的 `rangeMs` 应等于高亮句的句首；若等于上一句句首，说明仍是旧逻辑。
+- 回归测试：`retell_player_provider_test.dart` 中「RetellPlayer 暂停落在句间空隙」三条；`blind_listen_player_test.dart` 中「开启从句首继续：暂停在句间空隙时」。
+- 记录时间：2026-12-01。

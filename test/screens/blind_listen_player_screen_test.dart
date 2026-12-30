@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:echo_loop/features/auth/providers/auth_providers.dart';
 import 'package:echo_loop/providers/practice_media_split_provider.dart';
 import 'package:echo_loop/features/rating_prompt/data/rating_prompt_task_completion_store.dart';
 import 'package:echo_loop/features/rating_prompt/rating_prompt_providers.dart';
@@ -22,11 +23,9 @@ import 'package:echo_loop/models/media_load_result.dart';
 import 'package:echo_loop/models/intensive_listen_settings.dart'
     show ShadowingControlMode;
 import 'package:echo_loop/models/sentence.dart';
-import 'package:echo_loop/providers/audio_engine/audio_engine_provider.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
 import 'package:echo_loop/providers/learning_session/blind_listen_player_provider.dart';
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
-import 'package:echo_loop/providers/listening_practice/listening_practice_provider.dart';
 import 'package:echo_loop/providers/notification_permission_provider.dart';
 import 'package:echo_loop/screens/blind_listen_player_screen.dart';
 import 'package:echo_loop/services/notification_permission_service.dart';
@@ -63,6 +62,19 @@ class _MutableBlindListenPlayer extends _StaticBlindListenPlayer {
 
   void emit(BlindListenPlayerState nextState) {
     state = nextState;
+  }
+}
+
+/// 重播时推进遍数，模拟真实会话在「再来一遍」后进入下一遍。
+class _PassCountingLearningSession extends TestLearningSession {
+  _PassCountingLearningSession(super.initialState);
+
+  @override
+  Future<void> replayBlindListen() async {
+    state = state.copyWith(
+      blindListenCompleted: false,
+      blindListenPassCount: state.blindListenPassCount + 1,
+    );
   }
 }
 
@@ -120,7 +132,6 @@ void main() {
     playerFactory,
     bool startAtHome = false,
   }) {
-    final sentences = createTestSentences(count: 4);
     final initialState =
         playerState ??
         const BlindListenPlayerState(
@@ -162,12 +173,7 @@ void main() {
 
     return ProviderScope(
       overrides: dedupeOverrides([
-        listeningPracticeProvider.overrideWith(
-          () => TestListeningPractice(
-            ListeningPracticeState(sentences: sentences),
-          ),
-        ),
-        audioEngineProvider.overrideWith(() => TestAudioEngine()),
+        isAuthenticatedProvider.overrideWithValue(true),
         learningProgressProvider.overrideWith(
           () => TestLearningProgressNotifier(),
         ),
@@ -207,7 +213,6 @@ void main() {
       final session = TestLearningSession(
         const LearningSessionState(
           learningMode: LearningMode.blindListen,
-          playbackChain: LearningPlaybackChain.mediaEngine,
         ),
       );
       await tester.pumpWidget(
@@ -253,7 +258,6 @@ void main() {
         final session = TestLearningSession(
           const LearningSessionState(
             learningMode: LearningMode.blindListen,
-            playbackChain: LearningPlaybackChain.mediaEngine,
           ),
         );
         await tester.pumpWidget(
@@ -308,7 +312,6 @@ void main() {
       final session = TestLearningSession(
         const LearningSessionState(
           learningMode: LearningMode.blindListen,
-          playbackChain: LearningPlaybackChain.mediaEngine,
         ),
       );
       await tester.pumpWidget(
@@ -522,8 +525,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)), findsOneWidget);
-      expect(find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)), findsNothing);
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.play)),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(playbackCenterIconKey(PlaybackToggleIcon.pause)),
+        findsNothing,
+      );
     });
 
     testWidgets('手动模式播放完成后显示回忆提示', (tester) async {
@@ -588,9 +597,8 @@ void main() {
 
     testWidgets('完成后不再检查学习版通知提示', (tester) async {
       final notificationService = _MockNotificationPermissionService();
-      when(
-        () => notificationService.canShowPrompt(),
-      ).thenAnswer((_) async => true);
+      when(() => notificationService.canShowPrompt())
+          .thenAnswer((_) async => true);
 
       final player = _MutableBlindListenPlayer(
         const BlindListenPlayerState(
@@ -674,6 +682,50 @@ void main() {
         tester.takeException();
       }
       expect(store.records, hasLength(1));
+    });
+
+    testWidgets('未满目标遍数自动重播后，最后一遍播完仍弹出完成对话框', (tester) async {
+      final player = _MutableBlindListenPlayer(
+        const BlindListenPlayerState(
+          currentParagraphIndex: 0,
+          totalParagraphs: 2,
+          currentRepeatCount: 1,
+          isPlaying: true,
+        ),
+      );
+
+      await tester.pumpWidget(
+        createTestWidget(
+          playerFactory: (_) => player,
+          startAtHome: true,
+          extraOverrides: [
+            learningSessionProvider.overrideWith(
+              () => _PassCountingLearningSession(
+                const LearningSessionState(
+                  learningMode: LearningMode.blindListen,
+                  blindListenPassCount: 1,
+                  targetBlindListenPasses: 2,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open player'));
+      await tester.pumpAndSettle();
+
+      // 第一遍播完：还有剩余遍数，自动重播，不弹窗。
+      player.emit(player.state.copyWith(stepFinished: true, isPlaying: false));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(find.byType(Dialog), findsNothing);
+
+      // 第二遍开始并播完：已满目标遍数，应弹出完成对话框。
+      player.emit(player.state.copyWith(stepFinished: false, isPlaying: true));
+      await tester.pump();
+      player.emit(player.state.copyWith(stepFinished: true, isPlaying: false));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(find.byType(Dialog), findsOneWidget);
     });
 
     // 盲听页面不再支持点词查词（已移除 onWordTap）

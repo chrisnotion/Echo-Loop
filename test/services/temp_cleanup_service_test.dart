@@ -1,4 +1,6 @@
 import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:echo_loop/services/temp_cleanup_service.dart';
@@ -22,6 +24,7 @@ void main() {
   late Directory fakeAppDataDir;
 
   setUp(() {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     // 创建模拟的沙盒结构：sandbox/Documents, sandbox/tmp, sandbox/Library/Caches
     final sandbox = Directory.systemTemp.createTempSync('cleanup_test_');
     fakeDocsDir = Directory('${sandbox.path}/Documents')..createSync();
@@ -49,6 +52,7 @@ void main() {
   });
 
   tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
     appDataDirectoryOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -77,6 +81,18 @@ void main() {
       expect(oldFile.existsSync(), false);
     });
 
+    test('Windows 上不清理文档目录旁边的 tmp/', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final userFile = File('${fakeTmpDir.path}/user.txt')
+        ..writeAsBytesSync([1])
+        ..setLastModifiedSync(DateTime.now().subtract(const Duration(days: 9)));
+
+      await cleanupRecordingTempFiles();
+      await cleanupAllTempFiles();
+
+      expect(userFile.existsSync(), true);
+    });
+
     test('跳过 tmp/ 中不足 minAge 的文件', () async {
       final newFile = File('${fakeTmpDir.path}/new.caf');
       newFile.writeAsBytesSync(List.filled(500, 0));
@@ -85,6 +101,23 @@ void main() {
       final result = await cleanupRecordingTempFiles();
 
       expect(result.freedBytes, 0);
+      expect(newFile.existsSync(), true);
+    });
+
+    test('删除录音目录中的旧录音，保留刚创建的', () async {
+      final dir = Directory('${fakeCacheDir.path}/speech_recordings')
+        ..createSync();
+      final oldFile = File('${dir.path}/old.wav')
+        ..writeAsBytesSync(List.filled(1000, 0))
+        ..setLastModifiedSync(
+          DateTime.now().subtract(const Duration(minutes: 2)),
+        );
+      final newFile = File('${dir.path}/new.wav')..writeAsBytesSync([0]);
+
+      final result = await cleanupRecordingTempFiles();
+
+      expect(result.freedBytes, 1000);
+      expect(oldFile.existsSync(), false);
       expect(newFile.existsSync(), true);
     });
 
@@ -110,18 +143,6 @@ void main() {
   });
 
   group('cleanupAllTempFiles', () {
-    test('清理备份流程遗留的最终备份文件', () async {
-      final backup = File(
-        '${fakeCacheDir.path}/echoloop_backup_20260713.elbak',
-      );
-      await backup.writeAsBytes(List<int>.filled(32, 1));
-
-      final result = await cleanupAllTempFiles();
-
-      expect(await backup.exists(), isFalse);
-      expect(result.freedBytes, greaterThanOrEqualTo(32));
-    });
-
     test('tmp/ 全量清理（任意名字文件都删）', () async {
       final tmpFile = File('${fakeTmpDir.path}/rec.caf');
       tmpFile.writeAsBytesSync(List.filled(1000, 0));
@@ -132,23 +153,14 @@ void main() {
       expect(tmpFile.existsSync(), false);
     });
 
-    test('Library/Caches 只删 app 自建导出/导入临时目录', () async {
-      final exportDir = Directory('${fakeCacheDir.path}/echoloop_export_123')
-        ..createSync();
-      File('${exportDir.path}/data.zip').writeAsBytesSync(List.filled(5000, 0));
-      final importDir = Directory('${fakeCacheDir.path}/echoloop_import_9')
-        ..createSync();
-      File('${importDir.path}/x.bin').writeAsBytesSync(List.filled(100, 0));
+    test('Library/Caches 删除 audio_export_ 临时目录', () async {
       final audioExportDir = Directory('${fakeCacheDir.path}/audio_export_7')
         ..createSync();
-      File(
-        '${audioExportDir.path}/a.m4a',
-      ).writeAsBytesSync(List.filled(200, 0));
+      File('${audioExportDir.path}/a.m4a')
+          .writeAsBytesSync(List.filled(200, 0));
 
       await cleanupAllTempFiles();
 
-      expect(exportDir.existsSync(), false);
-      expect(importDir.existsSync(), false);
       expect(audioExportDir.existsSync(), false);
     });
 
@@ -178,18 +190,15 @@ void main() {
       cacheDbFile.writeAsBytesSync(List.filled(1000, 0));
       final urlCacheDir = Directory('${fakeCacheDir.path}/top.echo-loop.dev')
         ..createSync();
-      File(
-        '${urlCacheDir.path}/Cache.db',
-      ).writeAsBytesSync(List.filled(2000, 0));
-      File(
-        '${urlCacheDir.path}/Cache.db-wal',
-      ).writeAsBytesSync(List.filled(500, 0));
+      File('${urlCacheDir.path}/Cache.db')
+          .writeAsBytesSync(List.filled(2000, 0));
+      File('${urlCacheDir.path}/Cache.db-wal')
+          .writeAsBytesSync(List.filled(500, 0));
       // 网络图片缓存（由 flutter_cache_manager API 单独清，不在文件扫描范围）
       final imageCacheDir = Directory('${fakeCacheDir.path}/app_network_images')
         ..createSync();
-      File(
-        '${imageCacheDir.path}/img.bin',
-      ).writeAsBytesSync(List.filled(300, 0));
+      File('${imageCacheDir.path}/img.bin')
+          .writeAsBytesSync(List.filled(300, 0));
       // 随机框架缓存
       final otherCache = File('${fakeCacheDir.path}/cached.dat');
       otherCache.writeAsBytesSync(List.filled(400, 0));

@@ -1,18 +1,17 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:echo_loop/database/enums.dart';
-import 'package:echo_loop/models/audio_engine_state.dart';
 import 'package:echo_loop/models/difficult_practice_settings.dart';
 import 'package:echo_loop/models/intensive_listen_settings.dart';
 import 'package:echo_loop/models/learning_progress.dart';
 import 'package:echo_loop/models/sentence.dart';
 import 'package:echo_loop/models/sentence_playback_result.dart';
 import 'package:echo_loop/models/study_stage.dart';
-import 'package:echo_loop/providers/audio_engine/foreground_audio_engine_provider.dart';
 import 'package:echo_loop/providers/blind_flow/blind_practice_flow_phase.dart';
 import 'package:echo_loop/providers/learning_progress_provider.dart';
 import 'package:echo_loop/providers/learning_session/learning_session_provider.dart';
@@ -29,58 +28,6 @@ void _listenToReviewDifficultPractice(ProviderContainer container) {
     (_, __) {},
     fireImmediately: true,
   );
-}
-
-class _ReplayTestAudioEngine extends TestForegroundAudioEngine {
-  int _sessionId = 0;
-
-  _ReplayTestAudioEngine()
-    : super(initialState: const AudioEngineState(sessionId: 0));
-
-  @override
-  int newSession() {
-    _sessionId += 1;
-    return _sessionId;
-  }
-
-  @override
-  bool isActiveSession(int id) => id == _sessionId;
-
-  @override
-  Future<void> playClipOnce(
-    Sentence sentence,
-    int sessionId, {
-    Duration? startAt,
-  }) async {
-    if (!isActiveSession(sessionId)) return;
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-}
-
-class _SlowBlindAudioEngine extends TestForegroundAudioEngine {
-  int _sessionId = 0;
-
-  _SlowBlindAudioEngine()
-    : super(initialState: const AudioEngineState(sessionId: 0));
-
-  @override
-  int newSession() {
-    _sessionId += 1;
-    return _sessionId;
-  }
-
-  @override
-  bool isActiveSession(int id) => id == _sessionId;
-
-  @override
-  Future<void> playClipOnce(
-    Sentence sentence,
-    int sessionId, {
-    Duration? startAt,
-  }) async {
-    if (!isActiveSession(sessionId)) return;
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-  }
 }
 
 class _RecordingLearningProgressNotifier extends TestLearningProgressNotifier {
@@ -370,7 +317,6 @@ void main() {
             const LearningSessionState(
               learningMode: LearningMode.reviewDifficultPractice,
               audioItemId: 'audio-1',
-              playbackChain: LearningPlaybackChain.mediaEngine,
             ),
           ),
         ),
@@ -427,7 +373,6 @@ void main() {
             const LearningSessionState(
               learningMode: LearningMode.reviewDifficultPractice,
               audioItemId: 'audio-1',
-              playbackChain: LearningPlaybackChain.mediaEngine,
             ),
           ),
         ),
@@ -479,7 +424,6 @@ void main() {
             const LearningSessionState(
               learningMode: LearningMode.reviewDifficultPractice,
               audioItemId: 'audio-1',
-              playbackChain: LearningPlaybackChain.mediaEngine,
             ),
           ),
         ),
@@ -545,7 +489,6 @@ void main() {
             const LearningSessionState(
               learningMode: LearningMode.reviewDifficultPractice,
               audioItemId: 'audio-1',
-              playbackChain: LearningPlaybackChain.mediaEngine,
             ),
           ),
         ),
@@ -591,15 +534,71 @@ void main() {
   });
 
   group('ReviewDifficultPractice 新学习统计', () {
+    test('自动连续播放超过空闲超时，学习时长仍持续累计', () {
+      fakeAsync((async) {
+        final playback = _RecordingPlaybackDriver(
+          playbackDelay: const Duration(seconds: 5),
+        );
+        final statistics = _RecordingStudyTimeService();
+        final container = ProviderContainer(
+          overrides: dedupeOverrides([
+            learningSessionProvider.overrideWith(
+              () => _PassiveLearningSession(
+                const LearningSessionState(
+                  learningMode: LearningMode.reviewDifficultPractice,
+                  audioItemId: 'audio-stats',
+                ),
+              ),
+            ),
+            learningProgressProvider.overrideWith(
+              () => _RecordingLearningProgressNotifier(
+                const LearningProgressState(),
+              ),
+            ),
+            analyticsOverride(),
+            ...studyTimeOverrides(
+              studyTimeService: statistics,
+              speechControllerFactory: TestSpeechRecordingController.new,
+            ),
+          ]),
+        );
+        addTearDown(container.dispose);
+        _listenToReviewDifficultPractice(container);
+        final notifier = container.read(
+          reviewDifficultPracticeProvider.notifier,
+        );
+        unawaited(
+          notifier.initialize(
+            createTestSentences(count: 40),
+            // 句间倒计时按真实时间计算，虚拟时间推不动；停顿设为 0 只验证连续播放。
+            settings: const DifficultPracticeSettings(
+              pauseMode: PauseMode.fixed,
+              fixedPauseSeconds: 0,
+            ),
+            playbackDriver: playback,
+          ),
+        );
+        async.flushMicrotasks();
+        unawaited(notifier.startPlaying());
+        // 全程无手势：自动播放与句间停顿都算页面活动，不能在 2 分钟空闲超时后停止计时。
+        async.elapse(const Duration(minutes: 3));
+        unawaited(notifier.disposePlayer());
+        async.flushMicrotasks();
+
+        final total = statistics.sessionDurations.fold(
+          Duration.zero,
+          (sum, record) => sum + record.studyDuration,
+        );
+        expect(total, greaterThanOrEqualTo(const Duration(minutes: 3)));
+      });
+    });
+
     test('完整播放写入输入统计，退出刷写页面学习时长', () async {
       final playback = _RecordingPlaybackDriver();
       final statistics = _RecordingStudyTimeService();
       final speechController = TestSpeechRecordingController();
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _ReplayTestAudioEngine(),
-          ),
           learningSessionProvider.overrideWith(
             () => _PassiveLearningSession(
               const LearningSessionState(
@@ -641,6 +640,8 @@ void main() {
       );
 
       await notifier.startPlaying();
+      // 学习时长按真实耗时落库，零耗时会话不落库；等待一段真实时间，保证会话有可记录的时长。
+      await Future<void>.delayed(const Duration(milliseconds: 20));
       await notifier.disposePlayer();
 
       expect(statistics.sentencePlaybacks, hasLength(1));
@@ -663,9 +664,6 @@ void main() {
       final speechController = TestSpeechRecordingController();
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _ReplayTestAudioEngine(),
-          ),
           learningSessionProvider.overrideWith(
             () => _PassiveLearningSession(
               const LearningSessionState(
@@ -728,9 +726,6 @@ void main() {
       addTearDown(playback.dispose);
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _ReplayTestAudioEngine(),
-          ),
           learningProgressProvider.overrideWith(
             () => _RecordingLearningProgressNotifier(
               const LearningProgressState(),
@@ -789,9 +784,6 @@ void main() {
       final playback = _RecordingPlaybackDriver();
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _ReplayTestAudioEngine(),
-          ),
           learningProgressProvider.overrideWith(
             () => _RecordingLearningProgressNotifier(
               const LearningProgressState(),
@@ -802,7 +794,6 @@ void main() {
               const LearningSessionState(
                 learningMode: LearningMode.reviewDifficultPractice,
                 audioItemId: 'video-1',
-                playbackChain: LearningPlaybackChain.mediaEngine,
               ),
             ),
           ),
@@ -855,7 +846,6 @@ void main() {
               const LearningSessionState(
                 learningMode: LearningMode.reviewDifficultPractice,
                 audioItemId: 'audio-1',
-                playbackChain: LearningPlaybackChain.mediaEngine,
               ),
             ),
           ),
@@ -929,9 +919,6 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _ReplayTestAudioEngine(),
-          ),
           learningProgressProvider.overrideWith(() => progressNotifier),
           learningSessionProvider.overrideWith(
             () => _PassiveLearningSession(
@@ -975,9 +962,6 @@ void main() {
     test('跟读模式 WaitingForUser 态修改设置后保持等待', () async {
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _ReplayTestAudioEngine(),
-          ),
           learningProgressProvider.overrideWith(
             () => _RecordingLearningProgressNotifier(
               const LearningProgressState(),
@@ -1035,9 +1019,6 @@ void main() {
     test('盲听模式进入 WaitingForUser 后修改设置保持等待', () async {
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _ReplayTestAudioEngine(),
-          ),
           learningProgressProvider.overrideWith(
             () => _RecordingLearningProgressNotifier(
               const LearningProgressState(),
@@ -1095,9 +1076,6 @@ void main() {
     test('盲听播放中进入 WaitingForUser 时，允许当前句自然播完', () async {
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _SlowBlindAudioEngine(),
-          ),
           learningProgressProvider.overrideWith(
             () => _RecordingLearningProgressNotifier(
               const LearningProgressState(),
@@ -1154,9 +1132,6 @@ void main() {
     test('dispose 后重新 initialize，盲听仍可再次播放', () async {
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _SlowBlindAudioEngine(),
-          ),
           learningProgressProvider.overrideWith(
             () => _RecordingLearningProgressNotifier(
               const LearningProgressState(),
@@ -1226,9 +1201,6 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(
-            () => _ReplayTestAudioEngine(),
-          ),
           learningProgressProvider.overrideWith(() => progressNotifier),
           learningSessionProvider.overrideWith(
             () => _PassiveLearningSession(
@@ -1240,6 +1212,7 @@ void main() {
           ),
           analyticsOverride(),
           ...studyTimeOverrides(),
+          ...learningSettingsOverrides(),
         ]),
       );
       addTearDown(container.dispose);
@@ -1281,10 +1254,8 @@ void main() {
     });
 
     test('跟读播放中修改设置不打断也不重播，播完后进入等待', () async {
-      final audioEngine = _SlowBlindAudioEngine();
       final container = ProviderContainer(
         overrides: dedupeOverrides([
-          foregroundAudioEngineProvider.overrideWith(() => audioEngine),
           learningProgressProvider.overrideWith(
             () => _RecordingLearningProgressNotifier(
               const LearningProgressState(),
@@ -1361,9 +1332,6 @@ void main() {
 
     ProviderContainer buildContainer() => ProviderContainer(
       overrides: dedupeOverrides([
-        foregroundAudioEngineProvider.overrideWith(
-          () => _ReplayTestAudioEngine(),
-        ),
         learningProgressProvider.overrideWith(
           () => _RecordingLearningProgressNotifier(
             const LearningProgressState(progressMap: {}),

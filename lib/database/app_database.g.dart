@@ -2124,6 +2124,44 @@ class $CollectionsTable extends Collections
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _syncOwnerUserIdMeta = const VerificationMeta(
+    'syncOwnerUserId',
+  );
+  @override
+  late final GeneratedColumn<String> syncOwnerUserId = GeneratedColumn<String>(
+    'sync_owner_user_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _communityContentPendingMeta =
+      const VerificationMeta('communityContentPending');
+  @override
+  late final GeneratedColumn<bool> communityContentPending =
+      GeneratedColumn<bool>(
+        'community_content_pending',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("community_content_pending" IN (0, 1))',
+        ),
+        defaultValue: const Constant(false),
+      );
+  static const VerificationMeta _itemOrderModeMeta = const VerificationMeta(
+    'itemOrderMode',
+  );
+  @override
+  late final GeneratedColumn<String> itemOrderMode = GeneratedColumn<String>(
+    'item_order_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('automatic'),
+  );
   static const VerificationMeta _coverUrlMeta = const VerificationMeta(
     'coverUrl',
   );
@@ -2223,6 +2261,39 @@ class $CollectionsTable extends Collections
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _cloudProviderMeta = const VerificationMeta(
+    'cloudProvider',
+  );
+  @override
+  late final GeneratedColumn<String> cloudProvider = GeneratedColumn<String>(
+    'cloud_provider',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cloudAccountIdMeta = const VerificationMeta(
+    'cloudAccountId',
+  );
+  @override
+  late final GeneratedColumn<String> cloudAccountId = GeneratedColumn<String>(
+    'cloud_account_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cloudFolderPathMeta = const VerificationMeta(
+    'cloudFolderPath',
+  );
+  @override
+  late final GeneratedColumn<String> cloudFolderPath = GeneratedColumn<String>(
+    'cloud_folder_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _podcastMetaJsonMeta = const VerificationMeta(
     'podcastMetaJson',
   );
@@ -2267,6 +2338,9 @@ class $CollectionsTable extends Collections
     syncStatus,
     source,
     remoteId,
+    syncOwnerUserId,
+    communityContentPending,
+    itemOrderMode,
     coverUrl,
     coverUrlChina,
     localCoverPath,
@@ -2276,6 +2350,9 @@ class $CollectionsTable extends Collections
     deprecatedAt,
     podcastInputUrl,
     podcastFeedUrl,
+    cloudProvider,
+    cloudAccountId,
+    cloudFolderPath,
     podcastMetaJson,
     podcastLastRefreshedAt,
     podcastLastRefreshError,
@@ -2352,6 +2429,33 @@ class $CollectionsTable extends Collections
       context.handle(
         _remoteIdMeta,
         remoteId.isAcceptableOrUnknown(data['remote_id']!, _remoteIdMeta),
+      );
+    }
+    if (data.containsKey('sync_owner_user_id')) {
+      context.handle(
+        _syncOwnerUserIdMeta,
+        syncOwnerUserId.isAcceptableOrUnknown(
+          data['sync_owner_user_id']!,
+          _syncOwnerUserIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('community_content_pending')) {
+      context.handle(
+        _communityContentPendingMeta,
+        communityContentPending.isAcceptableOrUnknown(
+          data['community_content_pending']!,
+          _communityContentPendingMeta,
+        ),
+      );
+    }
+    if (data.containsKey('item_order_mode')) {
+      context.handle(
+        _itemOrderModeMeta,
+        itemOrderMode.isAcceptableOrUnknown(
+          data['item_order_mode']!,
+          _itemOrderModeMeta,
+        ),
       );
     }
     if (data.containsKey('cover_url')) {
@@ -2432,6 +2536,33 @@ class $CollectionsTable extends Collections
         ),
       );
     }
+    if (data.containsKey('cloud_provider')) {
+      context.handle(
+        _cloudProviderMeta,
+        cloudProvider.isAcceptableOrUnknown(
+          data['cloud_provider']!,
+          _cloudProviderMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cloud_account_id')) {
+      context.handle(
+        _cloudAccountIdMeta,
+        cloudAccountId.isAcceptableOrUnknown(
+          data['cloud_account_id']!,
+          _cloudAccountIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cloud_folder_path')) {
+      context.handle(
+        _cloudFolderPathMeta,
+        cloudFolderPath.isAcceptableOrUnknown(
+          data['cloud_folder_path']!,
+          _cloudFolderPathMeta,
+        ),
+      );
+    }
     if (data.containsKey('podcast_meta_json')) {
       context.handle(
         _podcastMetaJsonMeta,
@@ -2504,6 +2635,18 @@ class $CollectionsTable extends Collections
         DriftSqlType.string,
         data['${effectivePrefix}remote_id'],
       ),
+      syncOwnerUserId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_owner_user_id'],
+      ),
+      communityContentPending: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}community_content_pending'],
+      )!,
+      itemOrderMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_order_mode'],
+      )!,
       coverUrl: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}cover_url'],
@@ -2539,6 +2682,18 @@ class $CollectionsTable extends Collections
       podcastFeedUrl: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}podcast_feed_url'],
+      ),
+      cloudProvider: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cloud_provider'],
+      ),
+      cloudAccountId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cloud_account_id'],
+      ),
+      cloudFolderPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cloud_folder_path'],
       ),
       podcastMetaJson: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -2593,6 +2748,17 @@ class Collection extends DataClass implements Insertable<Collection> {
   /// 与 [source]=community 联合唯一。
   final String? remoteId;
 
+  /// 社区订阅的账号归属；历史订阅在首次选择时认领，本地和播客保持 null。
+  final String? syncOwnerUserId;
+
+  /// 新订阅尚未取得完整资料，重启后仍需补全，不受常规刷新节流限制。
+  final bool communityContentPending;
+
+  /// 合集内文件的排序来源，取值见 `CollectionItemOrderMode`。
+  ///
+  /// 手动顺序本身保存在 `collection_audio_items.sort_order`。
+  final String itemOrderMode;
+
   /// 社区合集封面图 URL；用户自建合集目前为 null。
   final String? coverUrl;
 
@@ -2602,7 +2768,7 @@ class Collection extends DataClass implements Insertable<Collection> {
   /// 本地合集的自定义封面，相对应用数据目录的路径（如 `collection_covers/x.jpg`）。
   ///
   /// 只对 source='local' 有效；存相对路径是因为 iOS 容器绝对路径会随安装变化。
-  /// 文件仅存本机，不同步后端，随本地备份一起导出。
+  /// 文件仅存本机，不同步后端。
   final String? localCoverPath;
 
   /// 社区合集描述；用户自建合集目前为 null。
@@ -2624,6 +2790,11 @@ class Collection extends DataClass implements Insertable<Collection> {
   /// 解析后的 RSS Feed URL（Apple 链接经 iTunes lookup 后得到；直接 RSS 直通）
   final String? podcastFeedUrl;
 
+  /// 网盘订阅按服务商、账号和目录定位，账号标识按字符串保存。
+  final String? cloudProvider;
+  final String? cloudAccountId;
+  final String? cloudFolderPath;
+
   /// Feed 元信息 JSON（title / author / imageUrl / description 等）
   final String? podcastMetaJson;
 
@@ -2642,6 +2813,9 @@ class Collection extends DataClass implements Insertable<Collection> {
     required this.syncStatus,
     required this.source,
     this.remoteId,
+    this.syncOwnerUserId,
+    required this.communityContentPending,
+    required this.itemOrderMode,
     this.coverUrl,
     this.coverUrlChina,
     this.localCoverPath,
@@ -2651,6 +2825,9 @@ class Collection extends DataClass implements Insertable<Collection> {
     this.deprecatedAt,
     this.podcastInputUrl,
     this.podcastFeedUrl,
+    this.cloudProvider,
+    this.cloudAccountId,
+    this.cloudFolderPath,
     this.podcastMetaJson,
     this.podcastLastRefreshedAt,
     this.podcastLastRefreshError,
@@ -2671,6 +2848,11 @@ class Collection extends DataClass implements Insertable<Collection> {
     if (!nullToAbsent || remoteId != null) {
       map['remote_id'] = Variable<String>(remoteId);
     }
+    if (!nullToAbsent || syncOwnerUserId != null) {
+      map['sync_owner_user_id'] = Variable<String>(syncOwnerUserId);
+    }
+    map['community_content_pending'] = Variable<bool>(communityContentPending);
+    map['item_order_mode'] = Variable<String>(itemOrderMode);
     if (!nullToAbsent || coverUrl != null) {
       map['cover_url'] = Variable<String>(coverUrl);
     }
@@ -2697,6 +2879,15 @@ class Collection extends DataClass implements Insertable<Collection> {
     }
     if (!nullToAbsent || podcastFeedUrl != null) {
       map['podcast_feed_url'] = Variable<String>(podcastFeedUrl);
+    }
+    if (!nullToAbsent || cloudProvider != null) {
+      map['cloud_provider'] = Variable<String>(cloudProvider);
+    }
+    if (!nullToAbsent || cloudAccountId != null) {
+      map['cloud_account_id'] = Variable<String>(cloudAccountId);
+    }
+    if (!nullToAbsent || cloudFolderPath != null) {
+      map['cloud_folder_path'] = Variable<String>(cloudFolderPath);
     }
     if (!nullToAbsent || podcastMetaJson != null) {
       map['podcast_meta_json'] = Variable<String>(podcastMetaJson);
@@ -2729,6 +2920,11 @@ class Collection extends DataClass implements Insertable<Collection> {
       remoteId: remoteId == null && nullToAbsent
           ? const Value.absent()
           : Value(remoteId),
+      syncOwnerUserId: syncOwnerUserId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOwnerUserId),
+      communityContentPending: Value(communityContentPending),
+      itemOrderMode: Value(itemOrderMode),
       coverUrl: coverUrl == null && nullToAbsent
           ? const Value.absent()
           : Value(coverUrl),
@@ -2756,6 +2952,15 @@ class Collection extends DataClass implements Insertable<Collection> {
       podcastFeedUrl: podcastFeedUrl == null && nullToAbsent
           ? const Value.absent()
           : Value(podcastFeedUrl),
+      cloudProvider: cloudProvider == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cloudProvider),
+      cloudAccountId: cloudAccountId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cloudAccountId),
+      cloudFolderPath: cloudFolderPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cloudFolderPath),
       podcastMetaJson: podcastMetaJson == null && nullToAbsent
           ? const Value.absent()
           : Value(podcastMetaJson),
@@ -2783,6 +2988,11 @@ class Collection extends DataClass implements Insertable<Collection> {
       syncStatus: serializer.fromJson<int>(json['syncStatus']),
       source: serializer.fromJson<String>(json['source']),
       remoteId: serializer.fromJson<String?>(json['remoteId']),
+      syncOwnerUserId: serializer.fromJson<String?>(json['syncOwnerUserId']),
+      communityContentPending: serializer.fromJson<bool>(
+        json['communityContentPending'],
+      ),
+      itemOrderMode: serializer.fromJson<String>(json['itemOrderMode']),
       coverUrl: serializer.fromJson<String?>(json['coverUrl']),
       coverUrlChina: serializer.fromJson<String?>(json['coverUrlChina']),
       localCoverPath: serializer.fromJson<String?>(json['localCoverPath']),
@@ -2792,6 +3002,9 @@ class Collection extends DataClass implements Insertable<Collection> {
       deprecatedAt: serializer.fromJson<DateTime?>(json['deprecatedAt']),
       podcastInputUrl: serializer.fromJson<String?>(json['podcastInputUrl']),
       podcastFeedUrl: serializer.fromJson<String?>(json['podcastFeedUrl']),
+      cloudProvider: serializer.fromJson<String?>(json['cloudProvider']),
+      cloudAccountId: serializer.fromJson<String?>(json['cloudAccountId']),
+      cloudFolderPath: serializer.fromJson<String?>(json['cloudFolderPath']),
       podcastMetaJson: serializer.fromJson<String?>(json['podcastMetaJson']),
       podcastLastRefreshedAt: serializer.fromJson<DateTime?>(
         json['podcastLastRefreshedAt'],
@@ -2814,6 +3027,11 @@ class Collection extends DataClass implements Insertable<Collection> {
       'syncStatus': serializer.toJson<int>(syncStatus),
       'source': serializer.toJson<String>(source),
       'remoteId': serializer.toJson<String?>(remoteId),
+      'syncOwnerUserId': serializer.toJson<String?>(syncOwnerUserId),
+      'communityContentPending': serializer.toJson<bool>(
+        communityContentPending,
+      ),
+      'itemOrderMode': serializer.toJson<String>(itemOrderMode),
       'coverUrl': serializer.toJson<String?>(coverUrl),
       'coverUrlChina': serializer.toJson<String?>(coverUrlChina),
       'localCoverPath': serializer.toJson<String?>(localCoverPath),
@@ -2823,6 +3041,9 @@ class Collection extends DataClass implements Insertable<Collection> {
       'deprecatedAt': serializer.toJson<DateTime?>(deprecatedAt),
       'podcastInputUrl': serializer.toJson<String?>(podcastInputUrl),
       'podcastFeedUrl': serializer.toJson<String?>(podcastFeedUrl),
+      'cloudProvider': serializer.toJson<String?>(cloudProvider),
+      'cloudAccountId': serializer.toJson<String?>(cloudAccountId),
+      'cloudFolderPath': serializer.toJson<String?>(cloudFolderPath),
       'podcastMetaJson': serializer.toJson<String?>(podcastMetaJson),
       'podcastLastRefreshedAt': serializer.toJson<DateTime?>(
         podcastLastRefreshedAt,
@@ -2843,6 +3064,9 @@ class Collection extends DataClass implements Insertable<Collection> {
     int? syncStatus,
     String? source,
     Value<String?> remoteId = const Value.absent(),
+    Value<String?> syncOwnerUserId = const Value.absent(),
+    bool? communityContentPending,
+    String? itemOrderMode,
     Value<String?> coverUrl = const Value.absent(),
     Value<String?> coverUrlChina = const Value.absent(),
     Value<String?> localCoverPath = const Value.absent(),
@@ -2852,6 +3076,9 @@ class Collection extends DataClass implements Insertable<Collection> {
     Value<DateTime?> deprecatedAt = const Value.absent(),
     Value<String?> podcastInputUrl = const Value.absent(),
     Value<String?> podcastFeedUrl = const Value.absent(),
+    Value<String?> cloudProvider = const Value.absent(),
+    Value<String?> cloudAccountId = const Value.absent(),
+    Value<String?> cloudFolderPath = const Value.absent(),
     Value<String?> podcastMetaJson = const Value.absent(),
     Value<DateTime?> podcastLastRefreshedAt = const Value.absent(),
     Value<String?> podcastLastRefreshError = const Value.absent(),
@@ -2865,6 +3092,12 @@ class Collection extends DataClass implements Insertable<Collection> {
     syncStatus: syncStatus ?? this.syncStatus,
     source: source ?? this.source,
     remoteId: remoteId.present ? remoteId.value : this.remoteId,
+    syncOwnerUserId: syncOwnerUserId.present
+        ? syncOwnerUserId.value
+        : this.syncOwnerUserId,
+    communityContentPending:
+        communityContentPending ?? this.communityContentPending,
+    itemOrderMode: itemOrderMode ?? this.itemOrderMode,
     coverUrl: coverUrl.present ? coverUrl.value : this.coverUrl,
     coverUrlChina: coverUrlChina.present
         ? coverUrlChina.value
@@ -2884,6 +3117,15 @@ class Collection extends DataClass implements Insertable<Collection> {
     podcastFeedUrl: podcastFeedUrl.present
         ? podcastFeedUrl.value
         : this.podcastFeedUrl,
+    cloudProvider: cloudProvider.present
+        ? cloudProvider.value
+        : this.cloudProvider,
+    cloudAccountId: cloudAccountId.present
+        ? cloudAccountId.value
+        : this.cloudAccountId,
+    cloudFolderPath: cloudFolderPath.present
+        ? cloudFolderPath.value
+        : this.cloudFolderPath,
     podcastMetaJson: podcastMetaJson.present
         ? podcastMetaJson.value
         : this.podcastMetaJson,
@@ -2909,6 +3151,15 @@ class Collection extends DataClass implements Insertable<Collection> {
           : this.syncStatus,
       source: data.source.present ? data.source.value : this.source,
       remoteId: data.remoteId.present ? data.remoteId.value : this.remoteId,
+      syncOwnerUserId: data.syncOwnerUserId.present
+          ? data.syncOwnerUserId.value
+          : this.syncOwnerUserId,
+      communityContentPending: data.communityContentPending.present
+          ? data.communityContentPending.value
+          : this.communityContentPending,
+      itemOrderMode: data.itemOrderMode.present
+          ? data.itemOrderMode.value
+          : this.itemOrderMode,
       coverUrl: data.coverUrl.present ? data.coverUrl.value : this.coverUrl,
       coverUrlChina: data.coverUrlChina.present
           ? data.coverUrlChina.value
@@ -2934,6 +3185,15 @@ class Collection extends DataClass implements Insertable<Collection> {
       podcastFeedUrl: data.podcastFeedUrl.present
           ? data.podcastFeedUrl.value
           : this.podcastFeedUrl,
+      cloudProvider: data.cloudProvider.present
+          ? data.cloudProvider.value
+          : this.cloudProvider,
+      cloudAccountId: data.cloudAccountId.present
+          ? data.cloudAccountId.value
+          : this.cloudAccountId,
+      cloudFolderPath: data.cloudFolderPath.present
+          ? data.cloudFolderPath.value
+          : this.cloudFolderPath,
       podcastMetaJson: data.podcastMetaJson.present
           ? data.podcastMetaJson.value
           : this.podcastMetaJson,
@@ -2958,6 +3218,9 @@ class Collection extends DataClass implements Insertable<Collection> {
           ..write('syncStatus: $syncStatus, ')
           ..write('source: $source, ')
           ..write('remoteId: $remoteId, ')
+          ..write('syncOwnerUserId: $syncOwnerUserId, ')
+          ..write('communityContentPending: $communityContentPending, ')
+          ..write('itemOrderMode: $itemOrderMode, ')
           ..write('coverUrl: $coverUrl, ')
           ..write('coverUrlChina: $coverUrlChina, ')
           ..write('localCoverPath: $localCoverPath, ')
@@ -2967,6 +3230,9 @@ class Collection extends DataClass implements Insertable<Collection> {
           ..write('deprecatedAt: $deprecatedAt, ')
           ..write('podcastInputUrl: $podcastInputUrl, ')
           ..write('podcastFeedUrl: $podcastFeedUrl, ')
+          ..write('cloudProvider: $cloudProvider, ')
+          ..write('cloudAccountId: $cloudAccountId, ')
+          ..write('cloudFolderPath: $cloudFolderPath, ')
           ..write('podcastMetaJson: $podcastMetaJson, ')
           ..write('podcastLastRefreshedAt: $podcastLastRefreshedAt, ')
           ..write('podcastLastRefreshError: $podcastLastRefreshError')
@@ -2985,6 +3251,9 @@ class Collection extends DataClass implements Insertable<Collection> {
     syncStatus,
     source,
     remoteId,
+    syncOwnerUserId,
+    communityContentPending,
+    itemOrderMode,
     coverUrl,
     coverUrlChina,
     localCoverPath,
@@ -2994,6 +3263,9 @@ class Collection extends DataClass implements Insertable<Collection> {
     deprecatedAt,
     podcastInputUrl,
     podcastFeedUrl,
+    cloudProvider,
+    cloudAccountId,
+    cloudFolderPath,
     podcastMetaJson,
     podcastLastRefreshedAt,
     podcastLastRefreshError,
@@ -3011,6 +3283,9 @@ class Collection extends DataClass implements Insertable<Collection> {
           other.syncStatus == this.syncStatus &&
           other.source == this.source &&
           other.remoteId == this.remoteId &&
+          other.syncOwnerUserId == this.syncOwnerUserId &&
+          other.communityContentPending == this.communityContentPending &&
+          other.itemOrderMode == this.itemOrderMode &&
           other.coverUrl == this.coverUrl &&
           other.coverUrlChina == this.coverUrlChina &&
           other.localCoverPath == this.localCoverPath &&
@@ -3020,6 +3295,9 @@ class Collection extends DataClass implements Insertable<Collection> {
           other.deprecatedAt == this.deprecatedAt &&
           other.podcastInputUrl == this.podcastInputUrl &&
           other.podcastFeedUrl == this.podcastFeedUrl &&
+          other.cloudProvider == this.cloudProvider &&
+          other.cloudAccountId == this.cloudAccountId &&
+          other.cloudFolderPath == this.cloudFolderPath &&
           other.podcastMetaJson == this.podcastMetaJson &&
           other.podcastLastRefreshedAt == this.podcastLastRefreshedAt &&
           other.podcastLastRefreshError == this.podcastLastRefreshError);
@@ -3035,6 +3313,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
   final Value<int> syncStatus;
   final Value<String> source;
   final Value<String?> remoteId;
+  final Value<String?> syncOwnerUserId;
+  final Value<bool> communityContentPending;
+  final Value<String> itemOrderMode;
   final Value<String?> coverUrl;
   final Value<String?> coverUrlChina;
   final Value<String?> localCoverPath;
@@ -3044,6 +3325,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
   final Value<DateTime?> deprecatedAt;
   final Value<String?> podcastInputUrl;
   final Value<String?> podcastFeedUrl;
+  final Value<String?> cloudProvider;
+  final Value<String?> cloudAccountId;
+  final Value<String?> cloudFolderPath;
   final Value<String?> podcastMetaJson;
   final Value<DateTime?> podcastLastRefreshedAt;
   final Value<String?> podcastLastRefreshError;
@@ -3058,6 +3342,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     this.syncStatus = const Value.absent(),
     this.source = const Value.absent(),
     this.remoteId = const Value.absent(),
+    this.syncOwnerUserId = const Value.absent(),
+    this.communityContentPending = const Value.absent(),
+    this.itemOrderMode = const Value.absent(),
     this.coverUrl = const Value.absent(),
     this.coverUrlChina = const Value.absent(),
     this.localCoverPath = const Value.absent(),
@@ -3067,6 +3354,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     this.deprecatedAt = const Value.absent(),
     this.podcastInputUrl = const Value.absent(),
     this.podcastFeedUrl = const Value.absent(),
+    this.cloudProvider = const Value.absent(),
+    this.cloudAccountId = const Value.absent(),
+    this.cloudFolderPath = const Value.absent(),
     this.podcastMetaJson = const Value.absent(),
     this.podcastLastRefreshedAt = const Value.absent(),
     this.podcastLastRefreshError = const Value.absent(),
@@ -3082,6 +3372,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     this.syncStatus = const Value.absent(),
     this.source = const Value.absent(),
     this.remoteId = const Value.absent(),
+    this.syncOwnerUserId = const Value.absent(),
+    this.communityContentPending = const Value.absent(),
+    this.itemOrderMode = const Value.absent(),
     this.coverUrl = const Value.absent(),
     this.coverUrlChina = const Value.absent(),
     this.localCoverPath = const Value.absent(),
@@ -3091,6 +3384,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     this.deprecatedAt = const Value.absent(),
     this.podcastInputUrl = const Value.absent(),
     this.podcastFeedUrl = const Value.absent(),
+    this.cloudProvider = const Value.absent(),
+    this.cloudAccountId = const Value.absent(),
+    this.cloudFolderPath = const Value.absent(),
     this.podcastMetaJson = const Value.absent(),
     this.podcastLastRefreshedAt = const Value.absent(),
     this.podcastLastRefreshError = const Value.absent(),
@@ -3109,6 +3405,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     Expression<int>? syncStatus,
     Expression<String>? source,
     Expression<String>? remoteId,
+    Expression<String>? syncOwnerUserId,
+    Expression<bool>? communityContentPending,
+    Expression<String>? itemOrderMode,
     Expression<String>? coverUrl,
     Expression<String>? coverUrlChina,
     Expression<String>? localCoverPath,
@@ -3118,6 +3417,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     Expression<DateTime>? deprecatedAt,
     Expression<String>? podcastInputUrl,
     Expression<String>? podcastFeedUrl,
+    Expression<String>? cloudProvider,
+    Expression<String>? cloudAccountId,
+    Expression<String>? cloudFolderPath,
     Expression<String>? podcastMetaJson,
     Expression<DateTime>? podcastLastRefreshedAt,
     Expression<String>? podcastLastRefreshError,
@@ -3133,6 +3435,10 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
       if (syncStatus != null) 'sync_status': syncStatus,
       if (source != null) 'source': source,
       if (remoteId != null) 'remote_id': remoteId,
+      if (syncOwnerUserId != null) 'sync_owner_user_id': syncOwnerUserId,
+      if (communityContentPending != null)
+        'community_content_pending': communityContentPending,
+      if (itemOrderMode != null) 'item_order_mode': itemOrderMode,
       if (coverUrl != null) 'cover_url': coverUrl,
       if (coverUrlChina != null) 'cover_url_china': coverUrlChina,
       if (localCoverPath != null) 'local_cover_path': localCoverPath,
@@ -3142,6 +3448,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
       if (deprecatedAt != null) 'deprecated_at': deprecatedAt,
       if (podcastInputUrl != null) 'podcast_input_url': podcastInputUrl,
       if (podcastFeedUrl != null) 'podcast_feed_url': podcastFeedUrl,
+      if (cloudProvider != null) 'cloud_provider': cloudProvider,
+      if (cloudAccountId != null) 'cloud_account_id': cloudAccountId,
+      if (cloudFolderPath != null) 'cloud_folder_path': cloudFolderPath,
       if (podcastMetaJson != null) 'podcast_meta_json': podcastMetaJson,
       if (podcastLastRefreshedAt != null)
         'podcast_last_refreshed_at': podcastLastRefreshedAt,
@@ -3161,6 +3470,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     Value<int>? syncStatus,
     Value<String>? source,
     Value<String?>? remoteId,
+    Value<String?>? syncOwnerUserId,
+    Value<bool>? communityContentPending,
+    Value<String>? itemOrderMode,
     Value<String?>? coverUrl,
     Value<String?>? coverUrlChina,
     Value<String?>? localCoverPath,
@@ -3170,6 +3482,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     Value<DateTime?>? deprecatedAt,
     Value<String?>? podcastInputUrl,
     Value<String?>? podcastFeedUrl,
+    Value<String?>? cloudProvider,
+    Value<String?>? cloudAccountId,
+    Value<String?>? cloudFolderPath,
     Value<String?>? podcastMetaJson,
     Value<DateTime?>? podcastLastRefreshedAt,
     Value<String?>? podcastLastRefreshError,
@@ -3185,6 +3500,10 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
       syncStatus: syncStatus ?? this.syncStatus,
       source: source ?? this.source,
       remoteId: remoteId ?? this.remoteId,
+      syncOwnerUserId: syncOwnerUserId ?? this.syncOwnerUserId,
+      communityContentPending:
+          communityContentPending ?? this.communityContentPending,
+      itemOrderMode: itemOrderMode ?? this.itemOrderMode,
       coverUrl: coverUrl ?? this.coverUrl,
       coverUrlChina: coverUrlChina ?? this.coverUrlChina,
       localCoverPath: localCoverPath ?? this.localCoverPath,
@@ -3194,6 +3513,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
       deprecatedAt: deprecatedAt ?? this.deprecatedAt,
       podcastInputUrl: podcastInputUrl ?? this.podcastInputUrl,
       podcastFeedUrl: podcastFeedUrl ?? this.podcastFeedUrl,
+      cloudProvider: cloudProvider ?? this.cloudProvider,
+      cloudAccountId: cloudAccountId ?? this.cloudAccountId,
+      cloudFolderPath: cloudFolderPath ?? this.cloudFolderPath,
       podcastMetaJson: podcastMetaJson ?? this.podcastMetaJson,
       podcastLastRefreshedAt:
           podcastLastRefreshedAt ?? this.podcastLastRefreshedAt,
@@ -3233,6 +3555,17 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     if (remoteId.present) {
       map['remote_id'] = Variable<String>(remoteId.value);
     }
+    if (syncOwnerUserId.present) {
+      map['sync_owner_user_id'] = Variable<String>(syncOwnerUserId.value);
+    }
+    if (communityContentPending.present) {
+      map['community_content_pending'] = Variable<bool>(
+        communityContentPending.value,
+      );
+    }
+    if (itemOrderMode.present) {
+      map['item_order_mode'] = Variable<String>(itemOrderMode.value);
+    }
     if (coverUrl.present) {
       map['cover_url'] = Variable<String>(coverUrl.value);
     }
@@ -3259,6 +3592,15 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     }
     if (podcastFeedUrl.present) {
       map['podcast_feed_url'] = Variable<String>(podcastFeedUrl.value);
+    }
+    if (cloudProvider.present) {
+      map['cloud_provider'] = Variable<String>(cloudProvider.value);
+    }
+    if (cloudAccountId.present) {
+      map['cloud_account_id'] = Variable<String>(cloudAccountId.value);
+    }
+    if (cloudFolderPath.present) {
+      map['cloud_folder_path'] = Variable<String>(cloudFolderPath.value);
     }
     if (podcastMetaJson.present) {
       map['podcast_meta_json'] = Variable<String>(podcastMetaJson.value);
@@ -3291,6 +3633,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
           ..write('syncStatus: $syncStatus, ')
           ..write('source: $source, ')
           ..write('remoteId: $remoteId, ')
+          ..write('syncOwnerUserId: $syncOwnerUserId, ')
+          ..write('communityContentPending: $communityContentPending, ')
+          ..write('itemOrderMode: $itemOrderMode, ')
           ..write('coverUrl: $coverUrl, ')
           ..write('coverUrlChina: $coverUrlChina, ')
           ..write('localCoverPath: $localCoverPath, ')
@@ -3300,6 +3645,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
           ..write('deprecatedAt: $deprecatedAt, ')
           ..write('podcastInputUrl: $podcastInputUrl, ')
           ..write('podcastFeedUrl: $podcastFeedUrl, ')
+          ..write('cloudProvider: $cloudProvider, ')
+          ..write('cloudAccountId: $cloudAccountId, ')
+          ..write('cloudFolderPath: $cloudFolderPath, ')
           ..write('podcastMetaJson: $podcastMetaJson, ')
           ..write('podcastLastRefreshedAt: $podcastLastRefreshedAt, ')
           ..write('podcastLastRefreshError: $podcastLastRefreshError, ')
@@ -3946,13 +4294,13 @@ class Bookmark extends DataClass implements Insertable<Bookmark> {
   /// 音频 ID，外键关联 audio_items.id
   final String audioItemId;
 
-  /// 收藏时的句子文本（之后编辑字幕也不改）
+  /// 句子文本（字幕替换后改写为当前对应句子的文本）
   final String sentenceText;
 
-  /// 收藏区间起点（秒），之后编辑字幕也不改
+  /// 收藏区间起点（秒）
   final double startTime;
 
-  /// 收藏区间终点（秒），之后编辑字幕也不改
+  /// 收藏区间终点（秒）
   final double endTime;
 
   /// 创建时间
@@ -8359,6 +8707,17 @@ class $SavedWordsTable extends SavedWords
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _displayTextMeta = const VerificationMeta(
+    'displayText',
+  );
+  @override
+  late final GeneratedColumn<String> displayText = GeneratedColumn<String>(
+    'display_text',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _audioItemIdMeta = const VerificationMeta(
     'audioItemId',
   );
@@ -8507,6 +8866,7 @@ class $SavedWordsTable extends SavedWords
     id,
     word,
     memorySubjectId,
+    displayText,
     audioItemId,
     sentenceText,
     sentenceStartMs,
@@ -8549,6 +8909,15 @@ class $SavedWordsTable extends SavedWords
         memorySubjectId.isAcceptableOrUnknown(
           data['memory_subject_id']!,
           _memorySubjectIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('display_text')) {
+      context.handle(
+        _displayTextMeta,
+        displayText.isAcceptableOrUnknown(
+          data['display_text']!,
+          _displayTextMeta,
         ),
       );
     }
@@ -8670,6 +9039,10 @@ class $SavedWordsTable extends SavedWords
         DriftSqlType.string,
         data['${effectivePrefix}memory_subject_id'],
       ),
+      displayText: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}display_text'],
+      ),
       audioItemId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}audio_item_id'],
@@ -8739,7 +9112,12 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
   /// 与 [word] 解耦：调度身份不依赖可编辑/可合并的展示文本。
   final String? memorySubjectId;
 
-  /// 来源音频 ID，FK → audio_items，音频删除时置空
+  /// 用户编辑后的显示文本；从未编辑过时为空，显示 [word]。
+  ///
+  /// 只影响展示、朗读和查词；去重、正文标记与同步仍以 [word] 为键。
+  final String? displayText;
+
+  /// 来源音频 ID，FK → audio_items，删除素材时收藏先随之删除，置空仅作兜底
   final String? audioItemId;
 
   /// 来源句子文本（冗余存储，防止索引错位或音频删除后丢失上下文）
@@ -8778,6 +9156,7 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
     required this.id,
     required this.word,
     this.memorySubjectId,
+    this.displayText,
     this.audioItemId,
     this.sentenceText,
     this.sentenceStartMs,
@@ -8798,6 +9177,9 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
     map['word'] = Variable<String>(word);
     if (!nullToAbsent || memorySubjectId != null) {
       map['memory_subject_id'] = Variable<String>(memorySubjectId);
+    }
+    if (!nullToAbsent || displayText != null) {
+      map['display_text'] = Variable<String>(displayText);
     }
     if (!nullToAbsent || audioItemId != null) {
       map['audio_item_id'] = Variable<String>(audioItemId);
@@ -8833,6 +9215,9 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
       memorySubjectId: memorySubjectId == null && nullToAbsent
           ? const Value.absent()
           : Value(memorySubjectId),
+      displayText: displayText == null && nullToAbsent
+          ? const Value.absent()
+          : Value(displayText),
       audioItemId: audioItemId == null && nullToAbsent
           ? const Value.absent()
           : Value(audioItemId),
@@ -8869,6 +9254,7 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
       id: serializer.fromJson<int>(json['id']),
       word: serializer.fromJson<String>(json['word']),
       memorySubjectId: serializer.fromJson<String?>(json['memorySubjectId']),
+      displayText: serializer.fromJson<String?>(json['displayText']),
       audioItemId: serializer.fromJson<String?>(json['audioItemId']),
       sentenceText: serializer.fromJson<String?>(json['sentenceText']),
       sentenceStartMs: serializer.fromJson<int?>(json['sentenceStartMs']),
@@ -8890,6 +9276,7 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
       'id': serializer.toJson<int>(id),
       'word': serializer.toJson<String>(word),
       'memorySubjectId': serializer.toJson<String?>(memorySubjectId),
+      'displayText': serializer.toJson<String?>(displayText),
       'audioItemId': serializer.toJson<String?>(audioItemId),
       'sentenceText': serializer.toJson<String?>(sentenceText),
       'sentenceStartMs': serializer.toJson<int?>(sentenceStartMs),
@@ -8909,6 +9296,7 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
     int? id,
     String? word,
     Value<String?> memorySubjectId = const Value.absent(),
+    Value<String?> displayText = const Value.absent(),
     Value<String?> audioItemId = const Value.absent(),
     Value<String?> sentenceText = const Value.absent(),
     Value<int?> sentenceStartMs = const Value.absent(),
@@ -8927,6 +9315,7 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
     memorySubjectId: memorySubjectId.present
         ? memorySubjectId.value
         : this.memorySubjectId,
+    displayText: displayText.present ? displayText.value : this.displayText,
     audioItemId: audioItemId.present ? audioItemId.value : this.audioItemId,
     sentenceText: sentenceText.present ? sentenceText.value : this.sentenceText,
     sentenceStartMs: sentenceStartMs.present
@@ -8953,6 +9342,9 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
       memorySubjectId: data.memorySubjectId.present
           ? data.memorySubjectId.value
           : this.memorySubjectId,
+      displayText: data.displayText.present
+          ? data.displayText.value
+          : this.displayText,
       audioItemId: data.audioItemId.present
           ? data.audioItemId.value
           : this.audioItemId,
@@ -8992,6 +9384,7 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
           ..write('id: $id, ')
           ..write('word: $word, ')
           ..write('memorySubjectId: $memorySubjectId, ')
+          ..write('displayText: $displayText, ')
           ..write('audioItemId: $audioItemId, ')
           ..write('sentenceText: $sentenceText, ')
           ..write('sentenceStartMs: $sentenceStartMs, ')
@@ -9013,6 +9406,7 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
     id,
     word,
     memorySubjectId,
+    displayText,
     audioItemId,
     sentenceText,
     sentenceStartMs,
@@ -9033,6 +9427,7 @@ class SavedWord extends DataClass implements Insertable<SavedWord> {
           other.id == this.id &&
           other.word == this.word &&
           other.memorySubjectId == this.memorySubjectId &&
+          other.displayText == this.displayText &&
           other.audioItemId == this.audioItemId &&
           other.sentenceText == this.sentenceText &&
           other.sentenceStartMs == this.sentenceStartMs &&
@@ -9051,6 +9446,7 @@ class SavedWordsCompanion extends UpdateCompanion<SavedWord> {
   final Value<int> id;
   final Value<String> word;
   final Value<String?> memorySubjectId;
+  final Value<String?> displayText;
   final Value<String?> audioItemId;
   final Value<String?> sentenceText;
   final Value<int?> sentenceStartMs;
@@ -9067,6 +9463,7 @@ class SavedWordsCompanion extends UpdateCompanion<SavedWord> {
     this.id = const Value.absent(),
     this.word = const Value.absent(),
     this.memorySubjectId = const Value.absent(),
+    this.displayText = const Value.absent(),
     this.audioItemId = const Value.absent(),
     this.sentenceText = const Value.absent(),
     this.sentenceStartMs = const Value.absent(),
@@ -9084,6 +9481,7 @@ class SavedWordsCompanion extends UpdateCompanion<SavedWord> {
     this.id = const Value.absent(),
     required String word,
     this.memorySubjectId = const Value.absent(),
+    this.displayText = const Value.absent(),
     this.audioItemId = const Value.absent(),
     this.sentenceText = const Value.absent(),
     this.sentenceStartMs = const Value.absent(),
@@ -9103,6 +9501,7 @@ class SavedWordsCompanion extends UpdateCompanion<SavedWord> {
     Expression<int>? id,
     Expression<String>? word,
     Expression<String>? memorySubjectId,
+    Expression<String>? displayText,
     Expression<String>? audioItemId,
     Expression<String>? sentenceText,
     Expression<int>? sentenceStartMs,
@@ -9120,6 +9519,7 @@ class SavedWordsCompanion extends UpdateCompanion<SavedWord> {
       if (id != null) 'id': id,
       if (word != null) 'word': word,
       if (memorySubjectId != null) 'memory_subject_id': memorySubjectId,
+      if (displayText != null) 'display_text': displayText,
       if (audioItemId != null) 'audio_item_id': audioItemId,
       if (sentenceText != null) 'sentence_text': sentenceText,
       if (sentenceStartMs != null) 'sentence_start_ms': sentenceStartMs,
@@ -9139,6 +9539,7 @@ class SavedWordsCompanion extends UpdateCompanion<SavedWord> {
     Value<int>? id,
     Value<String>? word,
     Value<String?>? memorySubjectId,
+    Value<String?>? displayText,
     Value<String?>? audioItemId,
     Value<String?>? sentenceText,
     Value<int?>? sentenceStartMs,
@@ -9156,6 +9557,7 @@ class SavedWordsCompanion extends UpdateCompanion<SavedWord> {
       id: id ?? this.id,
       word: word ?? this.word,
       memorySubjectId: memorySubjectId ?? this.memorySubjectId,
+      displayText: displayText ?? this.displayText,
       audioItemId: audioItemId ?? this.audioItemId,
       sentenceText: sentenceText ?? this.sentenceText,
       sentenceStartMs: sentenceStartMs ?? this.sentenceStartMs,
@@ -9182,6 +9584,9 @@ class SavedWordsCompanion extends UpdateCompanion<SavedWord> {
     }
     if (memorySubjectId.present) {
       map['memory_subject_id'] = Variable<String>(memorySubjectId.value);
+    }
+    if (displayText.present) {
+      map['display_text'] = Variable<String>(displayText.value);
     }
     if (audioItemId.present) {
       map['audio_item_id'] = Variable<String>(audioItemId.value);
@@ -9228,6 +9633,7 @@ class SavedWordsCompanion extends UpdateCompanion<SavedWord> {
           ..write('id: $id, ')
           ..write('word: $word, ')
           ..write('memorySubjectId: $memorySubjectId, ')
+          ..write('displayText: $displayText, ')
           ..write('audioItemId: $audioItemId, ')
           ..write('sentenceText: $sentenceText, ')
           ..write('sentenceStartMs: $sentenceStartMs, ')
@@ -9747,7 +10153,7 @@ class SavedSenseGroup extends DataClass implements Insertable<SavedSenseGroup> {
   /// 意群原始文本（保留大小写，用于展示）
   final String displayText;
 
-  /// 来源音频 ID，FK → audio_items，音频删除时置空
+  /// 来源音频 ID，FK → audio_items，删除素材时收藏先随之删除，置空仅作兜底
   final String? audioItemId;
 
   /// 来源句子文本（冗余存储，闪卡复习时展示上下文）
@@ -10684,6 +11090,18 @@ class $DailyStudyRecordsTable extends DailyStudyRecords
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _newWordsMeta = const VerificationMeta(
+    'newWords',
+  );
+  @override
+  late final GeneratedColumn<int> newWords = GeneratedColumn<int>(
+    'new_words',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _inputTimeSecondsMeta = const VerificationMeta(
     'inputTimeSeconds',
   );
@@ -10748,6 +11166,7 @@ class $DailyStudyRecordsTable extends DailyStudyRecords
     studyTimeMilliseconds,
     inputWords,
     outputWords,
+    newWords,
     inputTimeSeconds,
     inputTimeMilliseconds,
     outputTimeSeconds,
@@ -10808,6 +11227,12 @@ class $DailyStudyRecordsTable extends DailyStudyRecords
           data['output_words']!,
           _outputWordsMeta,
         ),
+      );
+    }
+    if (data.containsKey('new_words')) {
+      context.handle(
+        _newWordsMeta,
+        newWords.isAcceptableOrUnknown(data['new_words']!, _newWordsMeta),
       );
     }
     if (data.containsKey('input_time_seconds')) {
@@ -10888,6 +11313,10 @@ class $DailyStudyRecordsTable extends DailyStudyRecords
         DriftSqlType.int,
         data['${effectivePrefix}output_words'],
       )!,
+      newWords: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}new_words'],
+      )!,
       inputTimeSeconds: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}input_time_seconds'],
@@ -10925,7 +11354,7 @@ class DailyStudyRecord extends DataClass
   /// 日期（唯一），只保留年月日
   final DateTime date;
 
-  /// 旧版当日累计学习时长（秒）。仅保留用于旧备份/历史迁移兼容，业务不读取。
+  /// 旧版当日累计学习时长（秒）。仅保留用于历史迁移兼容，业务不读取。
   final int studyTimeSeconds;
 
   /// 当日累计学习时长（毫秒）；新统计写入的真实精度来源。
@@ -10937,13 +11366,16 @@ class DailyStudyRecord extends DataClass
   /// 当日输出词数（跟读/复述了多少词）
   final int outputWords;
 
-  /// 旧版当日输入时间（秒）。仅保留用于旧备份/历史迁移兼容，业务不读取。
+  /// 当日首次学到的词数；启用同步时是各设备当日新增数之和。
+  final int newWords;
+
+  /// 旧版当日输入时间（秒）。仅保留用于历史迁移兼容，业务不读取。
   final int inputTimeSeconds;
 
   /// 当日累计输入时间（毫秒）。
   final int inputTimeMilliseconds;
 
-  /// 旧版当日输出时间（秒）。仅保留用于旧备份/历史迁移兼容，业务不读取。
+  /// 旧版当日输出时间（秒）。仅保留用于历史迁移兼容，业务不读取。
   final int outputTimeSeconds;
 
   /// 当日累计输出时间（毫秒）。
@@ -10961,6 +11393,7 @@ class DailyStudyRecord extends DataClass
     required this.studyTimeMilliseconds,
     required this.inputWords,
     required this.outputWords,
+    required this.newWords,
     required this.inputTimeSeconds,
     required this.inputTimeMilliseconds,
     required this.outputTimeSeconds,
@@ -10976,6 +11409,7 @@ class DailyStudyRecord extends DataClass
     map['study_time_milliseconds'] = Variable<int>(studyTimeMilliseconds);
     map['input_words'] = Variable<int>(inputWords);
     map['output_words'] = Variable<int>(outputWords);
+    map['new_words'] = Variable<int>(newWords);
     map['input_time_seconds'] = Variable<int>(inputTimeSeconds);
     map['input_time_milliseconds'] = Variable<int>(inputTimeMilliseconds);
     map['output_time_seconds'] = Variable<int>(outputTimeSeconds);
@@ -10994,6 +11428,7 @@ class DailyStudyRecord extends DataClass
       studyTimeMilliseconds: Value(studyTimeMilliseconds),
       inputWords: Value(inputWords),
       outputWords: Value(outputWords),
+      newWords: Value(newWords),
       inputTimeSeconds: Value(inputTimeSeconds),
       inputTimeMilliseconds: Value(inputTimeMilliseconds),
       outputTimeSeconds: Value(outputTimeSeconds),
@@ -11018,6 +11453,7 @@ class DailyStudyRecord extends DataClass
       ),
       inputWords: serializer.fromJson<int>(json['inputWords']),
       outputWords: serializer.fromJson<int>(json['outputWords']),
+      newWords: serializer.fromJson<int>(json['newWords']),
       inputTimeSeconds: serializer.fromJson<int>(json['inputTimeSeconds']),
       inputTimeMilliseconds: serializer.fromJson<int>(
         json['inputTimeMilliseconds'],
@@ -11041,6 +11477,7 @@ class DailyStudyRecord extends DataClass
       'studyTimeMilliseconds': serializer.toJson<int>(studyTimeMilliseconds),
       'inputWords': serializer.toJson<int>(inputWords),
       'outputWords': serializer.toJson<int>(outputWords),
+      'newWords': serializer.toJson<int>(newWords),
       'inputTimeSeconds': serializer.toJson<int>(inputTimeSeconds),
       'inputTimeMilliseconds': serializer.toJson<int>(inputTimeMilliseconds),
       'outputTimeSeconds': serializer.toJson<int>(outputTimeSeconds),
@@ -11056,6 +11493,7 @@ class DailyStudyRecord extends DataClass
     int? studyTimeMilliseconds,
     int? inputWords,
     int? outputWords,
+    int? newWords,
     int? inputTimeSeconds,
     int? inputTimeMilliseconds,
     int? outputTimeSeconds,
@@ -11068,6 +11506,7 @@ class DailyStudyRecord extends DataClass
     studyTimeMilliseconds: studyTimeMilliseconds ?? this.studyTimeMilliseconds,
     inputWords: inputWords ?? this.inputWords,
     outputWords: outputWords ?? this.outputWords,
+    newWords: newWords ?? this.newWords,
     inputTimeSeconds: inputTimeSeconds ?? this.inputTimeSeconds,
     inputTimeMilliseconds: inputTimeMilliseconds ?? this.inputTimeMilliseconds,
     outputTimeSeconds: outputTimeSeconds ?? this.outputTimeSeconds,
@@ -11093,6 +11532,7 @@ class DailyStudyRecord extends DataClass
       outputWords: data.outputWords.present
           ? data.outputWords.value
           : this.outputWords,
+      newWords: data.newWords.present ? data.newWords.value : this.newWords,
       inputTimeSeconds: data.inputTimeSeconds.present
           ? data.inputTimeSeconds.value
           : this.inputTimeSeconds,
@@ -11120,6 +11560,7 @@ class DailyStudyRecord extends DataClass
           ..write('studyTimeMilliseconds: $studyTimeMilliseconds, ')
           ..write('inputWords: $inputWords, ')
           ..write('outputWords: $outputWords, ')
+          ..write('newWords: $newWords, ')
           ..write('inputTimeSeconds: $inputTimeSeconds, ')
           ..write('inputTimeMilliseconds: $inputTimeMilliseconds, ')
           ..write('outputTimeSeconds: $outputTimeSeconds, ')
@@ -11137,6 +11578,7 @@ class DailyStudyRecord extends DataClass
     studyTimeMilliseconds,
     inputWords,
     outputWords,
+    newWords,
     inputTimeSeconds,
     inputTimeMilliseconds,
     outputTimeSeconds,
@@ -11153,6 +11595,7 @@ class DailyStudyRecord extends DataClass
           other.studyTimeMilliseconds == this.studyTimeMilliseconds &&
           other.inputWords == this.inputWords &&
           other.outputWords == this.outputWords &&
+          other.newWords == this.newWords &&
           other.inputTimeSeconds == this.inputTimeSeconds &&
           other.inputTimeMilliseconds == this.inputTimeMilliseconds &&
           other.outputTimeSeconds == this.outputTimeSeconds &&
@@ -11167,6 +11610,7 @@ class DailyStudyRecordsCompanion extends UpdateCompanion<DailyStudyRecord> {
   final Value<int> studyTimeMilliseconds;
   final Value<int> inputWords;
   final Value<int> outputWords;
+  final Value<int> newWords;
   final Value<int> inputTimeSeconds;
   final Value<int> inputTimeMilliseconds;
   final Value<int> outputTimeSeconds;
@@ -11179,6 +11623,7 @@ class DailyStudyRecordsCompanion extends UpdateCompanion<DailyStudyRecord> {
     this.studyTimeMilliseconds = const Value.absent(),
     this.inputWords = const Value.absent(),
     this.outputWords = const Value.absent(),
+    this.newWords = const Value.absent(),
     this.inputTimeSeconds = const Value.absent(),
     this.inputTimeMilliseconds = const Value.absent(),
     this.outputTimeSeconds = const Value.absent(),
@@ -11192,6 +11637,7 @@ class DailyStudyRecordsCompanion extends UpdateCompanion<DailyStudyRecord> {
     this.studyTimeMilliseconds = const Value.absent(),
     this.inputWords = const Value.absent(),
     this.outputWords = const Value.absent(),
+    this.newWords = const Value.absent(),
     this.inputTimeSeconds = const Value.absent(),
     this.inputTimeMilliseconds = const Value.absent(),
     this.outputTimeSeconds = const Value.absent(),
@@ -11205,6 +11651,7 @@ class DailyStudyRecordsCompanion extends UpdateCompanion<DailyStudyRecord> {
     Expression<int>? studyTimeMilliseconds,
     Expression<int>? inputWords,
     Expression<int>? outputWords,
+    Expression<int>? newWords,
     Expression<int>? inputTimeSeconds,
     Expression<int>? inputTimeMilliseconds,
     Expression<int>? outputTimeSeconds,
@@ -11219,6 +11666,7 @@ class DailyStudyRecordsCompanion extends UpdateCompanion<DailyStudyRecord> {
         'study_time_milliseconds': studyTimeMilliseconds,
       if (inputWords != null) 'input_words': inputWords,
       if (outputWords != null) 'output_words': outputWords,
+      if (newWords != null) 'new_words': newWords,
       if (inputTimeSeconds != null) 'input_time_seconds': inputTimeSeconds,
       if (inputTimeMilliseconds != null)
         'input_time_milliseconds': inputTimeMilliseconds,
@@ -11237,6 +11685,7 @@ class DailyStudyRecordsCompanion extends UpdateCompanion<DailyStudyRecord> {
     Value<int>? studyTimeMilliseconds,
     Value<int>? inputWords,
     Value<int>? outputWords,
+    Value<int>? newWords,
     Value<int>? inputTimeSeconds,
     Value<int>? inputTimeMilliseconds,
     Value<int>? outputTimeSeconds,
@@ -11251,6 +11700,7 @@ class DailyStudyRecordsCompanion extends UpdateCompanion<DailyStudyRecord> {
           studyTimeMilliseconds ?? this.studyTimeMilliseconds,
       inputWords: inputWords ?? this.inputWords,
       outputWords: outputWords ?? this.outputWords,
+      newWords: newWords ?? this.newWords,
       inputTimeSeconds: inputTimeSeconds ?? this.inputTimeSeconds,
       inputTimeMilliseconds:
           inputTimeMilliseconds ?? this.inputTimeMilliseconds,
@@ -11283,6 +11733,9 @@ class DailyStudyRecordsCompanion extends UpdateCompanion<DailyStudyRecord> {
     }
     if (outputWords.present) {
       map['output_words'] = Variable<int>(outputWords.value);
+    }
+    if (newWords.present) {
+      map['new_words'] = Variable<int>(newWords.value);
     }
     if (inputTimeSeconds.present) {
       map['input_time_seconds'] = Variable<int>(inputTimeSeconds.value);
@@ -11317,6 +11770,7 @@ class DailyStudyRecordsCompanion extends UpdateCompanion<DailyStudyRecord> {
           ..write('studyTimeMilliseconds: $studyTimeMilliseconds, ')
           ..write('inputWords: $inputWords, ')
           ..write('outputWords: $outputWords, ')
+          ..write('newWords: $newWords, ')
           ..write('inputTimeSeconds: $inputTimeSeconds, ')
           ..write('inputTimeMilliseconds: $inputTimeMilliseconds, ')
           ..write('outputTimeSeconds: $outputTimeSeconds, ')
@@ -11596,19 +12050,19 @@ class DailyStageStudyRecord extends DataClass
   /// 学习阶段（intEnum，按 StudyStage.index 存储）
   final StudyStage stage;
 
-  /// 旧版当日该阶段累计学习时长（秒）。仅保留用于旧备份/历史迁移兼容，业务不读取。
+  /// 旧版当日该阶段累计学习时长（秒）。仅保留用于历史迁移兼容，业务不读取。
   final int studyTimeSeconds;
 
   /// 当日该阶段累计学习时长（毫秒）。
   final int studyTimeMilliseconds;
 
-  /// 旧版当日该阶段输入时间（秒）— 音频播放时间。仅保留用于旧备份/历史迁移兼容，业务不读取。
+  /// 旧版当日该阶段输入时间（秒）— 音频播放时间。仅保留用于历史迁移兼容，业务不读取。
   final int inputTimeSeconds;
 
   /// 当日该阶段累计输入时间（毫秒）。
   final int inputTimeMilliseconds;
 
-  /// 旧版当日该阶段输出时间（秒）— 跟读/复述时间。仅保留用于旧备份/历史迁移兼容，业务不读取。
+  /// 旧版当日该阶段输出时间（秒）— 跟读/复述时间。仅保留用于历史迁移兼容，业务不读取。
   final int outputTimeSeconds;
 
   /// 当日该阶段累计输出时间（毫秒）。
@@ -11939,881 +12393,607 @@ class DailyStageStudyRecordsCompanion
   }
 }
 
-class $TtsCacheTable extends TtsCache
-    with TableInfo<$TtsCacheTable, TtsCacheData> {
+class $StudyTimeOwnerRecordsTable extends StudyTimeOwnerRecords
+    with TableInfo<$StudyTimeOwnerRecordsTable, StudyTimeOwnerRecord> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  $TtsCacheTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
-  @override
-  late final GeneratedColumn<int> id = GeneratedColumn<int>(
-    'id',
-    aliasedName,
-    false,
-    hasAutoIncrement: true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'PRIMARY KEY AUTOINCREMENT',
-    ),
-  );
-  static const VerificationMeta _cacheKeyMeta = const VerificationMeta(
-    'cacheKey',
+  $StudyTimeOwnerRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _ownerIdMeta = const VerificationMeta(
+    'ownerId',
   );
   @override
-  late final GeneratedColumn<String> cacheKey = GeneratedColumn<String>(
-    'cache_key',
+  late final GeneratedColumn<String> ownerId = GeneratedColumn<String>(
+    'owner_id',
     aliasedName,
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
-  static const VerificationMeta _textHashMeta = const VerificationMeta(
-    'textHash',
-  );
+  static const VerificationMeta _dateMeta = const VerificationMeta('date');
   @override
-  late final GeneratedColumn<String> textHash = GeneratedColumn<String>(
-    'text_hash',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _sourceTextMeta = const VerificationMeta(
-    'sourceText',
-  );
-  @override
-  late final GeneratedColumn<String> sourceText = GeneratedColumn<String>(
-    'source_text',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _engineMeta = const VerificationMeta('engine');
-  @override
-  late final GeneratedColumn<String> engine = GeneratedColumn<String>(
-    'engine',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _voiceMeta = const VerificationMeta('voice');
-  @override
-  late final GeneratedColumn<String> voice = GeneratedColumn<String>(
-    'voice',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _languageCodeMeta = const VerificationMeta(
-    'languageCode',
-  );
-  @override
-  late final GeneratedColumn<String> languageCode = GeneratedColumn<String>(
-    'language_code',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _speedMeta = const VerificationMeta('speed');
-  @override
-  late final GeneratedColumn<double> speed = GeneratedColumn<double>(
-    'speed',
-    aliasedName,
-    false,
-    type: DriftSqlType.double,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _formatMeta = const VerificationMeta('format');
-  @override
-  late final GeneratedColumn<String> format = GeneratedColumn<String>(
-    'format',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _filePathMeta = const VerificationMeta(
-    'filePath',
-  );
-  @override
-  late final GeneratedColumn<String> filePath = GeneratedColumn<String>(
-    'file_path',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _fileSizeMeta = const VerificationMeta(
-    'fileSize',
-  );
-  @override
-  late final GeneratedColumn<int> fileSize = GeneratedColumn<int>(
-    'file_size',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _createdAtMeta = const VerificationMeta(
-    'createdAt',
-  );
-  @override
-  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-    'created_at',
+  late final GeneratedColumn<DateTime> date = GeneratedColumn<DateTime>(
+    'date',
     aliasedName,
     false,
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
-  static const VerificationMeta _lastAccessedAtMeta = const VerificationMeta(
-    'lastAccessedAt',
-  );
+  static const VerificationMeta _stageMeta = const VerificationMeta('stage');
   @override
-  late final GeneratedColumn<DateTime> lastAccessedAt =
-      GeneratedColumn<DateTime>(
-        'last_accessed_at',
-        aliasedName,
-        false,
-        type: DriftSqlType.dateTime,
-        requiredDuringInsert: true,
-      );
-  static const VerificationMeta _expiresAtMeta = const VerificationMeta(
-    'expiresAt',
-  );
-  @override
-  late final GeneratedColumn<DateTime> expiresAt = GeneratedColumn<DateTime>(
-    'expires_at',
-    aliasedName,
-    true,
-    type: DriftSqlType.dateTime,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _isPinnedMeta = const VerificationMeta(
-    'isPinned',
-  );
-  @override
-  late final GeneratedColumn<bool> isPinned = GeneratedColumn<bool>(
-    'is_pinned',
+  late final GeneratedColumn<String> stage = GeneratedColumn<String>(
+    'stage',
     aliasedName,
     false,
-    type: DriftSqlType.bool,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _studyTimeMillisecondsMeta =
+      const VerificationMeta('studyTimeMilliseconds');
+  @override
+  late final GeneratedColumn<int> studyTimeMilliseconds = GeneratedColumn<int>(
+    'study_time_milliseconds',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
     requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("is_pinned" IN (0, 1))',
-    ),
-    defaultValue: const Constant(false),
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _inputTimeMillisecondsMeta =
+      const VerificationMeta('inputTimeMilliseconds');
+  @override
+  late final GeneratedColumn<int> inputTimeMilliseconds = GeneratedColumn<int>(
+    'input_time_milliseconds',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _outputTimeMillisecondsMeta =
+      const VerificationMeta('outputTimeMilliseconds');
+  @override
+  late final GeneratedColumn<int> outputTimeMilliseconds = GeneratedColumn<int>(
+    'output_time_milliseconds',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _inputWordsMeta = const VerificationMeta(
+    'inputWords',
+  );
+  @override
+  late final GeneratedColumn<int> inputWords = GeneratedColumn<int>(
+    'input_words',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _outputWordsMeta = const VerificationMeta(
+    'outputWords',
+  );
+  @override
+  late final GeneratedColumn<int> outputWords = GeneratedColumn<int>(
+    'output_words',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _newWordsMeta = const VerificationMeta(
+    'newWords',
+  );
+  @override
+  late final GeneratedColumn<int> newWords = GeneratedColumn<int>(
+    'new_words',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
   );
   @override
   List<GeneratedColumn> get $columns => [
-    id,
-    cacheKey,
-    textHash,
-    sourceText,
-    engine,
-    voice,
-    languageCode,
-    speed,
-    format,
-    filePath,
-    fileSize,
-    createdAt,
-    lastAccessedAt,
-    expiresAt,
-    isPinned,
+    ownerId,
+    date,
+    stage,
+    studyTimeMilliseconds,
+    inputTimeMilliseconds,
+    outputTimeMilliseconds,
+    inputWords,
+    outputWords,
+    newWords,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'tts_cache';
+  static const String $name = 'study_time_owner_records';
   @override
   VerificationContext validateIntegrity(
-    Insertable<TtsCacheData> instance, {
+    Insertable<StudyTimeOwnerRecord> instance, {
     bool isInserting = false,
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    }
-    if (data.containsKey('cache_key')) {
+    if (data.containsKey('owner_id')) {
       context.handle(
-        _cacheKeyMeta,
-        cacheKey.isAcceptableOrUnknown(data['cache_key']!, _cacheKeyMeta),
+        _ownerIdMeta,
+        ownerId.isAcceptableOrUnknown(data['owner_id']!, _ownerIdMeta),
       );
     } else if (isInserting) {
-      context.missing(_cacheKeyMeta);
+      context.missing(_ownerIdMeta);
     }
-    if (data.containsKey('text_hash')) {
+    if (data.containsKey('date')) {
       context.handle(
-        _textHashMeta,
-        textHash.isAcceptableOrUnknown(data['text_hash']!, _textHashMeta),
+        _dateMeta,
+        date.isAcceptableOrUnknown(data['date']!, _dateMeta),
       );
     } else if (isInserting) {
-      context.missing(_textHashMeta);
+      context.missing(_dateMeta);
     }
-    if (data.containsKey('source_text')) {
+    if (data.containsKey('stage')) {
       context.handle(
-        _sourceTextMeta,
-        sourceText.isAcceptableOrUnknown(data['source_text']!, _sourceTextMeta),
+        _stageMeta,
+        stage.isAcceptableOrUnknown(data['stage']!, _stageMeta),
       );
     } else if (isInserting) {
-      context.missing(_sourceTextMeta);
+      context.missing(_stageMeta);
     }
-    if (data.containsKey('engine')) {
+    if (data.containsKey('study_time_milliseconds')) {
       context.handle(
-        _engineMeta,
-        engine.isAcceptableOrUnknown(data['engine']!, _engineMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_engineMeta);
-    }
-    if (data.containsKey('voice')) {
-      context.handle(
-        _voiceMeta,
-        voice.isAcceptableOrUnknown(data['voice']!, _voiceMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_voiceMeta);
-    }
-    if (data.containsKey('language_code')) {
-      context.handle(
-        _languageCodeMeta,
-        languageCode.isAcceptableOrUnknown(
-          data['language_code']!,
-          _languageCodeMeta,
+        _studyTimeMillisecondsMeta,
+        studyTimeMilliseconds.isAcceptableOrUnknown(
+          data['study_time_milliseconds']!,
+          _studyTimeMillisecondsMeta,
         ),
       );
-    } else if (isInserting) {
-      context.missing(_languageCodeMeta);
     }
-    if (data.containsKey('speed')) {
+    if (data.containsKey('input_time_milliseconds')) {
       context.handle(
-        _speedMeta,
-        speed.isAcceptableOrUnknown(data['speed']!, _speedMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_speedMeta);
-    }
-    if (data.containsKey('format')) {
-      context.handle(
-        _formatMeta,
-        format.isAcceptableOrUnknown(data['format']!, _formatMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_formatMeta);
-    }
-    if (data.containsKey('file_path')) {
-      context.handle(
-        _filePathMeta,
-        filePath.isAcceptableOrUnknown(data['file_path']!, _filePathMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_filePathMeta);
-    }
-    if (data.containsKey('file_size')) {
-      context.handle(
-        _fileSizeMeta,
-        fileSize.isAcceptableOrUnknown(data['file_size']!, _fileSizeMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_fileSizeMeta);
-    }
-    if (data.containsKey('created_at')) {
-      context.handle(
-        _createdAtMeta,
-        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_createdAtMeta);
-    }
-    if (data.containsKey('last_accessed_at')) {
-      context.handle(
-        _lastAccessedAtMeta,
-        lastAccessedAt.isAcceptableOrUnknown(
-          data['last_accessed_at']!,
-          _lastAccessedAtMeta,
+        _inputTimeMillisecondsMeta,
+        inputTimeMilliseconds.isAcceptableOrUnknown(
+          data['input_time_milliseconds']!,
+          _inputTimeMillisecondsMeta,
         ),
       );
-    } else if (isInserting) {
-      context.missing(_lastAccessedAtMeta);
     }
-    if (data.containsKey('expires_at')) {
+    if (data.containsKey('output_time_milliseconds')) {
       context.handle(
-        _expiresAtMeta,
-        expiresAt.isAcceptableOrUnknown(data['expires_at']!, _expiresAtMeta),
+        _outputTimeMillisecondsMeta,
+        outputTimeMilliseconds.isAcceptableOrUnknown(
+          data['output_time_milliseconds']!,
+          _outputTimeMillisecondsMeta,
+        ),
       );
     }
-    if (data.containsKey('is_pinned')) {
+    if (data.containsKey('input_words')) {
       context.handle(
-        _isPinnedMeta,
-        isPinned.isAcceptableOrUnknown(data['is_pinned']!, _isPinnedMeta),
+        _inputWordsMeta,
+        inputWords.isAcceptableOrUnknown(data['input_words']!, _inputWordsMeta),
+      );
+    }
+    if (data.containsKey('output_words')) {
+      context.handle(
+        _outputWordsMeta,
+        outputWords.isAcceptableOrUnknown(
+          data['output_words']!,
+          _outputWordsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('new_words')) {
+      context.handle(
+        _newWordsMeta,
+        newWords.isAcceptableOrUnknown(data['new_words']!, _newWordsMeta),
       );
     }
     return context;
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => {id};
+  Set<GeneratedColumn> get $primaryKey => {date, stage, ownerId};
   @override
-  List<Set<GeneratedColumn>> get uniqueKeys => [
-    {cacheKey},
-  ];
-  @override
-  TtsCacheData map(Map<String, dynamic> data, {String? tablePrefix}) {
+  StudyTimeOwnerRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return TtsCacheData(
-      id: attachedDatabase.typeMapping.read(
+    return StudyTimeOwnerRecord(
+      ownerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_id'],
+      )!,
+      date: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}date'],
+      )!,
+      stage: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}stage'],
+      )!,
+      studyTimeMilliseconds: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
-        data['${effectivePrefix}id'],
+        data['${effectivePrefix}study_time_milliseconds'],
       )!,
-      cacheKey: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}cache_key'],
-      )!,
-      textHash: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}text_hash'],
-      )!,
-      sourceText: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}source_text'],
-      )!,
-      engine: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}engine'],
-      )!,
-      voice: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}voice'],
-      )!,
-      languageCode: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}language_code'],
-      )!,
-      speed: attachedDatabase.typeMapping.read(
-        DriftSqlType.double,
-        data['${effectivePrefix}speed'],
-      )!,
-      format: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}format'],
-      )!,
-      filePath: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}file_path'],
-      )!,
-      fileSize: attachedDatabase.typeMapping.read(
+      inputTimeMilliseconds: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
-        data['${effectivePrefix}file_size'],
+        data['${effectivePrefix}input_time_milliseconds'],
       )!,
-      createdAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.dateTime,
-        data['${effectivePrefix}created_at'],
+      outputTimeMilliseconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}output_time_milliseconds'],
       )!,
-      lastAccessedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.dateTime,
-        data['${effectivePrefix}last_accessed_at'],
+      inputWords: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}input_words'],
       )!,
-      expiresAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.dateTime,
-        data['${effectivePrefix}expires_at'],
-      ),
-      isPinned: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}is_pinned'],
+      outputWords: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}output_words'],
+      )!,
+      newWords: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}new_words'],
       )!,
     );
   }
 
   @override
-  $TtsCacheTable createAlias(String alias) {
-    return $TtsCacheTable(attachedDatabase, alias);
+  $StudyTimeOwnerRecordsTable createAlias(String alias) {
+    return $StudyTimeOwnerRecordsTable(attachedDatabase, alias);
   }
 }
 
-class TtsCacheData extends DataClass implements Insertable<TtsCacheData> {
-  /// 自增主键。
-  final int id;
+class StudyTimeOwnerRecord extends DataClass
+    implements Insertable<StudyTimeOwnerRecord> {
+  /// 拥有者：同步客户端标识或 [studyTimeLocalOwner]。
+  final String ownerId;
 
-  /// 缓存键（唯一），由 `sha256(textHash|engine|voice|speed|format)` 派生。
-  /// 同一文本在不同引擎/音色/语速/格式下生成不同条目，互不串音。
-  final String cacheKey;
+  /// 日期（只保留年月日），与每日统计表的日期编码一致。
+  final DateTime date;
 
-  /// 被合成文本的 SHA-256 哈希（归一化后），用于去重与统计。
-  final String textHash;
+  /// 阶段：[studyTimeTotalStage] 表示当日总量，否则为 `StudyStage` 枚举名。
+  final String stage;
 
-  /// 被合成的原始文本（可读），用于调试时识别每条缓存对应的内容。
-  /// 缓存对象为单词/例句/示范句等短文本，存储成本可忽略。
-  final String sourceText;
+  /// 学习时长（毫秒）。
+  final int studyTimeMilliseconds;
 
-  /// 合成引擎标识（`platform` / 未来 `kokoro`）。
-  final String engine;
+  /// 输入时长（毫秒）。
+  final int inputTimeMilliseconds;
 
-  /// 音色/口音标识（如 `en-US` / `en-GB`，或未来具体 voice name）。
-  final String voice;
+  /// 输出时长（毫秒）。
+  final int outputTimeMilliseconds;
 
-  /// 语言标签（`en-US` / `en-GB`）。
-  final String languageCode;
+  /// 当日输入词数，只记在空阶段的总量行。
+  final int inputWords;
 
-  /// 语速（归一化值）。
-  final double speed;
+  /// 当日输出词数，只记在空阶段的总量行。
+  final int outputWords;
 
-  /// 音频格式（平台 TTS：Android `wav` / iOS·macOS `caf`）。
-  final String format;
-
-  /// 本地音频文件绝对路径。
-  final String filePath;
-
-  /// 文件字节数（用于容量统计与 LRU 淘汰）。
-  final int fileSize;
-
-  /// 创建时间。
-  final DateTime createdAt;
-
-  /// 最后访问时间（LRU 淘汰依据）。
-  final DateTime lastAccessedAt;
-
-  /// 过期时间（可空）。null 表示不按时间过期（永久缓存）。
-  final DateTime? expiresAt;
-
-  /// 是否永久保留（不自动清理）。本期恒 false，为未来长文音频预留。
-  final bool isPinned;
-  const TtsCacheData({
-    required this.id,
-    required this.cacheKey,
-    required this.textHash,
-    required this.sourceText,
-    required this.engine,
-    required this.voice,
-    required this.languageCode,
-    required this.speed,
-    required this.format,
-    required this.filePath,
-    required this.fileSize,
-    required this.createdAt,
-    required this.lastAccessedAt,
-    this.expiresAt,
-    required this.isPinned,
+  /// 当日首次学到的本机唯一词形数，只记在空阶段的总量行。
+  final int newWords;
+  const StudyTimeOwnerRecord({
+    required this.ownerId,
+    required this.date,
+    required this.stage,
+    required this.studyTimeMilliseconds,
+    required this.inputTimeMilliseconds,
+    required this.outputTimeMilliseconds,
+    required this.inputWords,
+    required this.outputWords,
+    required this.newWords,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
-    map['id'] = Variable<int>(id);
-    map['cache_key'] = Variable<String>(cacheKey);
-    map['text_hash'] = Variable<String>(textHash);
-    map['source_text'] = Variable<String>(sourceText);
-    map['engine'] = Variable<String>(engine);
-    map['voice'] = Variable<String>(voice);
-    map['language_code'] = Variable<String>(languageCode);
-    map['speed'] = Variable<double>(speed);
-    map['format'] = Variable<String>(format);
-    map['file_path'] = Variable<String>(filePath);
-    map['file_size'] = Variable<int>(fileSize);
-    map['created_at'] = Variable<DateTime>(createdAt);
-    map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt);
-    if (!nullToAbsent || expiresAt != null) {
-      map['expires_at'] = Variable<DateTime>(expiresAt);
-    }
-    map['is_pinned'] = Variable<bool>(isPinned);
+    map['owner_id'] = Variable<String>(ownerId);
+    map['date'] = Variable<DateTime>(date);
+    map['stage'] = Variable<String>(stage);
+    map['study_time_milliseconds'] = Variable<int>(studyTimeMilliseconds);
+    map['input_time_milliseconds'] = Variable<int>(inputTimeMilliseconds);
+    map['output_time_milliseconds'] = Variable<int>(outputTimeMilliseconds);
+    map['input_words'] = Variable<int>(inputWords);
+    map['output_words'] = Variable<int>(outputWords);
+    map['new_words'] = Variable<int>(newWords);
     return map;
   }
 
-  TtsCacheCompanion toCompanion(bool nullToAbsent) {
-    return TtsCacheCompanion(
-      id: Value(id),
-      cacheKey: Value(cacheKey),
-      textHash: Value(textHash),
-      sourceText: Value(sourceText),
-      engine: Value(engine),
-      voice: Value(voice),
-      languageCode: Value(languageCode),
-      speed: Value(speed),
-      format: Value(format),
-      filePath: Value(filePath),
-      fileSize: Value(fileSize),
-      createdAt: Value(createdAt),
-      lastAccessedAt: Value(lastAccessedAt),
-      expiresAt: expiresAt == null && nullToAbsent
-          ? const Value.absent()
-          : Value(expiresAt),
-      isPinned: Value(isPinned),
+  StudyTimeOwnerRecordsCompanion toCompanion(bool nullToAbsent) {
+    return StudyTimeOwnerRecordsCompanion(
+      ownerId: Value(ownerId),
+      date: Value(date),
+      stage: Value(stage),
+      studyTimeMilliseconds: Value(studyTimeMilliseconds),
+      inputTimeMilliseconds: Value(inputTimeMilliseconds),
+      outputTimeMilliseconds: Value(outputTimeMilliseconds),
+      inputWords: Value(inputWords),
+      outputWords: Value(outputWords),
+      newWords: Value(newWords),
     );
   }
 
-  factory TtsCacheData.fromJson(
+  factory StudyTimeOwnerRecord.fromJson(
     Map<String, dynamic> json, {
     ValueSerializer? serializer,
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
-    return TtsCacheData(
-      id: serializer.fromJson<int>(json['id']),
-      cacheKey: serializer.fromJson<String>(json['cacheKey']),
-      textHash: serializer.fromJson<String>(json['textHash']),
-      sourceText: serializer.fromJson<String>(json['sourceText']),
-      engine: serializer.fromJson<String>(json['engine']),
-      voice: serializer.fromJson<String>(json['voice']),
-      languageCode: serializer.fromJson<String>(json['languageCode']),
-      speed: serializer.fromJson<double>(json['speed']),
-      format: serializer.fromJson<String>(json['format']),
-      filePath: serializer.fromJson<String>(json['filePath']),
-      fileSize: serializer.fromJson<int>(json['fileSize']),
-      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
-      lastAccessedAt: serializer.fromJson<DateTime>(json['lastAccessedAt']),
-      expiresAt: serializer.fromJson<DateTime?>(json['expiresAt']),
-      isPinned: serializer.fromJson<bool>(json['isPinned']),
+    return StudyTimeOwnerRecord(
+      ownerId: serializer.fromJson<String>(json['ownerId']),
+      date: serializer.fromJson<DateTime>(json['date']),
+      stage: serializer.fromJson<String>(json['stage']),
+      studyTimeMilliseconds: serializer.fromJson<int>(
+        json['studyTimeMilliseconds'],
+      ),
+      inputTimeMilliseconds: serializer.fromJson<int>(
+        json['inputTimeMilliseconds'],
+      ),
+      outputTimeMilliseconds: serializer.fromJson<int>(
+        json['outputTimeMilliseconds'],
+      ),
+      inputWords: serializer.fromJson<int>(json['inputWords']),
+      outputWords: serializer.fromJson<int>(json['outputWords']),
+      newWords: serializer.fromJson<int>(json['newWords']),
     );
   }
   @override
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
-      'id': serializer.toJson<int>(id),
-      'cacheKey': serializer.toJson<String>(cacheKey),
-      'textHash': serializer.toJson<String>(textHash),
-      'sourceText': serializer.toJson<String>(sourceText),
-      'engine': serializer.toJson<String>(engine),
-      'voice': serializer.toJson<String>(voice),
-      'languageCode': serializer.toJson<String>(languageCode),
-      'speed': serializer.toJson<double>(speed),
-      'format': serializer.toJson<String>(format),
-      'filePath': serializer.toJson<String>(filePath),
-      'fileSize': serializer.toJson<int>(fileSize),
-      'createdAt': serializer.toJson<DateTime>(createdAt),
-      'lastAccessedAt': serializer.toJson<DateTime>(lastAccessedAt),
-      'expiresAt': serializer.toJson<DateTime?>(expiresAt),
-      'isPinned': serializer.toJson<bool>(isPinned),
+      'ownerId': serializer.toJson<String>(ownerId),
+      'date': serializer.toJson<DateTime>(date),
+      'stage': serializer.toJson<String>(stage),
+      'studyTimeMilliseconds': serializer.toJson<int>(studyTimeMilliseconds),
+      'inputTimeMilliseconds': serializer.toJson<int>(inputTimeMilliseconds),
+      'outputTimeMilliseconds': serializer.toJson<int>(outputTimeMilliseconds),
+      'inputWords': serializer.toJson<int>(inputWords),
+      'outputWords': serializer.toJson<int>(outputWords),
+      'newWords': serializer.toJson<int>(newWords),
     };
   }
 
-  TtsCacheData copyWith({
-    int? id,
-    String? cacheKey,
-    String? textHash,
-    String? sourceText,
-    String? engine,
-    String? voice,
-    String? languageCode,
-    double? speed,
-    String? format,
-    String? filePath,
-    int? fileSize,
-    DateTime? createdAt,
-    DateTime? lastAccessedAt,
-    Value<DateTime?> expiresAt = const Value.absent(),
-    bool? isPinned,
-  }) => TtsCacheData(
-    id: id ?? this.id,
-    cacheKey: cacheKey ?? this.cacheKey,
-    textHash: textHash ?? this.textHash,
-    sourceText: sourceText ?? this.sourceText,
-    engine: engine ?? this.engine,
-    voice: voice ?? this.voice,
-    languageCode: languageCode ?? this.languageCode,
-    speed: speed ?? this.speed,
-    format: format ?? this.format,
-    filePath: filePath ?? this.filePath,
-    fileSize: fileSize ?? this.fileSize,
-    createdAt: createdAt ?? this.createdAt,
-    lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
-    expiresAt: expiresAt.present ? expiresAt.value : this.expiresAt,
-    isPinned: isPinned ?? this.isPinned,
+  StudyTimeOwnerRecord copyWith({
+    String? ownerId,
+    DateTime? date,
+    String? stage,
+    int? studyTimeMilliseconds,
+    int? inputTimeMilliseconds,
+    int? outputTimeMilliseconds,
+    int? inputWords,
+    int? outputWords,
+    int? newWords,
+  }) => StudyTimeOwnerRecord(
+    ownerId: ownerId ?? this.ownerId,
+    date: date ?? this.date,
+    stage: stage ?? this.stage,
+    studyTimeMilliseconds: studyTimeMilliseconds ?? this.studyTimeMilliseconds,
+    inputTimeMilliseconds: inputTimeMilliseconds ?? this.inputTimeMilliseconds,
+    outputTimeMilliseconds:
+        outputTimeMilliseconds ?? this.outputTimeMilliseconds,
+    inputWords: inputWords ?? this.inputWords,
+    outputWords: outputWords ?? this.outputWords,
+    newWords: newWords ?? this.newWords,
   );
-  TtsCacheData copyWithCompanion(TtsCacheCompanion data) {
-    return TtsCacheData(
-      id: data.id.present ? data.id.value : this.id,
-      cacheKey: data.cacheKey.present ? data.cacheKey.value : this.cacheKey,
-      textHash: data.textHash.present ? data.textHash.value : this.textHash,
-      sourceText: data.sourceText.present
-          ? data.sourceText.value
-          : this.sourceText,
-      engine: data.engine.present ? data.engine.value : this.engine,
-      voice: data.voice.present ? data.voice.value : this.voice,
-      languageCode: data.languageCode.present
-          ? data.languageCode.value
-          : this.languageCode,
-      speed: data.speed.present ? data.speed.value : this.speed,
-      format: data.format.present ? data.format.value : this.format,
-      filePath: data.filePath.present ? data.filePath.value : this.filePath,
-      fileSize: data.fileSize.present ? data.fileSize.value : this.fileSize,
-      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
-      lastAccessedAt: data.lastAccessedAt.present
-          ? data.lastAccessedAt.value
-          : this.lastAccessedAt,
-      expiresAt: data.expiresAt.present ? data.expiresAt.value : this.expiresAt,
-      isPinned: data.isPinned.present ? data.isPinned.value : this.isPinned,
+  StudyTimeOwnerRecord copyWithCompanion(StudyTimeOwnerRecordsCompanion data) {
+    return StudyTimeOwnerRecord(
+      ownerId: data.ownerId.present ? data.ownerId.value : this.ownerId,
+      date: data.date.present ? data.date.value : this.date,
+      stage: data.stage.present ? data.stage.value : this.stage,
+      studyTimeMilliseconds: data.studyTimeMilliseconds.present
+          ? data.studyTimeMilliseconds.value
+          : this.studyTimeMilliseconds,
+      inputTimeMilliseconds: data.inputTimeMilliseconds.present
+          ? data.inputTimeMilliseconds.value
+          : this.inputTimeMilliseconds,
+      outputTimeMilliseconds: data.outputTimeMilliseconds.present
+          ? data.outputTimeMilliseconds.value
+          : this.outputTimeMilliseconds,
+      inputWords: data.inputWords.present
+          ? data.inputWords.value
+          : this.inputWords,
+      outputWords: data.outputWords.present
+          ? data.outputWords.value
+          : this.outputWords,
+      newWords: data.newWords.present ? data.newWords.value : this.newWords,
     );
   }
 
   @override
   String toString() {
-    return (StringBuffer('TtsCacheData(')
-          ..write('id: $id, ')
-          ..write('cacheKey: $cacheKey, ')
-          ..write('textHash: $textHash, ')
-          ..write('sourceText: $sourceText, ')
-          ..write('engine: $engine, ')
-          ..write('voice: $voice, ')
-          ..write('languageCode: $languageCode, ')
-          ..write('speed: $speed, ')
-          ..write('format: $format, ')
-          ..write('filePath: $filePath, ')
-          ..write('fileSize: $fileSize, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('lastAccessedAt: $lastAccessedAt, ')
-          ..write('expiresAt: $expiresAt, ')
-          ..write('isPinned: $isPinned')
+    return (StringBuffer('StudyTimeOwnerRecord(')
+          ..write('ownerId: $ownerId, ')
+          ..write('date: $date, ')
+          ..write('stage: $stage, ')
+          ..write('studyTimeMilliseconds: $studyTimeMilliseconds, ')
+          ..write('inputTimeMilliseconds: $inputTimeMilliseconds, ')
+          ..write('outputTimeMilliseconds: $outputTimeMilliseconds, ')
+          ..write('inputWords: $inputWords, ')
+          ..write('outputWords: $outputWords, ')
+          ..write('newWords: $newWords')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode => Object.hash(
-    id,
-    cacheKey,
-    textHash,
-    sourceText,
-    engine,
-    voice,
-    languageCode,
-    speed,
-    format,
-    filePath,
-    fileSize,
-    createdAt,
-    lastAccessedAt,
-    expiresAt,
-    isPinned,
+    ownerId,
+    date,
+    stage,
+    studyTimeMilliseconds,
+    inputTimeMilliseconds,
+    outputTimeMilliseconds,
+    inputWords,
+    outputWords,
+    newWords,
   );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is TtsCacheData &&
-          other.id == this.id &&
-          other.cacheKey == this.cacheKey &&
-          other.textHash == this.textHash &&
-          other.sourceText == this.sourceText &&
-          other.engine == this.engine &&
-          other.voice == this.voice &&
-          other.languageCode == this.languageCode &&
-          other.speed == this.speed &&
-          other.format == this.format &&
-          other.filePath == this.filePath &&
-          other.fileSize == this.fileSize &&
-          other.createdAt == this.createdAt &&
-          other.lastAccessedAt == this.lastAccessedAt &&
-          other.expiresAt == this.expiresAt &&
-          other.isPinned == this.isPinned);
+      (other is StudyTimeOwnerRecord &&
+          other.ownerId == this.ownerId &&
+          other.date == this.date &&
+          other.stage == this.stage &&
+          other.studyTimeMilliseconds == this.studyTimeMilliseconds &&
+          other.inputTimeMilliseconds == this.inputTimeMilliseconds &&
+          other.outputTimeMilliseconds == this.outputTimeMilliseconds &&
+          other.inputWords == this.inputWords &&
+          other.outputWords == this.outputWords &&
+          other.newWords == this.newWords);
 }
 
-class TtsCacheCompanion extends UpdateCompanion<TtsCacheData> {
-  final Value<int> id;
-  final Value<String> cacheKey;
-  final Value<String> textHash;
-  final Value<String> sourceText;
-  final Value<String> engine;
-  final Value<String> voice;
-  final Value<String> languageCode;
-  final Value<double> speed;
-  final Value<String> format;
-  final Value<String> filePath;
-  final Value<int> fileSize;
-  final Value<DateTime> createdAt;
-  final Value<DateTime> lastAccessedAt;
-  final Value<DateTime?> expiresAt;
-  final Value<bool> isPinned;
-  const TtsCacheCompanion({
-    this.id = const Value.absent(),
-    this.cacheKey = const Value.absent(),
-    this.textHash = const Value.absent(),
-    this.sourceText = const Value.absent(),
-    this.engine = const Value.absent(),
-    this.voice = const Value.absent(),
-    this.languageCode = const Value.absent(),
-    this.speed = const Value.absent(),
-    this.format = const Value.absent(),
-    this.filePath = const Value.absent(),
-    this.fileSize = const Value.absent(),
-    this.createdAt = const Value.absent(),
-    this.lastAccessedAt = const Value.absent(),
-    this.expiresAt = const Value.absent(),
-    this.isPinned = const Value.absent(),
+class StudyTimeOwnerRecordsCompanion
+    extends UpdateCompanion<StudyTimeOwnerRecord> {
+  final Value<String> ownerId;
+  final Value<DateTime> date;
+  final Value<String> stage;
+  final Value<int> studyTimeMilliseconds;
+  final Value<int> inputTimeMilliseconds;
+  final Value<int> outputTimeMilliseconds;
+  final Value<int> inputWords;
+  final Value<int> outputWords;
+  final Value<int> newWords;
+  final Value<int> rowid;
+  const StudyTimeOwnerRecordsCompanion({
+    this.ownerId = const Value.absent(),
+    this.date = const Value.absent(),
+    this.stage = const Value.absent(),
+    this.studyTimeMilliseconds = const Value.absent(),
+    this.inputTimeMilliseconds = const Value.absent(),
+    this.outputTimeMilliseconds = const Value.absent(),
+    this.inputWords = const Value.absent(),
+    this.outputWords = const Value.absent(),
+    this.newWords = const Value.absent(),
+    this.rowid = const Value.absent(),
   });
-  TtsCacheCompanion.insert({
-    this.id = const Value.absent(),
-    required String cacheKey,
-    required String textHash,
-    required String sourceText,
-    required String engine,
-    required String voice,
-    required String languageCode,
-    required double speed,
-    required String format,
-    required String filePath,
-    required int fileSize,
-    required DateTime createdAt,
-    required DateTime lastAccessedAt,
-    this.expiresAt = const Value.absent(),
-    this.isPinned = const Value.absent(),
-  }) : cacheKey = Value(cacheKey),
-       textHash = Value(textHash),
-       sourceText = Value(sourceText),
-       engine = Value(engine),
-       voice = Value(voice),
-       languageCode = Value(languageCode),
-       speed = Value(speed),
-       format = Value(format),
-       filePath = Value(filePath),
-       fileSize = Value(fileSize),
-       createdAt = Value(createdAt),
-       lastAccessedAt = Value(lastAccessedAt);
-  static Insertable<TtsCacheData> custom({
-    Expression<int>? id,
-    Expression<String>? cacheKey,
-    Expression<String>? textHash,
-    Expression<String>? sourceText,
-    Expression<String>? engine,
-    Expression<String>? voice,
-    Expression<String>? languageCode,
-    Expression<double>? speed,
-    Expression<String>? format,
-    Expression<String>? filePath,
-    Expression<int>? fileSize,
-    Expression<DateTime>? createdAt,
-    Expression<DateTime>? lastAccessedAt,
-    Expression<DateTime>? expiresAt,
-    Expression<bool>? isPinned,
+  StudyTimeOwnerRecordsCompanion.insert({
+    required String ownerId,
+    required DateTime date,
+    required String stage,
+    this.studyTimeMilliseconds = const Value.absent(),
+    this.inputTimeMilliseconds = const Value.absent(),
+    this.outputTimeMilliseconds = const Value.absent(),
+    this.inputWords = const Value.absent(),
+    this.outputWords = const Value.absent(),
+    this.newWords = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : ownerId = Value(ownerId),
+       date = Value(date),
+       stage = Value(stage);
+  static Insertable<StudyTimeOwnerRecord> custom({
+    Expression<String>? ownerId,
+    Expression<DateTime>? date,
+    Expression<String>? stage,
+    Expression<int>? studyTimeMilliseconds,
+    Expression<int>? inputTimeMilliseconds,
+    Expression<int>? outputTimeMilliseconds,
+    Expression<int>? inputWords,
+    Expression<int>? outputWords,
+    Expression<int>? newWords,
+    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
-      if (id != null) 'id': id,
-      if (cacheKey != null) 'cache_key': cacheKey,
-      if (textHash != null) 'text_hash': textHash,
-      if (sourceText != null) 'source_text': sourceText,
-      if (engine != null) 'engine': engine,
-      if (voice != null) 'voice': voice,
-      if (languageCode != null) 'language_code': languageCode,
-      if (speed != null) 'speed': speed,
-      if (format != null) 'format': format,
-      if (filePath != null) 'file_path': filePath,
-      if (fileSize != null) 'file_size': fileSize,
-      if (createdAt != null) 'created_at': createdAt,
-      if (lastAccessedAt != null) 'last_accessed_at': lastAccessedAt,
-      if (expiresAt != null) 'expires_at': expiresAt,
-      if (isPinned != null) 'is_pinned': isPinned,
+      if (ownerId != null) 'owner_id': ownerId,
+      if (date != null) 'date': date,
+      if (stage != null) 'stage': stage,
+      if (studyTimeMilliseconds != null)
+        'study_time_milliseconds': studyTimeMilliseconds,
+      if (inputTimeMilliseconds != null)
+        'input_time_milliseconds': inputTimeMilliseconds,
+      if (outputTimeMilliseconds != null)
+        'output_time_milliseconds': outputTimeMilliseconds,
+      if (inputWords != null) 'input_words': inputWords,
+      if (outputWords != null) 'output_words': outputWords,
+      if (newWords != null) 'new_words': newWords,
+      if (rowid != null) 'rowid': rowid,
     });
   }
 
-  TtsCacheCompanion copyWith({
-    Value<int>? id,
-    Value<String>? cacheKey,
-    Value<String>? textHash,
-    Value<String>? sourceText,
-    Value<String>? engine,
-    Value<String>? voice,
-    Value<String>? languageCode,
-    Value<double>? speed,
-    Value<String>? format,
-    Value<String>? filePath,
-    Value<int>? fileSize,
-    Value<DateTime>? createdAt,
-    Value<DateTime>? lastAccessedAt,
-    Value<DateTime?>? expiresAt,
-    Value<bool>? isPinned,
+  StudyTimeOwnerRecordsCompanion copyWith({
+    Value<String>? ownerId,
+    Value<DateTime>? date,
+    Value<String>? stage,
+    Value<int>? studyTimeMilliseconds,
+    Value<int>? inputTimeMilliseconds,
+    Value<int>? outputTimeMilliseconds,
+    Value<int>? inputWords,
+    Value<int>? outputWords,
+    Value<int>? newWords,
+    Value<int>? rowid,
   }) {
-    return TtsCacheCompanion(
-      id: id ?? this.id,
-      cacheKey: cacheKey ?? this.cacheKey,
-      textHash: textHash ?? this.textHash,
-      sourceText: sourceText ?? this.sourceText,
-      engine: engine ?? this.engine,
-      voice: voice ?? this.voice,
-      languageCode: languageCode ?? this.languageCode,
-      speed: speed ?? this.speed,
-      format: format ?? this.format,
-      filePath: filePath ?? this.filePath,
-      fileSize: fileSize ?? this.fileSize,
-      createdAt: createdAt ?? this.createdAt,
-      lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
-      expiresAt: expiresAt ?? this.expiresAt,
-      isPinned: isPinned ?? this.isPinned,
+    return StudyTimeOwnerRecordsCompanion(
+      ownerId: ownerId ?? this.ownerId,
+      date: date ?? this.date,
+      stage: stage ?? this.stage,
+      studyTimeMilliseconds:
+          studyTimeMilliseconds ?? this.studyTimeMilliseconds,
+      inputTimeMilliseconds:
+          inputTimeMilliseconds ?? this.inputTimeMilliseconds,
+      outputTimeMilliseconds:
+          outputTimeMilliseconds ?? this.outputTimeMilliseconds,
+      inputWords: inputWords ?? this.inputWords,
+      outputWords: outputWords ?? this.outputWords,
+      newWords: newWords ?? this.newWords,
+      rowid: rowid ?? this.rowid,
     );
   }
 
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
-    if (id.present) {
-      map['id'] = Variable<int>(id.value);
+    if (ownerId.present) {
+      map['owner_id'] = Variable<String>(ownerId.value);
     }
-    if (cacheKey.present) {
-      map['cache_key'] = Variable<String>(cacheKey.value);
+    if (date.present) {
+      map['date'] = Variable<DateTime>(date.value);
     }
-    if (textHash.present) {
-      map['text_hash'] = Variable<String>(textHash.value);
+    if (stage.present) {
+      map['stage'] = Variable<String>(stage.value);
     }
-    if (sourceText.present) {
-      map['source_text'] = Variable<String>(sourceText.value);
+    if (studyTimeMilliseconds.present) {
+      map['study_time_milliseconds'] = Variable<int>(
+        studyTimeMilliseconds.value,
+      );
     }
-    if (engine.present) {
-      map['engine'] = Variable<String>(engine.value);
+    if (inputTimeMilliseconds.present) {
+      map['input_time_milliseconds'] = Variable<int>(
+        inputTimeMilliseconds.value,
+      );
     }
-    if (voice.present) {
-      map['voice'] = Variable<String>(voice.value);
+    if (outputTimeMilliseconds.present) {
+      map['output_time_milliseconds'] = Variable<int>(
+        outputTimeMilliseconds.value,
+      );
     }
-    if (languageCode.present) {
-      map['language_code'] = Variable<String>(languageCode.value);
+    if (inputWords.present) {
+      map['input_words'] = Variable<int>(inputWords.value);
     }
-    if (speed.present) {
-      map['speed'] = Variable<double>(speed.value);
+    if (outputWords.present) {
+      map['output_words'] = Variable<int>(outputWords.value);
     }
-    if (format.present) {
-      map['format'] = Variable<String>(format.value);
+    if (newWords.present) {
+      map['new_words'] = Variable<int>(newWords.value);
     }
-    if (filePath.present) {
-      map['file_path'] = Variable<String>(filePath.value);
-    }
-    if (fileSize.present) {
-      map['file_size'] = Variable<int>(fileSize.value);
-    }
-    if (createdAt.present) {
-      map['created_at'] = Variable<DateTime>(createdAt.value);
-    }
-    if (lastAccessedAt.present) {
-      map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt.value);
-    }
-    if (expiresAt.present) {
-      map['expires_at'] = Variable<DateTime>(expiresAt.value);
-    }
-    if (isPinned.present) {
-      map['is_pinned'] = Variable<bool>(isPinned.value);
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
     }
     return map;
   }
 
   @override
   String toString() {
-    return (StringBuffer('TtsCacheCompanion(')
-          ..write('id: $id, ')
-          ..write('cacheKey: $cacheKey, ')
-          ..write('textHash: $textHash, ')
-          ..write('sourceText: $sourceText, ')
-          ..write('engine: $engine, ')
-          ..write('voice: $voice, ')
-          ..write('languageCode: $languageCode, ')
-          ..write('speed: $speed, ')
-          ..write('format: $format, ')
-          ..write('filePath: $filePath, ')
-          ..write('fileSize: $fileSize, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('lastAccessedAt: $lastAccessedAt, ')
-          ..write('expiresAt: $expiresAt, ')
-          ..write('isPinned: $isPinned')
+    return (StringBuffer('StudyTimeOwnerRecordsCompanion(')
+          ..write('ownerId: $ownerId, ')
+          ..write('date: $date, ')
+          ..write('stage: $stage, ')
+          ..write('studyTimeMilliseconds: $studyTimeMilliseconds, ')
+          ..write('inputTimeMilliseconds: $inputTimeMilliseconds, ')
+          ..write('outputTimeMilliseconds: $outputTimeMilliseconds, ')
+          ..write('inputWords: $inputWords, ')
+          ..write('outputWords: $outputWords, ')
+          ..write('newWords: $newWords, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -16249,6 +16429,2019 @@ class VideoSubtitleMasksCompanion
   }
 }
 
+class $SyncClientStatesTable extends SyncClientStates
+    with TableInfo<$SyncClientStatesTable, SyncClientStateRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncClientStatesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _clientIdMeta = const VerificationMeta(
+    'clientId',
+  );
+  @override
+  late final GeneratedColumn<String> clientId = GeneratedColumn<String>(
+    'client_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastIssuedMutationIdMeta =
+      const VerificationMeta('lastIssuedMutationId');
+  @override
+  late final GeneratedColumn<int> lastIssuedMutationId = GeneratedColumn<int>(
+    'last_issued_mutation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _committedMutationIdMeta =
+      const VerificationMeta('committedMutationId');
+  @override
+  late final GeneratedColumn<int> committedMutationId = GeneratedColumn<int>(
+    'committed_mutation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _acknowledgedMutationIdMeta =
+      const VerificationMeta('acknowledgedMutationId');
+  @override
+  late final GeneratedColumn<int> acknowledgedMutationId = GeneratedColumn<int>(
+    'acknowledged_mutation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _pullCursorMeta = const VerificationMeta(
+    'pullCursor',
+  );
+  @override
+  late final GeneratedColumn<int> pullCursor = GeneratedColumn<int>(
+    'pull_cursor',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _bootstrapCompletedMeta =
+      const VerificationMeta('bootstrapCompleted');
+  @override
+  late final GeneratedColumn<bool> bootstrapCompleted = GeneratedColumn<bool>(
+    'bootstrap_completed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("bootstrap_completed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _firstSyncCompletedMeta =
+      const VerificationMeta('firstSyncCompleted');
+  @override
+  late final GeneratedColumn<bool> firstSyncCompleted = GeneratedColumn<bool>(
+    'first_sync_completed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("first_sync_completed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _initialChoiceDeferredMeta =
+      const VerificationMeta('initialChoiceDeferred');
+  @override
+  late final GeneratedColumn<bool> initialChoiceDeferred =
+      GeneratedColumn<bool>(
+        'initial_choice_deferred',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("initial_choice_deferred" IN (0, 1))',
+        ),
+        defaultValue: const Constant(false),
+      );
+  static const VerificationMeta _initialSyncPlanJsonMeta =
+      const VerificationMeta('initialSyncPlanJson');
+  @override
+  late final GeneratedColumn<String> initialSyncPlanJson =
+      GeneratedColumn<String>(
+        'initial_sync_plan_json',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _lastSuccessfulSyncAtMeta =
+      const VerificationMeta('lastSuccessfulSyncAt');
+  @override
+  late final GeneratedColumn<DateTime> lastSuccessfulSyncAt =
+      GeneratedColumn<DateTime>(
+        'last_successful_sync_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    userId,
+    clientId,
+    lastIssuedMutationId,
+    committedMutationId,
+    acknowledgedMutationId,
+    pullCursor,
+    bootstrapCompleted,
+    firstSyncCompleted,
+    initialChoiceDeferred,
+    initialSyncPlanJson,
+    lastSuccessfulSyncAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_client_states';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncClientStateRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('client_id')) {
+      context.handle(
+        _clientIdMeta,
+        clientId.isAcceptableOrUnknown(data['client_id']!, _clientIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_clientIdMeta);
+    }
+    if (data.containsKey('last_issued_mutation_id')) {
+      context.handle(
+        _lastIssuedMutationIdMeta,
+        lastIssuedMutationId.isAcceptableOrUnknown(
+          data['last_issued_mutation_id']!,
+          _lastIssuedMutationIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('committed_mutation_id')) {
+      context.handle(
+        _committedMutationIdMeta,
+        committedMutationId.isAcceptableOrUnknown(
+          data['committed_mutation_id']!,
+          _committedMutationIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('acknowledged_mutation_id')) {
+      context.handle(
+        _acknowledgedMutationIdMeta,
+        acknowledgedMutationId.isAcceptableOrUnknown(
+          data['acknowledged_mutation_id']!,
+          _acknowledgedMutationIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pull_cursor')) {
+      context.handle(
+        _pullCursorMeta,
+        pullCursor.isAcceptableOrUnknown(data['pull_cursor']!, _pullCursorMeta),
+      );
+    }
+    if (data.containsKey('bootstrap_completed')) {
+      context.handle(
+        _bootstrapCompletedMeta,
+        bootstrapCompleted.isAcceptableOrUnknown(
+          data['bootstrap_completed']!,
+          _bootstrapCompletedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('first_sync_completed')) {
+      context.handle(
+        _firstSyncCompletedMeta,
+        firstSyncCompleted.isAcceptableOrUnknown(
+          data['first_sync_completed']!,
+          _firstSyncCompletedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('initial_choice_deferred')) {
+      context.handle(
+        _initialChoiceDeferredMeta,
+        initialChoiceDeferred.isAcceptableOrUnknown(
+          data['initial_choice_deferred']!,
+          _initialChoiceDeferredMeta,
+        ),
+      );
+    }
+    if (data.containsKey('initial_sync_plan_json')) {
+      context.handle(
+        _initialSyncPlanJsonMeta,
+        initialSyncPlanJson.isAcceptableOrUnknown(
+          data['initial_sync_plan_json']!,
+          _initialSyncPlanJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_successful_sync_at')) {
+      context.handle(
+        _lastSuccessfulSyncAtMeta,
+        lastSuccessfulSyncAt.isAcceptableOrUnknown(
+          data['last_successful_sync_at']!,
+          _lastSuccessfulSyncAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {userId};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {userId, clientId},
+  ];
+  @override
+  SyncClientStateRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncClientStateRow(
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      clientId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}client_id'],
+      )!,
+      lastIssuedMutationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_issued_mutation_id'],
+      )!,
+      committedMutationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}committed_mutation_id'],
+      )!,
+      acknowledgedMutationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}acknowledged_mutation_id'],
+      )!,
+      pullCursor: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}pull_cursor'],
+      )!,
+      bootstrapCompleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}bootstrap_completed'],
+      )!,
+      firstSyncCompleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}first_sync_completed'],
+      )!,
+      initialChoiceDeferred: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}initial_choice_deferred'],
+      )!,
+      initialSyncPlanJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}initial_sync_plan_json'],
+      ),
+      lastSuccessfulSyncAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_successful_sync_at'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncClientStatesTable createAlias(String alias) {
+    return $SyncClientStatesTable(attachedDatabase, alias);
+  }
+}
+
+class SyncClientStateRow extends DataClass
+    implements Insertable<SyncClientStateRow> {
+  final String userId;
+  final String clientId;
+  final int lastIssuedMutationId;
+  final int committedMutationId;
+  final int acknowledgedMutationId;
+  final int pullCursor;
+  final bool bootstrapCompleted;
+  final bool firstSyncCompleted;
+  final bool initialChoiceDeferred;
+  final String? initialSyncPlanJson;
+  final DateTime? lastSuccessfulSyncAt;
+  final DateTime updatedAt;
+  const SyncClientStateRow({
+    required this.userId,
+    required this.clientId,
+    required this.lastIssuedMutationId,
+    required this.committedMutationId,
+    required this.acknowledgedMutationId,
+    required this.pullCursor,
+    required this.bootstrapCompleted,
+    required this.firstSyncCompleted,
+    required this.initialChoiceDeferred,
+    this.initialSyncPlanJson,
+    this.lastSuccessfulSyncAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['user_id'] = Variable<String>(userId);
+    map['client_id'] = Variable<String>(clientId);
+    map['last_issued_mutation_id'] = Variable<int>(lastIssuedMutationId);
+    map['committed_mutation_id'] = Variable<int>(committedMutationId);
+    map['acknowledged_mutation_id'] = Variable<int>(acknowledgedMutationId);
+    map['pull_cursor'] = Variable<int>(pullCursor);
+    map['bootstrap_completed'] = Variable<bool>(bootstrapCompleted);
+    map['first_sync_completed'] = Variable<bool>(firstSyncCompleted);
+    map['initial_choice_deferred'] = Variable<bool>(initialChoiceDeferred);
+    if (!nullToAbsent || initialSyncPlanJson != null) {
+      map['initial_sync_plan_json'] = Variable<String>(initialSyncPlanJson);
+    }
+    if (!nullToAbsent || lastSuccessfulSyncAt != null) {
+      map['last_successful_sync_at'] = Variable<DateTime>(lastSuccessfulSyncAt);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  SyncClientStatesCompanion toCompanion(bool nullToAbsent) {
+    return SyncClientStatesCompanion(
+      userId: Value(userId),
+      clientId: Value(clientId),
+      lastIssuedMutationId: Value(lastIssuedMutationId),
+      committedMutationId: Value(committedMutationId),
+      acknowledgedMutationId: Value(acknowledgedMutationId),
+      pullCursor: Value(pullCursor),
+      bootstrapCompleted: Value(bootstrapCompleted),
+      firstSyncCompleted: Value(firstSyncCompleted),
+      initialChoiceDeferred: Value(initialChoiceDeferred),
+      initialSyncPlanJson: initialSyncPlanJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(initialSyncPlanJson),
+      lastSuccessfulSyncAt: lastSuccessfulSyncAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSuccessfulSyncAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory SyncClientStateRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncClientStateRow(
+      userId: serializer.fromJson<String>(json['userId']),
+      clientId: serializer.fromJson<String>(json['clientId']),
+      lastIssuedMutationId: serializer.fromJson<int>(
+        json['lastIssuedMutationId'],
+      ),
+      committedMutationId: serializer.fromJson<int>(
+        json['committedMutationId'],
+      ),
+      acknowledgedMutationId: serializer.fromJson<int>(
+        json['acknowledgedMutationId'],
+      ),
+      pullCursor: serializer.fromJson<int>(json['pullCursor']),
+      bootstrapCompleted: serializer.fromJson<bool>(json['bootstrapCompleted']),
+      firstSyncCompleted: serializer.fromJson<bool>(json['firstSyncCompleted']),
+      initialChoiceDeferred: serializer.fromJson<bool>(
+        json['initialChoiceDeferred'],
+      ),
+      initialSyncPlanJson: serializer.fromJson<String?>(
+        json['initialSyncPlanJson'],
+      ),
+      lastSuccessfulSyncAt: serializer.fromJson<DateTime?>(
+        json['lastSuccessfulSyncAt'],
+      ),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'userId': serializer.toJson<String>(userId),
+      'clientId': serializer.toJson<String>(clientId),
+      'lastIssuedMutationId': serializer.toJson<int>(lastIssuedMutationId),
+      'committedMutationId': serializer.toJson<int>(committedMutationId),
+      'acknowledgedMutationId': serializer.toJson<int>(acknowledgedMutationId),
+      'pullCursor': serializer.toJson<int>(pullCursor),
+      'bootstrapCompleted': serializer.toJson<bool>(bootstrapCompleted),
+      'firstSyncCompleted': serializer.toJson<bool>(firstSyncCompleted),
+      'initialChoiceDeferred': serializer.toJson<bool>(initialChoiceDeferred),
+      'initialSyncPlanJson': serializer.toJson<String?>(initialSyncPlanJson),
+      'lastSuccessfulSyncAt': serializer.toJson<DateTime?>(
+        lastSuccessfulSyncAt,
+      ),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  SyncClientStateRow copyWith({
+    String? userId,
+    String? clientId,
+    int? lastIssuedMutationId,
+    int? committedMutationId,
+    int? acknowledgedMutationId,
+    int? pullCursor,
+    bool? bootstrapCompleted,
+    bool? firstSyncCompleted,
+    bool? initialChoiceDeferred,
+    Value<String?> initialSyncPlanJson = const Value.absent(),
+    Value<DateTime?> lastSuccessfulSyncAt = const Value.absent(),
+    DateTime? updatedAt,
+  }) => SyncClientStateRow(
+    userId: userId ?? this.userId,
+    clientId: clientId ?? this.clientId,
+    lastIssuedMutationId: lastIssuedMutationId ?? this.lastIssuedMutationId,
+    committedMutationId: committedMutationId ?? this.committedMutationId,
+    acknowledgedMutationId:
+        acknowledgedMutationId ?? this.acknowledgedMutationId,
+    pullCursor: pullCursor ?? this.pullCursor,
+    bootstrapCompleted: bootstrapCompleted ?? this.bootstrapCompleted,
+    firstSyncCompleted: firstSyncCompleted ?? this.firstSyncCompleted,
+    initialChoiceDeferred: initialChoiceDeferred ?? this.initialChoiceDeferred,
+    initialSyncPlanJson: initialSyncPlanJson.present
+        ? initialSyncPlanJson.value
+        : this.initialSyncPlanJson,
+    lastSuccessfulSyncAt: lastSuccessfulSyncAt.present
+        ? lastSuccessfulSyncAt.value
+        : this.lastSuccessfulSyncAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  SyncClientStateRow copyWithCompanion(SyncClientStatesCompanion data) {
+    return SyncClientStateRow(
+      userId: data.userId.present ? data.userId.value : this.userId,
+      clientId: data.clientId.present ? data.clientId.value : this.clientId,
+      lastIssuedMutationId: data.lastIssuedMutationId.present
+          ? data.lastIssuedMutationId.value
+          : this.lastIssuedMutationId,
+      committedMutationId: data.committedMutationId.present
+          ? data.committedMutationId.value
+          : this.committedMutationId,
+      acknowledgedMutationId: data.acknowledgedMutationId.present
+          ? data.acknowledgedMutationId.value
+          : this.acknowledgedMutationId,
+      pullCursor: data.pullCursor.present
+          ? data.pullCursor.value
+          : this.pullCursor,
+      bootstrapCompleted: data.bootstrapCompleted.present
+          ? data.bootstrapCompleted.value
+          : this.bootstrapCompleted,
+      firstSyncCompleted: data.firstSyncCompleted.present
+          ? data.firstSyncCompleted.value
+          : this.firstSyncCompleted,
+      initialChoiceDeferred: data.initialChoiceDeferred.present
+          ? data.initialChoiceDeferred.value
+          : this.initialChoiceDeferred,
+      initialSyncPlanJson: data.initialSyncPlanJson.present
+          ? data.initialSyncPlanJson.value
+          : this.initialSyncPlanJson,
+      lastSuccessfulSyncAt: data.lastSuccessfulSyncAt.present
+          ? data.lastSuccessfulSyncAt.value
+          : this.lastSuccessfulSyncAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncClientStateRow(')
+          ..write('userId: $userId, ')
+          ..write('clientId: $clientId, ')
+          ..write('lastIssuedMutationId: $lastIssuedMutationId, ')
+          ..write('committedMutationId: $committedMutationId, ')
+          ..write('acknowledgedMutationId: $acknowledgedMutationId, ')
+          ..write('pullCursor: $pullCursor, ')
+          ..write('bootstrapCompleted: $bootstrapCompleted, ')
+          ..write('firstSyncCompleted: $firstSyncCompleted, ')
+          ..write('initialChoiceDeferred: $initialChoiceDeferred, ')
+          ..write('initialSyncPlanJson: $initialSyncPlanJson, ')
+          ..write('lastSuccessfulSyncAt: $lastSuccessfulSyncAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    userId,
+    clientId,
+    lastIssuedMutationId,
+    committedMutationId,
+    acknowledgedMutationId,
+    pullCursor,
+    bootstrapCompleted,
+    firstSyncCompleted,
+    initialChoiceDeferred,
+    initialSyncPlanJson,
+    lastSuccessfulSyncAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncClientStateRow &&
+          other.userId == this.userId &&
+          other.clientId == this.clientId &&
+          other.lastIssuedMutationId == this.lastIssuedMutationId &&
+          other.committedMutationId == this.committedMutationId &&
+          other.acknowledgedMutationId == this.acknowledgedMutationId &&
+          other.pullCursor == this.pullCursor &&
+          other.bootstrapCompleted == this.bootstrapCompleted &&
+          other.firstSyncCompleted == this.firstSyncCompleted &&
+          other.initialChoiceDeferred == this.initialChoiceDeferred &&
+          other.initialSyncPlanJson == this.initialSyncPlanJson &&
+          other.lastSuccessfulSyncAt == this.lastSuccessfulSyncAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class SyncClientStatesCompanion extends UpdateCompanion<SyncClientStateRow> {
+  final Value<String> userId;
+  final Value<String> clientId;
+  final Value<int> lastIssuedMutationId;
+  final Value<int> committedMutationId;
+  final Value<int> acknowledgedMutationId;
+  final Value<int> pullCursor;
+  final Value<bool> bootstrapCompleted;
+  final Value<bool> firstSyncCompleted;
+  final Value<bool> initialChoiceDeferred;
+  final Value<String?> initialSyncPlanJson;
+  final Value<DateTime?> lastSuccessfulSyncAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const SyncClientStatesCompanion({
+    this.userId = const Value.absent(),
+    this.clientId = const Value.absent(),
+    this.lastIssuedMutationId = const Value.absent(),
+    this.committedMutationId = const Value.absent(),
+    this.acknowledgedMutationId = const Value.absent(),
+    this.pullCursor = const Value.absent(),
+    this.bootstrapCompleted = const Value.absent(),
+    this.firstSyncCompleted = const Value.absent(),
+    this.initialChoiceDeferred = const Value.absent(),
+    this.initialSyncPlanJson = const Value.absent(),
+    this.lastSuccessfulSyncAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncClientStatesCompanion.insert({
+    required String userId,
+    required String clientId,
+    this.lastIssuedMutationId = const Value.absent(),
+    this.committedMutationId = const Value.absent(),
+    this.acknowledgedMutationId = const Value.absent(),
+    this.pullCursor = const Value.absent(),
+    this.bootstrapCompleted = const Value.absent(),
+    this.firstSyncCompleted = const Value.absent(),
+    this.initialChoiceDeferred = const Value.absent(),
+    this.initialSyncPlanJson = const Value.absent(),
+    this.lastSuccessfulSyncAt = const Value.absent(),
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : userId = Value(userId),
+       clientId = Value(clientId),
+       updatedAt = Value(updatedAt);
+  static Insertable<SyncClientStateRow> custom({
+    Expression<String>? userId,
+    Expression<String>? clientId,
+    Expression<int>? lastIssuedMutationId,
+    Expression<int>? committedMutationId,
+    Expression<int>? acknowledgedMutationId,
+    Expression<int>? pullCursor,
+    Expression<bool>? bootstrapCompleted,
+    Expression<bool>? firstSyncCompleted,
+    Expression<bool>? initialChoiceDeferred,
+    Expression<String>? initialSyncPlanJson,
+    Expression<DateTime>? lastSuccessfulSyncAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (userId != null) 'user_id': userId,
+      if (clientId != null) 'client_id': clientId,
+      if (lastIssuedMutationId != null)
+        'last_issued_mutation_id': lastIssuedMutationId,
+      if (committedMutationId != null)
+        'committed_mutation_id': committedMutationId,
+      if (acknowledgedMutationId != null)
+        'acknowledged_mutation_id': acknowledgedMutationId,
+      if (pullCursor != null) 'pull_cursor': pullCursor,
+      if (bootstrapCompleted != null) 'bootstrap_completed': bootstrapCompleted,
+      if (firstSyncCompleted != null)
+        'first_sync_completed': firstSyncCompleted,
+      if (initialChoiceDeferred != null)
+        'initial_choice_deferred': initialChoiceDeferred,
+      if (initialSyncPlanJson != null)
+        'initial_sync_plan_json': initialSyncPlanJson,
+      if (lastSuccessfulSyncAt != null)
+        'last_successful_sync_at': lastSuccessfulSyncAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncClientStatesCompanion copyWith({
+    Value<String>? userId,
+    Value<String>? clientId,
+    Value<int>? lastIssuedMutationId,
+    Value<int>? committedMutationId,
+    Value<int>? acknowledgedMutationId,
+    Value<int>? pullCursor,
+    Value<bool>? bootstrapCompleted,
+    Value<bool>? firstSyncCompleted,
+    Value<bool>? initialChoiceDeferred,
+    Value<String?>? initialSyncPlanJson,
+    Value<DateTime?>? lastSuccessfulSyncAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return SyncClientStatesCompanion(
+      userId: userId ?? this.userId,
+      clientId: clientId ?? this.clientId,
+      lastIssuedMutationId: lastIssuedMutationId ?? this.lastIssuedMutationId,
+      committedMutationId: committedMutationId ?? this.committedMutationId,
+      acknowledgedMutationId:
+          acknowledgedMutationId ?? this.acknowledgedMutationId,
+      pullCursor: pullCursor ?? this.pullCursor,
+      bootstrapCompleted: bootstrapCompleted ?? this.bootstrapCompleted,
+      firstSyncCompleted: firstSyncCompleted ?? this.firstSyncCompleted,
+      initialChoiceDeferred:
+          initialChoiceDeferred ?? this.initialChoiceDeferred,
+      initialSyncPlanJson: initialSyncPlanJson ?? this.initialSyncPlanJson,
+      lastSuccessfulSyncAt: lastSuccessfulSyncAt ?? this.lastSuccessfulSyncAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (clientId.present) {
+      map['client_id'] = Variable<String>(clientId.value);
+    }
+    if (lastIssuedMutationId.present) {
+      map['last_issued_mutation_id'] = Variable<int>(
+        lastIssuedMutationId.value,
+      );
+    }
+    if (committedMutationId.present) {
+      map['committed_mutation_id'] = Variable<int>(committedMutationId.value);
+    }
+    if (acknowledgedMutationId.present) {
+      map['acknowledged_mutation_id'] = Variable<int>(
+        acknowledgedMutationId.value,
+      );
+    }
+    if (pullCursor.present) {
+      map['pull_cursor'] = Variable<int>(pullCursor.value);
+    }
+    if (bootstrapCompleted.present) {
+      map['bootstrap_completed'] = Variable<bool>(bootstrapCompleted.value);
+    }
+    if (firstSyncCompleted.present) {
+      map['first_sync_completed'] = Variable<bool>(firstSyncCompleted.value);
+    }
+    if (initialChoiceDeferred.present) {
+      map['initial_choice_deferred'] = Variable<bool>(
+        initialChoiceDeferred.value,
+      );
+    }
+    if (initialSyncPlanJson.present) {
+      map['initial_sync_plan_json'] = Variable<String>(
+        initialSyncPlanJson.value,
+      );
+    }
+    if (lastSuccessfulSyncAt.present) {
+      map['last_successful_sync_at'] = Variable<DateTime>(
+        lastSuccessfulSyncAt.value,
+      );
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncClientStatesCompanion(')
+          ..write('userId: $userId, ')
+          ..write('clientId: $clientId, ')
+          ..write('lastIssuedMutationId: $lastIssuedMutationId, ')
+          ..write('committedMutationId: $committedMutationId, ')
+          ..write('acknowledgedMutationId: $acknowledgedMutationId, ')
+          ..write('pullCursor: $pullCursor, ')
+          ..write('bootstrapCompleted: $bootstrapCompleted, ')
+          ..write('firstSyncCompleted: $firstSyncCompleted, ')
+          ..write('initialChoiceDeferred: $initialChoiceDeferred, ')
+          ..write('initialSyncPlanJson: $initialSyncPlanJson, ')
+          ..write('lastSuccessfulSyncAt: $lastSuccessfulSyncAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncMutationsTable extends SyncMutations
+    with TableInfo<$SyncMutationsTable, SyncMutationRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncMutationsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _clientIdMeta = const VerificationMeta(
+    'clientId',
+  );
+  @override
+  late final GeneratedColumn<String> clientId = GeneratedColumn<String>(
+    'client_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mutationIdMeta = const VerificationMeta(
+    'mutationId',
+  );
+  @override
+  late final GeneratedColumn<int> mutationId = GeneratedColumn<int>(
+    'mutation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _naturalKeyMeta = const VerificationMeta(
+    'naturalKey',
+  );
+  @override
+  late final GeneratedColumn<String> naturalKey = GeneratedColumn<String>(
+    'natural_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _actionMeta = const VerificationMeta('action');
+  @override
+  late final GeneratedColumn<String> action = GeneratedColumn<String>(
+    'action',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _baseVersionMeta = const VerificationMeta(
+    'baseVersion',
+  );
+  @override
+  late final GeneratedColumn<int> baseVersion = GeneratedColumn<int>(
+    'base_version',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dataJsonMeta = const VerificationMeta(
+    'dataJson',
+  );
+  @override
+  late final GeneratedColumn<String> dataJson = GeneratedColumn<String>(
+    'data_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _predecessorMutationIdMeta =
+      const VerificationMeta('predecessorMutationId');
+  @override
+  late final GeneratedColumn<int> predecessorMutationId = GeneratedColumn<int>(
+    'predecessor_mutation_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _firstSentAtMeta = const VerificationMeta(
+    'firstSentAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> firstSentAt = GeneratedColumn<DateTime>(
+    'first_sent_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _resultJsonMeta = const VerificationMeta(
+    'resultJson',
+  );
+  @override
+  late final GeneratedColumn<String> resultJson = GeneratedColumn<String>(
+    'result_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    userId,
+    clientId,
+    mutationId,
+    entityType,
+    naturalKey,
+    action,
+    baseVersion,
+    dataJson,
+    predecessorMutationId,
+    createdAt,
+    firstSentAt,
+    resultJson,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_mutations';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncMutationRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('client_id')) {
+      context.handle(
+        _clientIdMeta,
+        clientId.isAcceptableOrUnknown(data['client_id']!, _clientIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_clientIdMeta);
+    }
+    if (data.containsKey('mutation_id')) {
+      context.handle(
+        _mutationIdMeta,
+        mutationId.isAcceptableOrUnknown(data['mutation_id']!, _mutationIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_mutationIdMeta);
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('natural_key')) {
+      context.handle(
+        _naturalKeyMeta,
+        naturalKey.isAcceptableOrUnknown(data['natural_key']!, _naturalKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_naturalKeyMeta);
+    }
+    if (data.containsKey('action')) {
+      context.handle(
+        _actionMeta,
+        action.isAcceptableOrUnknown(data['action']!, _actionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_actionMeta);
+    }
+    if (data.containsKey('base_version')) {
+      context.handle(
+        _baseVersionMeta,
+        baseVersion.isAcceptableOrUnknown(
+          data['base_version']!,
+          _baseVersionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('data_json')) {
+      context.handle(
+        _dataJsonMeta,
+        dataJson.isAcceptableOrUnknown(data['data_json']!, _dataJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dataJsonMeta);
+    }
+    if (data.containsKey('predecessor_mutation_id')) {
+      context.handle(
+        _predecessorMutationIdMeta,
+        predecessorMutationId.isAcceptableOrUnknown(
+          data['predecessor_mutation_id']!,
+          _predecessorMutationIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('first_sent_at')) {
+      context.handle(
+        _firstSentAtMeta,
+        firstSentAt.isAcceptableOrUnknown(
+          data['first_sent_at']!,
+          _firstSentAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('result_json')) {
+      context.handle(
+        _resultJsonMeta,
+        resultJson.isAcceptableOrUnknown(data['result_json']!, _resultJsonMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {userId, clientId, mutationId};
+  @override
+  SyncMutationRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncMutationRow(
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      clientId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}client_id'],
+      )!,
+      mutationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}mutation_id'],
+      )!,
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      naturalKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}natural_key'],
+      )!,
+      action: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}action'],
+      )!,
+      baseVersion: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}base_version'],
+      ),
+      dataJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}data_json'],
+      )!,
+      predecessorMutationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}predecessor_mutation_id'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      firstSentAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}first_sent_at'],
+      ),
+      resultJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}result_json'],
+      ),
+    );
+  }
+
+  @override
+  $SyncMutationsTable createAlias(String alias) {
+    return $SyncMutationsTable(attachedDatabase, alias);
+  }
+}
+
+class SyncMutationRow extends DataClass implements Insertable<SyncMutationRow> {
+  final String userId;
+  final String clientId;
+  final int mutationId;
+  final String entityType;
+  final String naturalKey;
+  final String action;
+  final int? baseVersion;
+  final String dataJson;
+  final int? predecessorMutationId;
+  final DateTime createdAt;
+  final DateTime? firstSentAt;
+  final String? resultJson;
+  const SyncMutationRow({
+    required this.userId,
+    required this.clientId,
+    required this.mutationId,
+    required this.entityType,
+    required this.naturalKey,
+    required this.action,
+    this.baseVersion,
+    required this.dataJson,
+    this.predecessorMutationId,
+    required this.createdAt,
+    this.firstSentAt,
+    this.resultJson,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['user_id'] = Variable<String>(userId);
+    map['client_id'] = Variable<String>(clientId);
+    map['mutation_id'] = Variable<int>(mutationId);
+    map['entity_type'] = Variable<String>(entityType);
+    map['natural_key'] = Variable<String>(naturalKey);
+    map['action'] = Variable<String>(action);
+    if (!nullToAbsent || baseVersion != null) {
+      map['base_version'] = Variable<int>(baseVersion);
+    }
+    map['data_json'] = Variable<String>(dataJson);
+    if (!nullToAbsent || predecessorMutationId != null) {
+      map['predecessor_mutation_id'] = Variable<int>(predecessorMutationId);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || firstSentAt != null) {
+      map['first_sent_at'] = Variable<DateTime>(firstSentAt);
+    }
+    if (!nullToAbsent || resultJson != null) {
+      map['result_json'] = Variable<String>(resultJson);
+    }
+    return map;
+  }
+
+  SyncMutationsCompanion toCompanion(bool nullToAbsent) {
+    return SyncMutationsCompanion(
+      userId: Value(userId),
+      clientId: Value(clientId),
+      mutationId: Value(mutationId),
+      entityType: Value(entityType),
+      naturalKey: Value(naturalKey),
+      action: Value(action),
+      baseVersion: baseVersion == null && nullToAbsent
+          ? const Value.absent()
+          : Value(baseVersion),
+      dataJson: Value(dataJson),
+      predecessorMutationId: predecessorMutationId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(predecessorMutationId),
+      createdAt: Value(createdAt),
+      firstSentAt: firstSentAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(firstSentAt),
+      resultJson: resultJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resultJson),
+    );
+  }
+
+  factory SyncMutationRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncMutationRow(
+      userId: serializer.fromJson<String>(json['userId']),
+      clientId: serializer.fromJson<String>(json['clientId']),
+      mutationId: serializer.fromJson<int>(json['mutationId']),
+      entityType: serializer.fromJson<String>(json['entityType']),
+      naturalKey: serializer.fromJson<String>(json['naturalKey']),
+      action: serializer.fromJson<String>(json['action']),
+      baseVersion: serializer.fromJson<int?>(json['baseVersion']),
+      dataJson: serializer.fromJson<String>(json['dataJson']),
+      predecessorMutationId: serializer.fromJson<int?>(
+        json['predecessorMutationId'],
+      ),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      firstSentAt: serializer.fromJson<DateTime?>(json['firstSentAt']),
+      resultJson: serializer.fromJson<String?>(json['resultJson']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'userId': serializer.toJson<String>(userId),
+      'clientId': serializer.toJson<String>(clientId),
+      'mutationId': serializer.toJson<int>(mutationId),
+      'entityType': serializer.toJson<String>(entityType),
+      'naturalKey': serializer.toJson<String>(naturalKey),
+      'action': serializer.toJson<String>(action),
+      'baseVersion': serializer.toJson<int?>(baseVersion),
+      'dataJson': serializer.toJson<String>(dataJson),
+      'predecessorMutationId': serializer.toJson<int?>(predecessorMutationId),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'firstSentAt': serializer.toJson<DateTime?>(firstSentAt),
+      'resultJson': serializer.toJson<String?>(resultJson),
+    };
+  }
+
+  SyncMutationRow copyWith({
+    String? userId,
+    String? clientId,
+    int? mutationId,
+    String? entityType,
+    String? naturalKey,
+    String? action,
+    Value<int?> baseVersion = const Value.absent(),
+    String? dataJson,
+    Value<int?> predecessorMutationId = const Value.absent(),
+    DateTime? createdAt,
+    Value<DateTime?> firstSentAt = const Value.absent(),
+    Value<String?> resultJson = const Value.absent(),
+  }) => SyncMutationRow(
+    userId: userId ?? this.userId,
+    clientId: clientId ?? this.clientId,
+    mutationId: mutationId ?? this.mutationId,
+    entityType: entityType ?? this.entityType,
+    naturalKey: naturalKey ?? this.naturalKey,
+    action: action ?? this.action,
+    baseVersion: baseVersion.present ? baseVersion.value : this.baseVersion,
+    dataJson: dataJson ?? this.dataJson,
+    predecessorMutationId: predecessorMutationId.present
+        ? predecessorMutationId.value
+        : this.predecessorMutationId,
+    createdAt: createdAt ?? this.createdAt,
+    firstSentAt: firstSentAt.present ? firstSentAt.value : this.firstSentAt,
+    resultJson: resultJson.present ? resultJson.value : this.resultJson,
+  );
+  SyncMutationRow copyWithCompanion(SyncMutationsCompanion data) {
+    return SyncMutationRow(
+      userId: data.userId.present ? data.userId.value : this.userId,
+      clientId: data.clientId.present ? data.clientId.value : this.clientId,
+      mutationId: data.mutationId.present
+          ? data.mutationId.value
+          : this.mutationId,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      naturalKey: data.naturalKey.present
+          ? data.naturalKey.value
+          : this.naturalKey,
+      action: data.action.present ? data.action.value : this.action,
+      baseVersion: data.baseVersion.present
+          ? data.baseVersion.value
+          : this.baseVersion,
+      dataJson: data.dataJson.present ? data.dataJson.value : this.dataJson,
+      predecessorMutationId: data.predecessorMutationId.present
+          ? data.predecessorMutationId.value
+          : this.predecessorMutationId,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      firstSentAt: data.firstSentAt.present
+          ? data.firstSentAt.value
+          : this.firstSentAt,
+      resultJson: data.resultJson.present
+          ? data.resultJson.value
+          : this.resultJson,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncMutationRow(')
+          ..write('userId: $userId, ')
+          ..write('clientId: $clientId, ')
+          ..write('mutationId: $mutationId, ')
+          ..write('entityType: $entityType, ')
+          ..write('naturalKey: $naturalKey, ')
+          ..write('action: $action, ')
+          ..write('baseVersion: $baseVersion, ')
+          ..write('dataJson: $dataJson, ')
+          ..write('predecessorMutationId: $predecessorMutationId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('firstSentAt: $firstSentAt, ')
+          ..write('resultJson: $resultJson')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    userId,
+    clientId,
+    mutationId,
+    entityType,
+    naturalKey,
+    action,
+    baseVersion,
+    dataJson,
+    predecessorMutationId,
+    createdAt,
+    firstSentAt,
+    resultJson,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncMutationRow &&
+          other.userId == this.userId &&
+          other.clientId == this.clientId &&
+          other.mutationId == this.mutationId &&
+          other.entityType == this.entityType &&
+          other.naturalKey == this.naturalKey &&
+          other.action == this.action &&
+          other.baseVersion == this.baseVersion &&
+          other.dataJson == this.dataJson &&
+          other.predecessorMutationId == this.predecessorMutationId &&
+          other.createdAt == this.createdAt &&
+          other.firstSentAt == this.firstSentAt &&
+          other.resultJson == this.resultJson);
+}
+
+class SyncMutationsCompanion extends UpdateCompanion<SyncMutationRow> {
+  final Value<String> userId;
+  final Value<String> clientId;
+  final Value<int> mutationId;
+  final Value<String> entityType;
+  final Value<String> naturalKey;
+  final Value<String> action;
+  final Value<int?> baseVersion;
+  final Value<String> dataJson;
+  final Value<int?> predecessorMutationId;
+  final Value<DateTime> createdAt;
+  final Value<DateTime?> firstSentAt;
+  final Value<String?> resultJson;
+  final Value<int> rowid;
+  const SyncMutationsCompanion({
+    this.userId = const Value.absent(),
+    this.clientId = const Value.absent(),
+    this.mutationId = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.naturalKey = const Value.absent(),
+    this.action = const Value.absent(),
+    this.baseVersion = const Value.absent(),
+    this.dataJson = const Value.absent(),
+    this.predecessorMutationId = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.firstSentAt = const Value.absent(),
+    this.resultJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncMutationsCompanion.insert({
+    required String userId,
+    required String clientId,
+    required int mutationId,
+    required String entityType,
+    required String naturalKey,
+    required String action,
+    this.baseVersion = const Value.absent(),
+    required String dataJson,
+    this.predecessorMutationId = const Value.absent(),
+    required DateTime createdAt,
+    this.firstSentAt = const Value.absent(),
+    this.resultJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : userId = Value(userId),
+       clientId = Value(clientId),
+       mutationId = Value(mutationId),
+       entityType = Value(entityType),
+       naturalKey = Value(naturalKey),
+       action = Value(action),
+       dataJson = Value(dataJson),
+       createdAt = Value(createdAt);
+  static Insertable<SyncMutationRow> custom({
+    Expression<String>? userId,
+    Expression<String>? clientId,
+    Expression<int>? mutationId,
+    Expression<String>? entityType,
+    Expression<String>? naturalKey,
+    Expression<String>? action,
+    Expression<int>? baseVersion,
+    Expression<String>? dataJson,
+    Expression<int>? predecessorMutationId,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? firstSentAt,
+    Expression<String>? resultJson,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (userId != null) 'user_id': userId,
+      if (clientId != null) 'client_id': clientId,
+      if (mutationId != null) 'mutation_id': mutationId,
+      if (entityType != null) 'entity_type': entityType,
+      if (naturalKey != null) 'natural_key': naturalKey,
+      if (action != null) 'action': action,
+      if (baseVersion != null) 'base_version': baseVersion,
+      if (dataJson != null) 'data_json': dataJson,
+      if (predecessorMutationId != null)
+        'predecessor_mutation_id': predecessorMutationId,
+      if (createdAt != null) 'created_at': createdAt,
+      if (firstSentAt != null) 'first_sent_at': firstSentAt,
+      if (resultJson != null) 'result_json': resultJson,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncMutationsCompanion copyWith({
+    Value<String>? userId,
+    Value<String>? clientId,
+    Value<int>? mutationId,
+    Value<String>? entityType,
+    Value<String>? naturalKey,
+    Value<String>? action,
+    Value<int?>? baseVersion,
+    Value<String>? dataJson,
+    Value<int?>? predecessorMutationId,
+    Value<DateTime>? createdAt,
+    Value<DateTime?>? firstSentAt,
+    Value<String?>? resultJson,
+    Value<int>? rowid,
+  }) {
+    return SyncMutationsCompanion(
+      userId: userId ?? this.userId,
+      clientId: clientId ?? this.clientId,
+      mutationId: mutationId ?? this.mutationId,
+      entityType: entityType ?? this.entityType,
+      naturalKey: naturalKey ?? this.naturalKey,
+      action: action ?? this.action,
+      baseVersion: baseVersion ?? this.baseVersion,
+      dataJson: dataJson ?? this.dataJson,
+      predecessorMutationId:
+          predecessorMutationId ?? this.predecessorMutationId,
+      createdAt: createdAt ?? this.createdAt,
+      firstSentAt: firstSentAt ?? this.firstSentAt,
+      resultJson: resultJson ?? this.resultJson,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (clientId.present) {
+      map['client_id'] = Variable<String>(clientId.value);
+    }
+    if (mutationId.present) {
+      map['mutation_id'] = Variable<int>(mutationId.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (naturalKey.present) {
+      map['natural_key'] = Variable<String>(naturalKey.value);
+    }
+    if (action.present) {
+      map['action'] = Variable<String>(action.value);
+    }
+    if (baseVersion.present) {
+      map['base_version'] = Variable<int>(baseVersion.value);
+    }
+    if (dataJson.present) {
+      map['data_json'] = Variable<String>(dataJson.value);
+    }
+    if (predecessorMutationId.present) {
+      map['predecessor_mutation_id'] = Variable<int>(
+        predecessorMutationId.value,
+      );
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (firstSentAt.present) {
+      map['first_sent_at'] = Variable<DateTime>(firstSentAt.value);
+    }
+    if (resultJson.present) {
+      map['result_json'] = Variable<String>(resultJson.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncMutationsCompanion(')
+          ..write('userId: $userId, ')
+          ..write('clientId: $clientId, ')
+          ..write('mutationId: $mutationId, ')
+          ..write('entityType: $entityType, ')
+          ..write('naturalKey: $naturalKey, ')
+          ..write('action: $action, ')
+          ..write('baseVersion: $baseVersion, ')
+          ..write('dataJson: $dataJson, ')
+          ..write('predecessorMutationId: $predecessorMutationId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('firstSentAt: $firstSentAt, ')
+          ..write('resultJson: $resultJson, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncAuthoritativeRecordsTable extends SyncAuthoritativeRecords
+    with TableInfo<$SyncAuthoritativeRecordsTable, SyncAuthoritativeRecordRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncAuthoritativeRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES sync_client_states (user_id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _naturalKeyMeta = const VerificationMeta(
+    'naturalKey',
+  );
+  @override
+  late final GeneratedColumn<String> naturalKey = GeneratedColumn<String>(
+    'natural_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityIdMeta = const VerificationMeta(
+    'entityId',
+  );
+  @override
+  late final GeneratedColumn<String> entityId = GeneratedColumn<String>(
+    'entity_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _serverVersionMeta = const VerificationMeta(
+    'serverVersion',
+  );
+  @override
+  late final GeneratedColumn<int> serverVersion = GeneratedColumn<int>(
+    'server_version',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dataJsonMeta = const VerificationMeta(
+    'dataJson',
+  );
+  @override
+  late final GeneratedColumn<String> dataJson = GeneratedColumn<String>(
+    'data_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta(
+    'deleted',
+  );
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("deleted" IN (0, 1))',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    userId,
+    entityType,
+    naturalKey,
+    entityId,
+    serverVersion,
+    dataJson,
+    deleted,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_authoritative_records';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncAuthoritativeRecordRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('natural_key')) {
+      context.handle(
+        _naturalKeyMeta,
+        naturalKey.isAcceptableOrUnknown(data['natural_key']!, _naturalKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_naturalKeyMeta);
+    }
+    if (data.containsKey('entity_id')) {
+      context.handle(
+        _entityIdMeta,
+        entityId.isAcceptableOrUnknown(data['entity_id']!, _entityIdMeta),
+      );
+    }
+    if (data.containsKey('server_version')) {
+      context.handle(
+        _serverVersionMeta,
+        serverVersion.isAcceptableOrUnknown(
+          data['server_version']!,
+          _serverVersionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_serverVersionMeta);
+    }
+    if (data.containsKey('data_json')) {
+      context.handle(
+        _dataJsonMeta,
+        dataJson.isAcceptableOrUnknown(data['data_json']!, _dataJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dataJsonMeta);
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(
+        _deletedMeta,
+        deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deletedMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {userId, entityType, naturalKey};
+  @override
+  SyncAuthoritativeRecordRow map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncAuthoritativeRecordRow(
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      naturalKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}natural_key'],
+      )!,
+      entityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_id'],
+      ),
+      serverVersion: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}server_version'],
+      )!,
+      dataJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}data_json'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}deleted'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncAuthoritativeRecordsTable createAlias(String alias) {
+    return $SyncAuthoritativeRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class SyncAuthoritativeRecordRow extends DataClass
+    implements Insertable<SyncAuthoritativeRecordRow> {
+  final String userId;
+  final String entityType;
+  final String naturalKey;
+  final String? entityId;
+  final int serverVersion;
+  final String dataJson;
+  final bool deleted;
+  const SyncAuthoritativeRecordRow({
+    required this.userId,
+    required this.entityType,
+    required this.naturalKey,
+    this.entityId,
+    required this.serverVersion,
+    required this.dataJson,
+    required this.deleted,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['user_id'] = Variable<String>(userId);
+    map['entity_type'] = Variable<String>(entityType);
+    map['natural_key'] = Variable<String>(naturalKey);
+    if (!nullToAbsent || entityId != null) {
+      map['entity_id'] = Variable<String>(entityId);
+    }
+    map['server_version'] = Variable<int>(serverVersion);
+    map['data_json'] = Variable<String>(dataJson);
+    map['deleted'] = Variable<bool>(deleted);
+    return map;
+  }
+
+  SyncAuthoritativeRecordsCompanion toCompanion(bool nullToAbsent) {
+    return SyncAuthoritativeRecordsCompanion(
+      userId: Value(userId),
+      entityType: Value(entityType),
+      naturalKey: Value(naturalKey),
+      entityId: entityId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(entityId),
+      serverVersion: Value(serverVersion),
+      dataJson: Value(dataJson),
+      deleted: Value(deleted),
+    );
+  }
+
+  factory SyncAuthoritativeRecordRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncAuthoritativeRecordRow(
+      userId: serializer.fromJson<String>(json['userId']),
+      entityType: serializer.fromJson<String>(json['entityType']),
+      naturalKey: serializer.fromJson<String>(json['naturalKey']),
+      entityId: serializer.fromJson<String?>(json['entityId']),
+      serverVersion: serializer.fromJson<int>(json['serverVersion']),
+      dataJson: serializer.fromJson<String>(json['dataJson']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'userId': serializer.toJson<String>(userId),
+      'entityType': serializer.toJson<String>(entityType),
+      'naturalKey': serializer.toJson<String>(naturalKey),
+      'entityId': serializer.toJson<String?>(entityId),
+      'serverVersion': serializer.toJson<int>(serverVersion),
+      'dataJson': serializer.toJson<String>(dataJson),
+      'deleted': serializer.toJson<bool>(deleted),
+    };
+  }
+
+  SyncAuthoritativeRecordRow copyWith({
+    String? userId,
+    String? entityType,
+    String? naturalKey,
+    Value<String?> entityId = const Value.absent(),
+    int? serverVersion,
+    String? dataJson,
+    bool? deleted,
+  }) => SyncAuthoritativeRecordRow(
+    userId: userId ?? this.userId,
+    entityType: entityType ?? this.entityType,
+    naturalKey: naturalKey ?? this.naturalKey,
+    entityId: entityId.present ? entityId.value : this.entityId,
+    serverVersion: serverVersion ?? this.serverVersion,
+    dataJson: dataJson ?? this.dataJson,
+    deleted: deleted ?? this.deleted,
+  );
+  SyncAuthoritativeRecordRow copyWithCompanion(
+    SyncAuthoritativeRecordsCompanion data,
+  ) {
+    return SyncAuthoritativeRecordRow(
+      userId: data.userId.present ? data.userId.value : this.userId,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      naturalKey: data.naturalKey.present
+          ? data.naturalKey.value
+          : this.naturalKey,
+      entityId: data.entityId.present ? data.entityId.value : this.entityId,
+      serverVersion: data.serverVersion.present
+          ? data.serverVersion.value
+          : this.serverVersion,
+      dataJson: data.dataJson.present ? data.dataJson.value : this.dataJson,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncAuthoritativeRecordRow(')
+          ..write('userId: $userId, ')
+          ..write('entityType: $entityType, ')
+          ..write('naturalKey: $naturalKey, ')
+          ..write('entityId: $entityId, ')
+          ..write('serverVersion: $serverVersion, ')
+          ..write('dataJson: $dataJson, ')
+          ..write('deleted: $deleted')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    userId,
+    entityType,
+    naturalKey,
+    entityId,
+    serverVersion,
+    dataJson,
+    deleted,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncAuthoritativeRecordRow &&
+          other.userId == this.userId &&
+          other.entityType == this.entityType &&
+          other.naturalKey == this.naturalKey &&
+          other.entityId == this.entityId &&
+          other.serverVersion == this.serverVersion &&
+          other.dataJson == this.dataJson &&
+          other.deleted == this.deleted);
+}
+
+class SyncAuthoritativeRecordsCompanion
+    extends UpdateCompanion<SyncAuthoritativeRecordRow> {
+  final Value<String> userId;
+  final Value<String> entityType;
+  final Value<String> naturalKey;
+  final Value<String?> entityId;
+  final Value<int> serverVersion;
+  final Value<String> dataJson;
+  final Value<bool> deleted;
+  final Value<int> rowid;
+  const SyncAuthoritativeRecordsCompanion({
+    this.userId = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.naturalKey = const Value.absent(),
+    this.entityId = const Value.absent(),
+    this.serverVersion = const Value.absent(),
+    this.dataJson = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncAuthoritativeRecordsCompanion.insert({
+    required String userId,
+    required String entityType,
+    required String naturalKey,
+    this.entityId = const Value.absent(),
+    required int serverVersion,
+    required String dataJson,
+    required bool deleted,
+    this.rowid = const Value.absent(),
+  }) : userId = Value(userId),
+       entityType = Value(entityType),
+       naturalKey = Value(naturalKey),
+       serverVersion = Value(serverVersion),
+       dataJson = Value(dataJson),
+       deleted = Value(deleted);
+  static Insertable<SyncAuthoritativeRecordRow> custom({
+    Expression<String>? userId,
+    Expression<String>? entityType,
+    Expression<String>? naturalKey,
+    Expression<String>? entityId,
+    Expression<int>? serverVersion,
+    Expression<String>? dataJson,
+    Expression<bool>? deleted,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (userId != null) 'user_id': userId,
+      if (entityType != null) 'entity_type': entityType,
+      if (naturalKey != null) 'natural_key': naturalKey,
+      if (entityId != null) 'entity_id': entityId,
+      if (serverVersion != null) 'server_version': serverVersion,
+      if (dataJson != null) 'data_json': dataJson,
+      if (deleted != null) 'deleted': deleted,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncAuthoritativeRecordsCompanion copyWith({
+    Value<String>? userId,
+    Value<String>? entityType,
+    Value<String>? naturalKey,
+    Value<String?>? entityId,
+    Value<int>? serverVersion,
+    Value<String>? dataJson,
+    Value<bool>? deleted,
+    Value<int>? rowid,
+  }) {
+    return SyncAuthoritativeRecordsCompanion(
+      userId: userId ?? this.userId,
+      entityType: entityType ?? this.entityType,
+      naturalKey: naturalKey ?? this.naturalKey,
+      entityId: entityId ?? this.entityId,
+      serverVersion: serverVersion ?? this.serverVersion,
+      dataJson: dataJson ?? this.dataJson,
+      deleted: deleted ?? this.deleted,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (naturalKey.present) {
+      map['natural_key'] = Variable<String>(naturalKey.value);
+    }
+    if (entityId.present) {
+      map['entity_id'] = Variable<String>(entityId.value);
+    }
+    if (serverVersion.present) {
+      map['server_version'] = Variable<int>(serverVersion.value);
+    }
+    if (dataJson.present) {
+      map['data_json'] = Variable<String>(dataJson.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncAuthoritativeRecordsCompanion(')
+          ..write('userId: $userId, ')
+          ..write('entityType: $entityType, ')
+          ..write('naturalKey: $naturalKey, ')
+          ..write('entityId: $entityId, ')
+          ..write('serverVersion: $serverVersion, ')
+          ..write('dataJson: $dataJson, ')
+          ..write('deleted: $deleted, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -16279,7 +18472,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $DailyStudyRecordsTable(this);
   late final $DailyStageStudyRecordsTable dailyStageStudyRecords =
       $DailyStageStudyRecordsTable(this);
-  late final $TtsCacheTable ttsCache = $TtsCacheTable(this);
+  late final $StudyTimeOwnerRecordsTable studyTimeOwnerRecords =
+      $StudyTimeOwnerRecordsTable(this);
   late final $DictionaryCacheTable dictionaryCache = $DictionaryCacheTable(
     this,
   );
@@ -16295,6 +18489,12 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $MemoryReviewQueueEntriesTable(this);
   late final $VideoSubtitleMasksTable videoSubtitleMasks =
       $VideoSubtitleMasksTable(this);
+  late final $SyncClientStatesTable syncClientStates = $SyncClientStatesTable(
+    this,
+  );
+  late final $SyncMutationsTable syncMutations = $SyncMutationsTable(this);
+  late final $SyncAuthoritativeRecordsTable syncAuthoritativeRecords =
+      $SyncAuthoritativeRecordsTable(this);
   late final AudioItemDao audioItemDao = AudioItemDao(this as AppDatabase);
   late final CollectionDao collectionDao = CollectionDao(this as AppDatabase);
   late final BookmarkDao bookmarkDao = BookmarkDao(this as AppDatabase);
@@ -16326,7 +18526,6 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final StudyStatisticsDao studyStatisticsDao = StudyStatisticsDao(
     this as AppDatabase,
   );
-  late final TtsCacheDao ttsCacheDao = TtsCacheDao(this as AppDatabase);
   late final DictionaryCacheDao dictionaryCacheDao = DictionaryCacheDao(
     this as AppDatabase,
   );
@@ -16362,13 +18561,16 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     learnedWordForms,
     dailyStudyRecords,
     dailyStageStudyRecords,
-    ttsCache,
+    studyTimeOwnerRecords,
     dictionaryCache,
     lookupHistories,
     memorySchedules,
     memoryReviewEvents,
     memoryReviewQueueEntries,
     videoSubtitleMasks,
+    syncClientStates,
+    syncMutations,
+    syncAuthoritativeRecords,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -16455,6 +18657,15 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('video_subtitle_masks', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'sync_client_states',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [
+        TableUpdate('sync_authoritative_records', kind: UpdateKind.delete),
+      ],
     ),
   ]);
 }
@@ -18123,6 +20334,9 @@ typedef $$CollectionsTableCreateCompanionBuilder =
       Value<int> syncStatus,
       Value<String> source,
       Value<String?> remoteId,
+      Value<String?> syncOwnerUserId,
+      Value<bool> communityContentPending,
+      Value<String> itemOrderMode,
       Value<String?> coverUrl,
       Value<String?> coverUrlChina,
       Value<String?> localCoverPath,
@@ -18132,6 +20346,9 @@ typedef $$CollectionsTableCreateCompanionBuilder =
       Value<DateTime?> deprecatedAt,
       Value<String?> podcastInputUrl,
       Value<String?> podcastFeedUrl,
+      Value<String?> cloudProvider,
+      Value<String?> cloudAccountId,
+      Value<String?> cloudFolderPath,
       Value<String?> podcastMetaJson,
       Value<DateTime?> podcastLastRefreshedAt,
       Value<String?> podcastLastRefreshError,
@@ -18148,6 +20365,9 @@ typedef $$CollectionsTableUpdateCompanionBuilder =
       Value<int> syncStatus,
       Value<String> source,
       Value<String?> remoteId,
+      Value<String?> syncOwnerUserId,
+      Value<bool> communityContentPending,
+      Value<String> itemOrderMode,
       Value<String?> coverUrl,
       Value<String?> coverUrlChina,
       Value<String?> localCoverPath,
@@ -18157,6 +20377,9 @@ typedef $$CollectionsTableUpdateCompanionBuilder =
       Value<DateTime?> deprecatedAt,
       Value<String?> podcastInputUrl,
       Value<String?> podcastFeedUrl,
+      Value<String?> cloudProvider,
+      Value<String?> cloudAccountId,
+      Value<String?> cloudFolderPath,
       Value<String?> podcastMetaJson,
       Value<DateTime?> podcastLastRefreshedAt,
       Value<String?> podcastLastRefreshError,
@@ -18247,6 +20470,21 @@ class $$CollectionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncOwnerUserId => $composableBuilder(
+    column: $table.syncOwnerUserId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get communityContentPending => $composableBuilder(
+    column: $table.communityContentPending,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemOrderMode => $composableBuilder(
+    column: $table.itemOrderMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get coverUrl => $composableBuilder(
     column: $table.coverUrl,
     builder: (column) => ColumnFilters(column),
@@ -18289,6 +20527,21 @@ class $$CollectionsTableFilterComposer
 
   ColumnFilters<String> get podcastFeedUrl => $composableBuilder(
     column: $table.podcastFeedUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cloudProvider => $composableBuilder(
+    column: $table.cloudProvider,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cloudAccountId => $composableBuilder(
+    column: $table.cloudAccountId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cloudFolderPath => $composableBuilder(
+    column: $table.cloudFolderPath,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18387,6 +20640,21 @@ class $$CollectionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOwnerUserId => $composableBuilder(
+    column: $table.syncOwnerUserId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get communityContentPending => $composableBuilder(
+    column: $table.communityContentPending,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get itemOrderMode => $composableBuilder(
+    column: $table.itemOrderMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get coverUrl => $composableBuilder(
     column: $table.coverUrl,
     builder: (column) => ColumnOrderings(column),
@@ -18429,6 +20697,21 @@ class $$CollectionsTableOrderingComposer
 
   ColumnOrderings<String> get podcastFeedUrl => $composableBuilder(
     column: $table.podcastFeedUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cloudProvider => $composableBuilder(
+    column: $table.cloudProvider,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cloudAccountId => $composableBuilder(
+    column: $table.cloudAccountId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cloudFolderPath => $composableBuilder(
+    column: $table.cloudFolderPath,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -18488,6 +20771,21 @@ class $$CollectionsTableAnnotationComposer
   GeneratedColumn<String> get remoteId =>
       $composableBuilder(column: $table.remoteId, builder: (column) => column);
 
+  GeneratedColumn<String> get syncOwnerUserId => $composableBuilder(
+    column: $table.syncOwnerUserId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get communityContentPending => $composableBuilder(
+    column: $table.communityContentPending,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get itemOrderMode => $composableBuilder(
+    column: $table.itemOrderMode,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get coverUrl =>
       $composableBuilder(column: $table.coverUrl, builder: (column) => column);
 
@@ -18528,6 +20826,21 @@ class $$CollectionsTableAnnotationComposer
 
   GeneratedColumn<String> get podcastFeedUrl => $composableBuilder(
     column: $table.podcastFeedUrl,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get cloudProvider => $composableBuilder(
+    column: $table.cloudProvider,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get cloudAccountId => $composableBuilder(
+    column: $table.cloudAccountId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get cloudFolderPath => $composableBuilder(
+    column: $table.cloudFolderPath,
     builder: (column) => column,
   );
 
@@ -18610,6 +20923,9 @@ class $$CollectionsTableTableManager
                 Value<int> syncStatus = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<String?> remoteId = const Value.absent(),
+                Value<String?> syncOwnerUserId = const Value.absent(),
+                Value<bool> communityContentPending = const Value.absent(),
+                Value<String> itemOrderMode = const Value.absent(),
                 Value<String?> coverUrl = const Value.absent(),
                 Value<String?> coverUrlChina = const Value.absent(),
                 Value<String?> localCoverPath = const Value.absent(),
@@ -18619,6 +20935,9 @@ class $$CollectionsTableTableManager
                 Value<DateTime?> deprecatedAt = const Value.absent(),
                 Value<String?> podcastInputUrl = const Value.absent(),
                 Value<String?> podcastFeedUrl = const Value.absent(),
+                Value<String?> cloudProvider = const Value.absent(),
+                Value<String?> cloudAccountId = const Value.absent(),
+                Value<String?> cloudFolderPath = const Value.absent(),
                 Value<String?> podcastMetaJson = const Value.absent(),
                 Value<DateTime?> podcastLastRefreshedAt = const Value.absent(),
                 Value<String?> podcastLastRefreshError = const Value.absent(),
@@ -18633,6 +20952,9 @@ class $$CollectionsTableTableManager
                 syncStatus: syncStatus,
                 source: source,
                 remoteId: remoteId,
+                syncOwnerUserId: syncOwnerUserId,
+                communityContentPending: communityContentPending,
+                itemOrderMode: itemOrderMode,
                 coverUrl: coverUrl,
                 coverUrlChina: coverUrlChina,
                 localCoverPath: localCoverPath,
@@ -18642,6 +20964,9 @@ class $$CollectionsTableTableManager
                 deprecatedAt: deprecatedAt,
                 podcastInputUrl: podcastInputUrl,
                 podcastFeedUrl: podcastFeedUrl,
+                cloudProvider: cloudProvider,
+                cloudAccountId: cloudAccountId,
+                cloudFolderPath: cloudFolderPath,
                 podcastMetaJson: podcastMetaJson,
                 podcastLastRefreshedAt: podcastLastRefreshedAt,
                 podcastLastRefreshError: podcastLastRefreshError,
@@ -18658,6 +20983,9 @@ class $$CollectionsTableTableManager
                 Value<int> syncStatus = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<String?> remoteId = const Value.absent(),
+                Value<String?> syncOwnerUserId = const Value.absent(),
+                Value<bool> communityContentPending = const Value.absent(),
+                Value<String> itemOrderMode = const Value.absent(),
                 Value<String?> coverUrl = const Value.absent(),
                 Value<String?> coverUrlChina = const Value.absent(),
                 Value<String?> localCoverPath = const Value.absent(),
@@ -18667,6 +20995,9 @@ class $$CollectionsTableTableManager
                 Value<DateTime?> deprecatedAt = const Value.absent(),
                 Value<String?> podcastInputUrl = const Value.absent(),
                 Value<String?> podcastFeedUrl = const Value.absent(),
+                Value<String?> cloudProvider = const Value.absent(),
+                Value<String?> cloudAccountId = const Value.absent(),
+                Value<String?> cloudFolderPath = const Value.absent(),
                 Value<String?> podcastMetaJson = const Value.absent(),
                 Value<DateTime?> podcastLastRefreshedAt = const Value.absent(),
                 Value<String?> podcastLastRefreshError = const Value.absent(),
@@ -18681,6 +21012,9 @@ class $$CollectionsTableTableManager
                 syncStatus: syncStatus,
                 source: source,
                 remoteId: remoteId,
+                syncOwnerUserId: syncOwnerUserId,
+                communityContentPending: communityContentPending,
+                itemOrderMode: itemOrderMode,
                 coverUrl: coverUrl,
                 coverUrlChina: coverUrlChina,
                 localCoverPath: localCoverPath,
@@ -18690,6 +21024,9 @@ class $$CollectionsTableTableManager
                 deprecatedAt: deprecatedAt,
                 podcastInputUrl: podcastInputUrl,
                 podcastFeedUrl: podcastFeedUrl,
+                cloudProvider: cloudProvider,
+                cloudAccountId: cloudAccountId,
+                cloudFolderPath: cloudFolderPath,
                 podcastMetaJson: podcastMetaJson,
                 podcastLastRefreshedAt: podcastLastRefreshedAt,
                 podcastLastRefreshError: podcastLastRefreshError,
@@ -22046,6 +24383,7 @@ typedef $$SavedWordsTableCreateCompanionBuilder = SavedWordsCompanion Function({
   Value<int> id,
   required String word,
   Value<String?> memorySubjectId,
+  Value<String?> displayText,
   Value<String?> audioItemId,
   Value<String?> sentenceText,
   Value<int?> sentenceStartMs,
@@ -22063,6 +24401,7 @@ typedef $$SavedWordsTableUpdateCompanionBuilder = SavedWordsCompanion Function({
   Value<int> id,
   Value<String> word,
   Value<String?> memorySubjectId,
+  Value<String?> displayText,
   Value<String?> audioItemId,
   Value<String?> sentenceText,
   Value<int?> sentenceStartMs,
@@ -22120,6 +24459,11 @@ class $$SavedWordsTableFilterComposer
 
   ColumnFilters<String> get memorySubjectId => $composableBuilder(
     column: $table.memorySubjectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get displayText => $composableBuilder(
+    column: $table.displayText,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -22226,6 +24570,11 @@ class $$SavedWordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get displayText => $composableBuilder(
+    column: $table.displayText,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get sentenceText => $composableBuilder(
     column: $table.sentenceText,
     builder: (column) => ColumnOrderings(column),
@@ -22322,6 +24671,11 @@ class $$SavedWordsTableAnnotationComposer
 
   GeneratedColumn<String> get memorySubjectId => $composableBuilder(
     column: $table.memorySubjectId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get displayText => $composableBuilder(
+    column: $table.displayText,
     builder: (column) => column,
   );
 
@@ -22429,6 +24783,7 @@ class $$SavedWordsTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<String> word = const Value.absent(),
                 Value<String?> memorySubjectId = const Value.absent(),
+                Value<String?> displayText = const Value.absent(),
                 Value<String?> audioItemId = const Value.absent(),
                 Value<String?> sentenceText = const Value.absent(),
                 Value<int?> sentenceStartMs = const Value.absent(),
@@ -22445,6 +24800,7 @@ class $$SavedWordsTableTableManager
                 id: id,
                 word: word,
                 memorySubjectId: memorySubjectId,
+                displayText: displayText,
                 audioItemId: audioItemId,
                 sentenceText: sentenceText,
                 sentenceStartMs: sentenceStartMs,
@@ -22463,6 +24819,7 @@ class $$SavedWordsTableTableManager
                 Value<int> id = const Value.absent(),
                 required String word,
                 Value<String?> memorySubjectId = const Value.absent(),
+                Value<String?> displayText = const Value.absent(),
                 Value<String?> audioItemId = const Value.absent(),
                 Value<String?> sentenceText = const Value.absent(),
                 Value<int?> sentenceStartMs = const Value.absent(),
@@ -22479,6 +24836,7 @@ class $$SavedWordsTableTableManager
                 id: id,
                 word: word,
                 memorySubjectId: memorySubjectId,
+                displayText: displayText,
                 audioItemId: audioItemId,
                 sentenceText: sentenceText,
                 sentenceStartMs: sentenceStartMs,
@@ -23327,6 +25685,7 @@ typedef $$DailyStudyRecordsTableCreateCompanionBuilder =
       Value<int> studyTimeMilliseconds,
       Value<int> inputWords,
       Value<int> outputWords,
+      Value<int> newWords,
       Value<int> inputTimeSeconds,
       Value<int> inputTimeMilliseconds,
       Value<int> outputTimeSeconds,
@@ -23341,6 +25700,7 @@ typedef $$DailyStudyRecordsTableUpdateCompanionBuilder =
       Value<int> studyTimeMilliseconds,
       Value<int> inputWords,
       Value<int> outputWords,
+      Value<int> newWords,
       Value<int> inputTimeSeconds,
       Value<int> inputTimeMilliseconds,
       Value<int> outputTimeSeconds,
@@ -23384,6 +25744,11 @@ class $$DailyStudyRecordsTableFilterComposer
 
   ColumnFilters<int> get outputWords => $composableBuilder(
     column: $table.outputWords,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get newWords => $composableBuilder(
+    column: $table.newWords,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -23452,6 +25817,11 @@ class $$DailyStudyRecordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get newWords => $composableBuilder(
+    column: $table.newWords,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get inputTimeSeconds => $composableBuilder(
     column: $table.inputTimeSeconds,
     builder: (column) => ColumnOrderings(column),
@@ -23512,6 +25882,9 @@ class $$DailyStudyRecordsTableAnnotationComposer
     column: $table.outputWords,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get newWords =>
+      $composableBuilder(column: $table.newWords, builder: (column) => column);
 
   GeneratedColumn<int> get inputTimeSeconds => $composableBuilder(
     column: $table.inputTimeSeconds,
@@ -23585,6 +25958,7 @@ class $$DailyStudyRecordsTableTableManager
                 Value<int> studyTimeMilliseconds = const Value.absent(),
                 Value<int> inputWords = const Value.absent(),
                 Value<int> outputWords = const Value.absent(),
+                Value<int> newWords = const Value.absent(),
                 Value<int> inputTimeSeconds = const Value.absent(),
                 Value<int> inputTimeMilliseconds = const Value.absent(),
                 Value<int> outputTimeSeconds = const Value.absent(),
@@ -23597,6 +25971,7 @@ class $$DailyStudyRecordsTableTableManager
                 studyTimeMilliseconds: studyTimeMilliseconds,
                 inputWords: inputWords,
                 outputWords: outputWords,
+                newWords: newWords,
                 inputTimeSeconds: inputTimeSeconds,
                 inputTimeMilliseconds: inputTimeMilliseconds,
                 outputTimeSeconds: outputTimeSeconds,
@@ -23611,6 +25986,7 @@ class $$DailyStudyRecordsTableTableManager
                 Value<int> studyTimeMilliseconds = const Value.absent(),
                 Value<int> inputWords = const Value.absent(),
                 Value<int> outputWords = const Value.absent(),
+                Value<int> newWords = const Value.absent(),
                 Value<int> inputTimeSeconds = const Value.absent(),
                 Value<int> inputTimeMilliseconds = const Value.absent(),
                 Value<int> outputTimeSeconds = const Value.absent(),
@@ -23623,6 +25999,7 @@ class $$DailyStudyRecordsTableTableManager
                 studyTimeMilliseconds: studyTimeMilliseconds,
                 inputWords: inputWords,
                 outputWords: outputWords,
+                newWords: newWords,
                 inputTimeSeconds: inputTimeSeconds,
                 inputTimeMilliseconds: inputTimeMilliseconds,
                 outputTimeSeconds: outputTimeSeconds,
@@ -23981,378 +26358,294 @@ typedef $$DailyStageStudyRecordsTableProcessedTableManager =
       DailyStageStudyRecord,
       PrefetchHooks Function()
     >;
-typedef $$TtsCacheTableCreateCompanionBuilder = TtsCacheCompanion Function({
-  Value<int> id,
-  required String cacheKey,
-  required String textHash,
-  required String sourceText,
-  required String engine,
-  required String voice,
-  required String languageCode,
-  required double speed,
-  required String format,
-  required String filePath,
-  required int fileSize,
-  required DateTime createdAt,
-  required DateTime lastAccessedAt,
-  Value<DateTime?> expiresAt,
-  Value<bool> isPinned,
-});
-typedef $$TtsCacheTableUpdateCompanionBuilder = TtsCacheCompanion Function({
-  Value<int> id,
-  Value<String> cacheKey,
-  Value<String> textHash,
-  Value<String> sourceText,
-  Value<String> engine,
-  Value<String> voice,
-  Value<String> languageCode,
-  Value<double> speed,
-  Value<String> format,
-  Value<String> filePath,
-  Value<int> fileSize,
-  Value<DateTime> createdAt,
-  Value<DateTime> lastAccessedAt,
-  Value<DateTime?> expiresAt,
-  Value<bool> isPinned,
-});
+typedef $$StudyTimeOwnerRecordsTableCreateCompanionBuilder =
+    StudyTimeOwnerRecordsCompanion Function({
+      required String ownerId,
+      required DateTime date,
+      required String stage,
+      Value<int> studyTimeMilliseconds,
+      Value<int> inputTimeMilliseconds,
+      Value<int> outputTimeMilliseconds,
+      Value<int> inputWords,
+      Value<int> outputWords,
+      Value<int> newWords,
+      Value<int> rowid,
+    });
+typedef $$StudyTimeOwnerRecordsTableUpdateCompanionBuilder =
+    StudyTimeOwnerRecordsCompanion Function({
+      Value<String> ownerId,
+      Value<DateTime> date,
+      Value<String> stage,
+      Value<int> studyTimeMilliseconds,
+      Value<int> inputTimeMilliseconds,
+      Value<int> outputTimeMilliseconds,
+      Value<int> inputWords,
+      Value<int> outputWords,
+      Value<int> newWords,
+      Value<int> rowid,
+    });
 
-class $$TtsCacheTableFilterComposer
-    extends Composer<_$AppDatabase, $TtsCacheTable> {
-  $$TtsCacheTableFilterComposer({
+class $$StudyTimeOwnerRecordsTableFilterComposer
+    extends Composer<_$AppDatabase, $StudyTimeOwnerRecordsTable> {
+  $$StudyTimeOwnerRecordsTableFilterComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
-  ColumnFilters<int> get id => $composableBuilder(
-    column: $table.id,
+  ColumnFilters<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get cacheKey => $composableBuilder(
-    column: $table.cacheKey,
+  ColumnFilters<DateTime> get date => $composableBuilder(
+    column: $table.date,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get textHash => $composableBuilder(
-    column: $table.textHash,
+  ColumnFilters<String> get stage => $composableBuilder(
+    column: $table.stage,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get sourceText => $composableBuilder(
-    column: $table.sourceText,
+  ColumnFilters<int> get studyTimeMilliseconds => $composableBuilder(
+    column: $table.studyTimeMilliseconds,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get engine => $composableBuilder(
-    column: $table.engine,
+  ColumnFilters<int> get inputTimeMilliseconds => $composableBuilder(
+    column: $table.inputTimeMilliseconds,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get voice => $composableBuilder(
-    column: $table.voice,
+  ColumnFilters<int> get outputTimeMilliseconds => $composableBuilder(
+    column: $table.outputTimeMilliseconds,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get languageCode => $composableBuilder(
-    column: $table.languageCode,
+  ColumnFilters<int> get inputWords => $composableBuilder(
+    column: $table.inputWords,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<double> get speed => $composableBuilder(
-    column: $table.speed,
+  ColumnFilters<int> get outputWords => $composableBuilder(
+    column: $table.outputWords,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get format => $composableBuilder(
-    column: $table.format,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get filePath => $composableBuilder(
-    column: $table.filePath,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get fileSize => $composableBuilder(
-    column: $table.fileSize,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<DateTime> get createdAt => $composableBuilder(
-    column: $table.createdAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<DateTime> get lastAccessedAt => $composableBuilder(
-    column: $table.lastAccessedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<DateTime> get expiresAt => $composableBuilder(
-    column: $table.expiresAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get isPinned => $composableBuilder(
-    column: $table.isPinned,
+  ColumnFilters<int> get newWords => $composableBuilder(
+    column: $table.newWords,
     builder: (column) => ColumnFilters(column),
   );
 }
 
-class $$TtsCacheTableOrderingComposer
-    extends Composer<_$AppDatabase, $TtsCacheTable> {
-  $$TtsCacheTableOrderingComposer({
+class $$StudyTimeOwnerRecordsTableOrderingComposer
+    extends Composer<_$AppDatabase, $StudyTimeOwnerRecordsTable> {
+  $$StudyTimeOwnerRecordsTableOrderingComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
-  ColumnOrderings<int> get id => $composableBuilder(
-    column: $table.id,
+  ColumnOrderings<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get cacheKey => $composableBuilder(
-    column: $table.cacheKey,
+  ColumnOrderings<DateTime> get date => $composableBuilder(
+    column: $table.date,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get textHash => $composableBuilder(
-    column: $table.textHash,
+  ColumnOrderings<String> get stage => $composableBuilder(
+    column: $table.stage,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get sourceText => $composableBuilder(
-    column: $table.sourceText,
+  ColumnOrderings<int> get studyTimeMilliseconds => $composableBuilder(
+    column: $table.studyTimeMilliseconds,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get engine => $composableBuilder(
-    column: $table.engine,
+  ColumnOrderings<int> get inputTimeMilliseconds => $composableBuilder(
+    column: $table.inputTimeMilliseconds,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get voice => $composableBuilder(
-    column: $table.voice,
+  ColumnOrderings<int> get outputTimeMilliseconds => $composableBuilder(
+    column: $table.outputTimeMilliseconds,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get languageCode => $composableBuilder(
-    column: $table.languageCode,
+  ColumnOrderings<int> get inputWords => $composableBuilder(
+    column: $table.inputWords,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<double> get speed => $composableBuilder(
-    column: $table.speed,
+  ColumnOrderings<int> get outputWords => $composableBuilder(
+    column: $table.outputWords,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get format => $composableBuilder(
-    column: $table.format,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get filePath => $composableBuilder(
-    column: $table.filePath,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get fileSize => $composableBuilder(
-    column: $table.fileSize,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-    column: $table.createdAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<DateTime> get lastAccessedAt => $composableBuilder(
-    column: $table.lastAccessedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<DateTime> get expiresAt => $composableBuilder(
-    column: $table.expiresAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get isPinned => $composableBuilder(
-    column: $table.isPinned,
+  ColumnOrderings<int> get newWords => $composableBuilder(
+    column: $table.newWords,
     builder: (column) => ColumnOrderings(column),
   );
 }
 
-class $$TtsCacheTableAnnotationComposer
-    extends Composer<_$AppDatabase, $TtsCacheTable> {
-  $$TtsCacheTableAnnotationComposer({
+class $$StudyTimeOwnerRecordsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $StudyTimeOwnerRecordsTable> {
+  $$StudyTimeOwnerRecordsTableAnnotationComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
-  GeneratedColumn<int> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
+  GeneratedColumn<String> get ownerId =>
+      $composableBuilder(column: $table.ownerId, builder: (column) => column);
 
-  GeneratedColumn<String> get cacheKey =>
-      $composableBuilder(column: $table.cacheKey, builder: (column) => column);
+  GeneratedColumn<DateTime> get date =>
+      $composableBuilder(column: $table.date, builder: (column) => column);
 
-  GeneratedColumn<String> get textHash =>
-      $composableBuilder(column: $table.textHash, builder: (column) => column);
+  GeneratedColumn<String> get stage =>
+      $composableBuilder(column: $table.stage, builder: (column) => column);
 
-  GeneratedColumn<String> get sourceText => $composableBuilder(
-    column: $table.sourceText,
+  GeneratedColumn<int> get studyTimeMilliseconds => $composableBuilder(
+    column: $table.studyTimeMilliseconds,
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get engine =>
-      $composableBuilder(column: $table.engine, builder: (column) => column);
-
-  GeneratedColumn<String> get voice =>
-      $composableBuilder(column: $table.voice, builder: (column) => column);
-
-  GeneratedColumn<String> get languageCode => $composableBuilder(
-    column: $table.languageCode,
+  GeneratedColumn<int> get inputTimeMilliseconds => $composableBuilder(
+    column: $table.inputTimeMilliseconds,
     builder: (column) => column,
   );
 
-  GeneratedColumn<double> get speed =>
-      $composableBuilder(column: $table.speed, builder: (column) => column);
-
-  GeneratedColumn<String> get format =>
-      $composableBuilder(column: $table.format, builder: (column) => column);
-
-  GeneratedColumn<String> get filePath =>
-      $composableBuilder(column: $table.filePath, builder: (column) => column);
-
-  GeneratedColumn<int> get fileSize =>
-      $composableBuilder(column: $table.fileSize, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get createdAt =>
-      $composableBuilder(column: $table.createdAt, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get lastAccessedAt => $composableBuilder(
-    column: $table.lastAccessedAt,
+  GeneratedColumn<int> get outputTimeMilliseconds => $composableBuilder(
+    column: $table.outputTimeMilliseconds,
     builder: (column) => column,
   );
 
-  GeneratedColumn<DateTime> get expiresAt =>
-      $composableBuilder(column: $table.expiresAt, builder: (column) => column);
+  GeneratedColumn<int> get inputWords => $composableBuilder(
+    column: $table.inputWords,
+    builder: (column) => column,
+  );
 
-  GeneratedColumn<bool> get isPinned =>
-      $composableBuilder(column: $table.isPinned, builder: (column) => column);
+  GeneratedColumn<int> get outputWords => $composableBuilder(
+    column: $table.outputWords,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get newWords =>
+      $composableBuilder(column: $table.newWords, builder: (column) => column);
 }
 
-class $$TtsCacheTableTableManager
+class $$StudyTimeOwnerRecordsTableTableManager
     extends
         RootTableManager<
           _$AppDatabase,
-          $TtsCacheTable,
-          TtsCacheData,
-          $$TtsCacheTableFilterComposer,
-          $$TtsCacheTableOrderingComposer,
-          $$TtsCacheTableAnnotationComposer,
-          $$TtsCacheTableCreateCompanionBuilder,
-          $$TtsCacheTableUpdateCompanionBuilder,
+          $StudyTimeOwnerRecordsTable,
+          StudyTimeOwnerRecord,
+          $$StudyTimeOwnerRecordsTableFilterComposer,
+          $$StudyTimeOwnerRecordsTableOrderingComposer,
+          $$StudyTimeOwnerRecordsTableAnnotationComposer,
+          $$StudyTimeOwnerRecordsTableCreateCompanionBuilder,
+          $$StudyTimeOwnerRecordsTableUpdateCompanionBuilder,
           (
-            TtsCacheData,
-            BaseReferences<_$AppDatabase, $TtsCacheTable, TtsCacheData>,
+            StudyTimeOwnerRecord,
+            BaseReferences<
+              _$AppDatabase,
+              $StudyTimeOwnerRecordsTable,
+              StudyTimeOwnerRecord
+            >,
           ),
-          TtsCacheData,
+          StudyTimeOwnerRecord,
           PrefetchHooks Function()
         > {
-  $$TtsCacheTableTableManager(_$AppDatabase db, $TtsCacheTable table)
-    : super(
+  $$StudyTimeOwnerRecordsTableTableManager(
+    _$AppDatabase db,
+    $StudyTimeOwnerRecordsTable table,
+  ) : super(
         TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
-              $$TtsCacheTableFilterComposer($db: db, $table: table),
+              $$StudyTimeOwnerRecordsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
           createOrderingComposer: () =>
-              $$TtsCacheTableOrderingComposer($db: db, $table: table),
+              $$StudyTimeOwnerRecordsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
           createComputedFieldComposer: () =>
-              $$TtsCacheTableAnnotationComposer($db: db, $table: table),
+              $$StudyTimeOwnerRecordsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
           updateCompanionCallback:
               ({
-                Value<int> id = const Value.absent(),
-                Value<String> cacheKey = const Value.absent(),
-                Value<String> textHash = const Value.absent(),
-                Value<String> sourceText = const Value.absent(),
-                Value<String> engine = const Value.absent(),
-                Value<String> voice = const Value.absent(),
-                Value<String> languageCode = const Value.absent(),
-                Value<double> speed = const Value.absent(),
-                Value<String> format = const Value.absent(),
-                Value<String> filePath = const Value.absent(),
-                Value<int> fileSize = const Value.absent(),
-                Value<DateTime> createdAt = const Value.absent(),
-                Value<DateTime> lastAccessedAt = const Value.absent(),
-                Value<DateTime?> expiresAt = const Value.absent(),
-                Value<bool> isPinned = const Value.absent(),
-              }) => TtsCacheCompanion(
-                id: id,
-                cacheKey: cacheKey,
-                textHash: textHash,
-                sourceText: sourceText,
-                engine: engine,
-                voice: voice,
-                languageCode: languageCode,
-                speed: speed,
-                format: format,
-                filePath: filePath,
-                fileSize: fileSize,
-                createdAt: createdAt,
-                lastAccessedAt: lastAccessedAt,
-                expiresAt: expiresAt,
-                isPinned: isPinned,
+                Value<String> ownerId = const Value.absent(),
+                Value<DateTime> date = const Value.absent(),
+                Value<String> stage = const Value.absent(),
+                Value<int> studyTimeMilliseconds = const Value.absent(),
+                Value<int> inputTimeMilliseconds = const Value.absent(),
+                Value<int> outputTimeMilliseconds = const Value.absent(),
+                Value<int> inputWords = const Value.absent(),
+                Value<int> outputWords = const Value.absent(),
+                Value<int> newWords = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StudyTimeOwnerRecordsCompanion(
+                ownerId: ownerId,
+                date: date,
+                stage: stage,
+                studyTimeMilliseconds: studyTimeMilliseconds,
+                inputTimeMilliseconds: inputTimeMilliseconds,
+                outputTimeMilliseconds: outputTimeMilliseconds,
+                inputWords: inputWords,
+                outputWords: outputWords,
+                newWords: newWords,
+                rowid: rowid,
               ),
           createCompanionCallback:
               ({
-                Value<int> id = const Value.absent(),
-                required String cacheKey,
-                required String textHash,
-                required String sourceText,
-                required String engine,
-                required String voice,
-                required String languageCode,
-                required double speed,
-                required String format,
-                required String filePath,
-                required int fileSize,
-                required DateTime createdAt,
-                required DateTime lastAccessedAt,
-                Value<DateTime?> expiresAt = const Value.absent(),
-                Value<bool> isPinned = const Value.absent(),
-              }) => TtsCacheCompanion.insert(
-                id: id,
-                cacheKey: cacheKey,
-                textHash: textHash,
-                sourceText: sourceText,
-                engine: engine,
-                voice: voice,
-                languageCode: languageCode,
-                speed: speed,
-                format: format,
-                filePath: filePath,
-                fileSize: fileSize,
-                createdAt: createdAt,
-                lastAccessedAt: lastAccessedAt,
-                expiresAt: expiresAt,
-                isPinned: isPinned,
+                required String ownerId,
+                required DateTime date,
+                required String stage,
+                Value<int> studyTimeMilliseconds = const Value.absent(),
+                Value<int> inputTimeMilliseconds = const Value.absent(),
+                Value<int> outputTimeMilliseconds = const Value.absent(),
+                Value<int> inputWords = const Value.absent(),
+                Value<int> outputWords = const Value.absent(),
+                Value<int> newWords = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StudyTimeOwnerRecordsCompanion.insert(
+                ownerId: ownerId,
+                date: date,
+                stage: stage,
+                studyTimeMilliseconds: studyTimeMilliseconds,
+                inputTimeMilliseconds: inputTimeMilliseconds,
+                outputTimeMilliseconds: outputTimeMilliseconds,
+                inputWords: inputWords,
+                outputWords: outputWords,
+                newWords: newWords,
+                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable<$TtsCacheTable, TtsCacheData>(table),
-                  BaseReferences<_$AppDatabase, $TtsCacheTable, TtsCacheData>(
-                    db,
-                    table,
-                    e,
-                  ),
+                  e.readTable<
+                    $StudyTimeOwnerRecordsTable,
+                    StudyTimeOwnerRecord
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $StudyTimeOwnerRecordsTable,
+                    StudyTimeOwnerRecord
+                  >(db, table, e),
                 ),
               )
               .toList(),
@@ -24361,21 +26654,25 @@ class $$TtsCacheTableTableManager
       );
 }
 
-typedef $$TtsCacheTableProcessedTableManager =
+typedef $$StudyTimeOwnerRecordsTableProcessedTableManager =
     ProcessedTableManager<
       _$AppDatabase,
-      $TtsCacheTable,
-      TtsCacheData,
-      $$TtsCacheTableFilterComposer,
-      $$TtsCacheTableOrderingComposer,
-      $$TtsCacheTableAnnotationComposer,
-      $$TtsCacheTableCreateCompanionBuilder,
-      $$TtsCacheTableUpdateCompanionBuilder,
+      $StudyTimeOwnerRecordsTable,
+      StudyTimeOwnerRecord,
+      $$StudyTimeOwnerRecordsTableFilterComposer,
+      $$StudyTimeOwnerRecordsTableOrderingComposer,
+      $$StudyTimeOwnerRecordsTableAnnotationComposer,
+      $$StudyTimeOwnerRecordsTableCreateCompanionBuilder,
+      $$StudyTimeOwnerRecordsTableUpdateCompanionBuilder,
       (
-        TtsCacheData,
-        BaseReferences<_$AppDatabase, $TtsCacheTable, TtsCacheData>,
+        StudyTimeOwnerRecord,
+        BaseReferences<
+          _$AppDatabase,
+          $StudyTimeOwnerRecordsTable,
+          StudyTimeOwnerRecord
+        >,
       ),
-      TtsCacheData,
+      StudyTimeOwnerRecord,
       PrefetchHooks Function()
     >;
 typedef $$DictionaryCacheTableCreateCompanionBuilder =
@@ -26490,6 +28787,1234 @@ typedef $$VideoSubtitleMasksTableProcessedTableManager =
       VideoSubtitleMaskRecord,
       PrefetchHooks Function({bool audioItemId})
     >;
+typedef $$SyncClientStatesTableCreateCompanionBuilder =
+    SyncClientStatesCompanion Function({
+      required String userId,
+      required String clientId,
+      Value<int> lastIssuedMutationId,
+      Value<int> committedMutationId,
+      Value<int> acknowledgedMutationId,
+      Value<int> pullCursor,
+      Value<bool> bootstrapCompleted,
+      Value<bool> firstSyncCompleted,
+      Value<bool> initialChoiceDeferred,
+      Value<String?> initialSyncPlanJson,
+      Value<DateTime?> lastSuccessfulSyncAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$SyncClientStatesTableUpdateCompanionBuilder =
+    SyncClientStatesCompanion Function({
+      Value<String> userId,
+      Value<String> clientId,
+      Value<int> lastIssuedMutationId,
+      Value<int> committedMutationId,
+      Value<int> acknowledgedMutationId,
+      Value<int> pullCursor,
+      Value<bool> bootstrapCompleted,
+      Value<bool> firstSyncCompleted,
+      Value<bool> initialChoiceDeferred,
+      Value<String?> initialSyncPlanJson,
+      Value<DateTime?> lastSuccessfulSyncAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+final class $$SyncClientStatesTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $SyncClientStatesTable,
+          SyncClientStateRow
+        > {
+  $$SyncClientStatesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static MultiTypedResultKey<
+    $SyncAuthoritativeRecordsTable,
+    List<SyncAuthoritativeRecordRow>
+  >
+  _syncAuthoritativeRecordsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.syncAuthoritativeRecords,
+        aliasName:
+            'sync_client_states__user_id__sync_authoritative_records__user_id',
+      );
+
+  $$SyncAuthoritativeRecordsTableProcessedTableManager
+  get syncAuthoritativeRecordsRefs {
+    final manager =
+        $$SyncAuthoritativeRecordsTableTableManager(
+          $_db,
+          $_db.syncAuthoritativeRecords,
+        ).filter(
+          (f) => f.userId.userId.sqlEquals($_itemColumn<String>('user_id')!),
+        );
+
+    final cache = $_typedResult.readTableOrNull(
+      _syncAuthoritativeRecordsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$SyncClientStatesTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncClientStatesTable> {
+  $$SyncClientStatesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get clientId => $composableBuilder(
+    column: $table.clientId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastIssuedMutationId => $composableBuilder(
+    column: $table.lastIssuedMutationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get committedMutationId => $composableBuilder(
+    column: $table.committedMutationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get acknowledgedMutationId => $composableBuilder(
+    column: $table.acknowledgedMutationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pullCursor => $composableBuilder(
+    column: $table.pullCursor,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get bootstrapCompleted => $composableBuilder(
+    column: $table.bootstrapCompleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get firstSyncCompleted => $composableBuilder(
+    column: $table.firstSyncCompleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get initialChoiceDeferred => $composableBuilder(
+    column: $table.initialChoiceDeferred,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get initialSyncPlanJson => $composableBuilder(
+    column: $table.initialSyncPlanJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastSuccessfulSyncAt => $composableBuilder(
+    column: $table.lastSuccessfulSyncAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> syncAuthoritativeRecordsRefs(
+    Expression<bool> Function($$SyncAuthoritativeRecordsTableFilterComposer f)
+    f,
+  ) {
+    final $$SyncAuthoritativeRecordsTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.userId,
+          referencedTable: $db.syncAuthoritativeRecords,
+          getReferencedColumn: (t) => t.userId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SyncAuthoritativeRecordsTableFilterComposer(
+                $db: $db,
+                $table: $db.syncAuthoritativeRecords,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$SyncClientStatesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncClientStatesTable> {
+  $$SyncClientStatesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get clientId => $composableBuilder(
+    column: $table.clientId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastIssuedMutationId => $composableBuilder(
+    column: $table.lastIssuedMutationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get committedMutationId => $composableBuilder(
+    column: $table.committedMutationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get acknowledgedMutationId => $composableBuilder(
+    column: $table.acknowledgedMutationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pullCursor => $composableBuilder(
+    column: $table.pullCursor,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get bootstrapCompleted => $composableBuilder(
+    column: $table.bootstrapCompleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get firstSyncCompleted => $composableBuilder(
+    column: $table.firstSyncCompleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get initialChoiceDeferred => $composableBuilder(
+    column: $table.initialChoiceDeferred,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get initialSyncPlanJson => $composableBuilder(
+    column: $table.initialSyncPlanJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastSuccessfulSyncAt => $composableBuilder(
+    column: $table.lastSuccessfulSyncAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncClientStatesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncClientStatesTable> {
+  $$SyncClientStatesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get clientId =>
+      $composableBuilder(column: $table.clientId, builder: (column) => column);
+
+  GeneratedColumn<int> get lastIssuedMutationId => $composableBuilder(
+    column: $table.lastIssuedMutationId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get committedMutationId => $composableBuilder(
+    column: $table.committedMutationId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get acknowledgedMutationId => $composableBuilder(
+    column: $table.acknowledgedMutationId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get pullCursor => $composableBuilder(
+    column: $table.pullCursor,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get bootstrapCompleted => $composableBuilder(
+    column: $table.bootstrapCompleted,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get firstSyncCompleted => $composableBuilder(
+    column: $table.firstSyncCompleted,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get initialChoiceDeferred => $composableBuilder(
+    column: $table.initialChoiceDeferred,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get initialSyncPlanJson => $composableBuilder(
+    column: $table.initialSyncPlanJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get lastSuccessfulSyncAt => $composableBuilder(
+    column: $table.lastSuccessfulSyncAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  Expression<T> syncAuthoritativeRecordsRefs<T extends Object>(
+    Expression<T> Function($$SyncAuthoritativeRecordsTableAnnotationComposer a)
+    f,
+  ) {
+    final $$SyncAuthoritativeRecordsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.userId,
+          referencedTable: $db.syncAuthoritativeRecords,
+          getReferencedColumn: (t) => t.userId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SyncAuthoritativeRecordsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.syncAuthoritativeRecords,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$SyncClientStatesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncClientStatesTable,
+          SyncClientStateRow,
+          $$SyncClientStatesTableFilterComposer,
+          $$SyncClientStatesTableOrderingComposer,
+          $$SyncClientStatesTableAnnotationComposer,
+          $$SyncClientStatesTableCreateCompanionBuilder,
+          $$SyncClientStatesTableUpdateCompanionBuilder,
+          (SyncClientStateRow, $$SyncClientStatesTableReferences),
+          SyncClientStateRow,
+          PrefetchHooks Function({bool syncAuthoritativeRecordsRefs})
+        > {
+  $$SyncClientStatesTableTableManager(
+    _$AppDatabase db,
+    $SyncClientStatesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncClientStatesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncClientStatesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncClientStatesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> userId = const Value.absent(),
+                Value<String> clientId = const Value.absent(),
+                Value<int> lastIssuedMutationId = const Value.absent(),
+                Value<int> committedMutationId = const Value.absent(),
+                Value<int> acknowledgedMutationId = const Value.absent(),
+                Value<int> pullCursor = const Value.absent(),
+                Value<bool> bootstrapCompleted = const Value.absent(),
+                Value<bool> firstSyncCompleted = const Value.absent(),
+                Value<bool> initialChoiceDeferred = const Value.absent(),
+                Value<String?> initialSyncPlanJson = const Value.absent(),
+                Value<DateTime?> lastSuccessfulSyncAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncClientStatesCompanion(
+                userId: userId,
+                clientId: clientId,
+                lastIssuedMutationId: lastIssuedMutationId,
+                committedMutationId: committedMutationId,
+                acknowledgedMutationId: acknowledgedMutationId,
+                pullCursor: pullCursor,
+                bootstrapCompleted: bootstrapCompleted,
+                firstSyncCompleted: firstSyncCompleted,
+                initialChoiceDeferred: initialChoiceDeferred,
+                initialSyncPlanJson: initialSyncPlanJson,
+                lastSuccessfulSyncAt: lastSuccessfulSyncAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String userId,
+                required String clientId,
+                Value<int> lastIssuedMutationId = const Value.absent(),
+                Value<int> committedMutationId = const Value.absent(),
+                Value<int> acknowledgedMutationId = const Value.absent(),
+                Value<int> pullCursor = const Value.absent(),
+                Value<bool> bootstrapCompleted = const Value.absent(),
+                Value<bool> firstSyncCompleted = const Value.absent(),
+                Value<bool> initialChoiceDeferred = const Value.absent(),
+                Value<String?> initialSyncPlanJson = const Value.absent(),
+                Value<DateTime?> lastSuccessfulSyncAt = const Value.absent(),
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncClientStatesCompanion.insert(
+                userId: userId,
+                clientId: clientId,
+                lastIssuedMutationId: lastIssuedMutationId,
+                committedMutationId: committedMutationId,
+                acknowledgedMutationId: acknowledgedMutationId,
+                pullCursor: pullCursor,
+                bootstrapCompleted: bootstrapCompleted,
+                firstSyncCompleted: firstSyncCompleted,
+                initialChoiceDeferred: initialChoiceDeferred,
+                initialSyncPlanJson: initialSyncPlanJson,
+                lastSuccessfulSyncAt: lastSuccessfulSyncAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncClientStatesTable, SyncClientStateRow>(
+                    table,
+                  ),
+                  $$SyncClientStatesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({syncAuthoritativeRecordsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (syncAuthoritativeRecordsRefs) db.syncAuthoritativeRecords,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (syncAuthoritativeRecordsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      SyncClientStateRow,
+                      $SyncClientStatesTable,
+                      SyncAuthoritativeRecordRow,
+                      $SyncAuthoritativeRecordsTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$SyncClientStatesTableReferences
+                          ._syncAuthoritativeRecordsRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$SyncClientStatesTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).syncAuthoritativeRecordsRefs,
+                      currentColumn: 'user_id',
+                      referencedColumn: 'user_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SyncClientStatesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncClientStatesTable,
+      SyncClientStateRow,
+      $$SyncClientStatesTableFilterComposer,
+      $$SyncClientStatesTableOrderingComposer,
+      $$SyncClientStatesTableAnnotationComposer,
+      $$SyncClientStatesTableCreateCompanionBuilder,
+      $$SyncClientStatesTableUpdateCompanionBuilder,
+      (SyncClientStateRow, $$SyncClientStatesTableReferences),
+      SyncClientStateRow,
+      PrefetchHooks Function({bool syncAuthoritativeRecordsRefs})
+    >;
+typedef $$SyncMutationsTableCreateCompanionBuilder =
+    SyncMutationsCompanion Function({
+      required String userId,
+      required String clientId,
+      required int mutationId,
+      required String entityType,
+      required String naturalKey,
+      required String action,
+      Value<int?> baseVersion,
+      required String dataJson,
+      Value<int?> predecessorMutationId,
+      required DateTime createdAt,
+      Value<DateTime?> firstSentAt,
+      Value<String?> resultJson,
+      Value<int> rowid,
+    });
+typedef $$SyncMutationsTableUpdateCompanionBuilder =
+    SyncMutationsCompanion Function({
+      Value<String> userId,
+      Value<String> clientId,
+      Value<int> mutationId,
+      Value<String> entityType,
+      Value<String> naturalKey,
+      Value<String> action,
+      Value<int?> baseVersion,
+      Value<String> dataJson,
+      Value<int?> predecessorMutationId,
+      Value<DateTime> createdAt,
+      Value<DateTime?> firstSentAt,
+      Value<String?> resultJson,
+      Value<int> rowid,
+    });
+
+class $$SyncMutationsTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncMutationsTable> {
+  $$SyncMutationsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get clientId => $composableBuilder(
+    column: $table.clientId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get mutationId => $composableBuilder(
+    column: $table.mutationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get naturalKey => $composableBuilder(
+    column: $table.naturalKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get baseVersion => $composableBuilder(
+    column: $table.baseVersion,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get dataJson => $composableBuilder(
+    column: $table.dataJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get predecessorMutationId => $composableBuilder(
+    column: $table.predecessorMutationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get firstSentAt => $composableBuilder(
+    column: $table.firstSentAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get resultJson => $composableBuilder(
+    column: $table.resultJson,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncMutationsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncMutationsTable> {
+  $$SyncMutationsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get clientId => $composableBuilder(
+    column: $table.clientId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get mutationId => $composableBuilder(
+    column: $table.mutationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get naturalKey => $composableBuilder(
+    column: $table.naturalKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get baseVersion => $composableBuilder(
+    column: $table.baseVersion,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get dataJson => $composableBuilder(
+    column: $table.dataJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get predecessorMutationId => $composableBuilder(
+    column: $table.predecessorMutationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get firstSentAt => $composableBuilder(
+    column: $table.firstSentAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get resultJson => $composableBuilder(
+    column: $table.resultJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncMutationsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncMutationsTable> {
+  $$SyncMutationsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get clientId =>
+      $composableBuilder(column: $table.clientId, builder: (column) => column);
+
+  GeneratedColumn<int> get mutationId => $composableBuilder(
+    column: $table.mutationId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get naturalKey => $composableBuilder(
+    column: $table.naturalKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get action =>
+      $composableBuilder(column: $table.action, builder: (column) => column);
+
+  GeneratedColumn<int> get baseVersion => $composableBuilder(
+    column: $table.baseVersion,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get dataJson =>
+      $composableBuilder(column: $table.dataJson, builder: (column) => column);
+
+  GeneratedColumn<int> get predecessorMutationId => $composableBuilder(
+    column: $table.predecessorMutationId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get firstSentAt => $composableBuilder(
+    column: $table.firstSentAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get resultJson => $composableBuilder(
+    column: $table.resultJson,
+    builder: (column) => column,
+  );
+}
+
+class $$SyncMutationsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncMutationsTable,
+          SyncMutationRow,
+          $$SyncMutationsTableFilterComposer,
+          $$SyncMutationsTableOrderingComposer,
+          $$SyncMutationsTableAnnotationComposer,
+          $$SyncMutationsTableCreateCompanionBuilder,
+          $$SyncMutationsTableUpdateCompanionBuilder,
+          (
+            SyncMutationRow,
+            BaseReferences<_$AppDatabase, $SyncMutationsTable, SyncMutationRow>,
+          ),
+          SyncMutationRow,
+          PrefetchHooks Function()
+        > {
+  $$SyncMutationsTableTableManager(_$AppDatabase db, $SyncMutationsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncMutationsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncMutationsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncMutationsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> userId = const Value.absent(),
+                Value<String> clientId = const Value.absent(),
+                Value<int> mutationId = const Value.absent(),
+                Value<String> entityType = const Value.absent(),
+                Value<String> naturalKey = const Value.absent(),
+                Value<String> action = const Value.absent(),
+                Value<int?> baseVersion = const Value.absent(),
+                Value<String> dataJson = const Value.absent(),
+                Value<int?> predecessorMutationId = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> firstSentAt = const Value.absent(),
+                Value<String?> resultJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncMutationsCompanion(
+                userId: userId,
+                clientId: clientId,
+                mutationId: mutationId,
+                entityType: entityType,
+                naturalKey: naturalKey,
+                action: action,
+                baseVersion: baseVersion,
+                dataJson: dataJson,
+                predecessorMutationId: predecessorMutationId,
+                createdAt: createdAt,
+                firstSentAt: firstSentAt,
+                resultJson: resultJson,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String userId,
+                required String clientId,
+                required int mutationId,
+                required String entityType,
+                required String naturalKey,
+                required String action,
+                Value<int?> baseVersion = const Value.absent(),
+                required String dataJson,
+                Value<int?> predecessorMutationId = const Value.absent(),
+                required DateTime createdAt,
+                Value<DateTime?> firstSentAt = const Value.absent(),
+                Value<String?> resultJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncMutationsCompanion.insert(
+                userId: userId,
+                clientId: clientId,
+                mutationId: mutationId,
+                entityType: entityType,
+                naturalKey: naturalKey,
+                action: action,
+                baseVersion: baseVersion,
+                dataJson: dataJson,
+                predecessorMutationId: predecessorMutationId,
+                createdAt: createdAt,
+                firstSentAt: firstSentAt,
+                resultJson: resultJson,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncMutationsTable, SyncMutationRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncMutationsTable,
+                    SyncMutationRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncMutationsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncMutationsTable,
+      SyncMutationRow,
+      $$SyncMutationsTableFilterComposer,
+      $$SyncMutationsTableOrderingComposer,
+      $$SyncMutationsTableAnnotationComposer,
+      $$SyncMutationsTableCreateCompanionBuilder,
+      $$SyncMutationsTableUpdateCompanionBuilder,
+      (
+        SyncMutationRow,
+        BaseReferences<_$AppDatabase, $SyncMutationsTable, SyncMutationRow>,
+      ),
+      SyncMutationRow,
+      PrefetchHooks Function()
+    >;
+typedef $$SyncAuthoritativeRecordsTableCreateCompanionBuilder =
+    SyncAuthoritativeRecordsCompanion Function({
+      required String userId,
+      required String entityType,
+      required String naturalKey,
+      Value<String?> entityId,
+      required int serverVersion,
+      required String dataJson,
+      required bool deleted,
+      Value<int> rowid,
+    });
+typedef $$SyncAuthoritativeRecordsTableUpdateCompanionBuilder =
+    SyncAuthoritativeRecordsCompanion Function({
+      Value<String> userId,
+      Value<String> entityType,
+      Value<String> naturalKey,
+      Value<String?> entityId,
+      Value<int> serverVersion,
+      Value<String> dataJson,
+      Value<bool> deleted,
+      Value<int> rowid,
+    });
+
+final class $$SyncAuthoritativeRecordsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $SyncAuthoritativeRecordsTable,
+          SyncAuthoritativeRecordRow
+        > {
+  $$SyncAuthoritativeRecordsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $SyncClientStatesTable _userIdTable(_$AppDatabase db) =>
+      db.syncClientStates.createAlias(
+        'sync_authoritative_records__user_id__sync_client_states__user_id',
+      );
+
+  $$SyncClientStatesTableProcessedTableManager get userId {
+    final $_column = $_itemColumn<String>('user_id')!;
+
+    final manager = $$SyncClientStatesTableTableManager(
+      $_db,
+      $_db.syncClientStates,
+    ).filter((f) => f.userId.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_userIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$SyncAuthoritativeRecordsTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncAuthoritativeRecordsTable> {
+  $$SyncAuthoritativeRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get naturalKey => $composableBuilder(
+    column: $table.naturalKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get serverVersion => $composableBuilder(
+    column: $table.serverVersion,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get dataJson => $composableBuilder(
+    column: $table.dataJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$SyncClientStatesTableFilterComposer get userId {
+    final $$SyncClientStatesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.userId,
+      referencedTable: $db.syncClientStates,
+      getReferencedColumn: (t) => t.userId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SyncClientStatesTableFilterComposer(
+            $db: $db,
+            $table: $db.syncClientStates,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SyncAuthoritativeRecordsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncAuthoritativeRecordsTable> {
+  $$SyncAuthoritativeRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get naturalKey => $composableBuilder(
+    column: $table.naturalKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get serverVersion => $composableBuilder(
+    column: $table.serverVersion,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get dataJson => $composableBuilder(
+    column: $table.dataJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$SyncClientStatesTableOrderingComposer get userId {
+    final $$SyncClientStatesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.userId,
+      referencedTable: $db.syncClientStates,
+      getReferencedColumn: (t) => t.userId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SyncClientStatesTableOrderingComposer(
+            $db: $db,
+            $table: $db.syncClientStates,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SyncAuthoritativeRecordsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncAuthoritativeRecordsTable> {
+  $$SyncAuthoritativeRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get naturalKey => $composableBuilder(
+    column: $table.naturalKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityId =>
+      $composableBuilder(column: $table.entityId, builder: (column) => column);
+
+  GeneratedColumn<int> get serverVersion => $composableBuilder(
+    column: $table.serverVersion,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get dataJson =>
+      $composableBuilder(column: $table.dataJson, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  $$SyncClientStatesTableAnnotationComposer get userId {
+    final $$SyncClientStatesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.userId,
+      referencedTable: $db.syncClientStates,
+      getReferencedColumn: (t) => t.userId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SyncClientStatesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.syncClientStates,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SyncAuthoritativeRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncAuthoritativeRecordsTable,
+          SyncAuthoritativeRecordRow,
+          $$SyncAuthoritativeRecordsTableFilterComposer,
+          $$SyncAuthoritativeRecordsTableOrderingComposer,
+          $$SyncAuthoritativeRecordsTableAnnotationComposer,
+          $$SyncAuthoritativeRecordsTableCreateCompanionBuilder,
+          $$SyncAuthoritativeRecordsTableUpdateCompanionBuilder,
+          (
+            SyncAuthoritativeRecordRow,
+            $$SyncAuthoritativeRecordsTableReferences,
+          ),
+          SyncAuthoritativeRecordRow,
+          PrefetchHooks Function({bool userId})
+        > {
+  $$SyncAuthoritativeRecordsTableTableManager(
+    _$AppDatabase db,
+    $SyncAuthoritativeRecordsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncAuthoritativeRecordsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$SyncAuthoritativeRecordsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$SyncAuthoritativeRecordsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> userId = const Value.absent(),
+                Value<String> entityType = const Value.absent(),
+                Value<String> naturalKey = const Value.absent(),
+                Value<String?> entityId = const Value.absent(),
+                Value<int> serverVersion = const Value.absent(),
+                Value<String> dataJson = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncAuthoritativeRecordsCompanion(
+                userId: userId,
+                entityType: entityType,
+                naturalKey: naturalKey,
+                entityId: entityId,
+                serverVersion: serverVersion,
+                dataJson: dataJson,
+                deleted: deleted,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String userId,
+                required String entityType,
+                required String naturalKey,
+                Value<String?> entityId = const Value.absent(),
+                required int serverVersion,
+                required String dataJson,
+                required bool deleted,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncAuthoritativeRecordsCompanion.insert(
+                userId: userId,
+                entityType: entityType,
+                naturalKey: naturalKey,
+                entityId: entityId,
+                serverVersion: serverVersion,
+                dataJson: dataJson,
+                deleted: deleted,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $SyncAuthoritativeRecordsTable,
+                    SyncAuthoritativeRecordRow
+                  >(table),
+                  $$SyncAuthoritativeRecordsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({userId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (userId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.userId,
+                        referencedTable:
+                            $$SyncAuthoritativeRecordsTableReferences
+                                ._userIdTable(db),
+                        referencedColumn:
+                            $$SyncAuthoritativeRecordsTableReferences
+                                ._userIdTable(db)
+                                .userId,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SyncAuthoritativeRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncAuthoritativeRecordsTable,
+      SyncAuthoritativeRecordRow,
+      $$SyncAuthoritativeRecordsTableFilterComposer,
+      $$SyncAuthoritativeRecordsTableOrderingComposer,
+      $$SyncAuthoritativeRecordsTableAnnotationComposer,
+      $$SyncAuthoritativeRecordsTableCreateCompanionBuilder,
+      $$SyncAuthoritativeRecordsTableUpdateCompanionBuilder,
+      (SyncAuthoritativeRecordRow, $$SyncAuthoritativeRecordsTableReferences),
+      SyncAuthoritativeRecordRow,
+      PrefetchHooks Function({bool userId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -26526,8 +30051,8 @@ class $AppDatabaseManager {
         _db,
         _db.dailyStageStudyRecords,
       );
-  $$TtsCacheTableTableManager get ttsCache =>
-      $$TtsCacheTableTableManager(_db, _db.ttsCache);
+  $$StudyTimeOwnerRecordsTableTableManager get studyTimeOwnerRecords =>
+      $$StudyTimeOwnerRecordsTableTableManager(_db, _db.studyTimeOwnerRecords);
   $$DictionaryCacheTableTableManager get dictionaryCache =>
       $$DictionaryCacheTableTableManager(_db, _db.dictionaryCache);
   $$LookupHistoriesTableTableManager get lookupHistories =>
@@ -26543,4 +30068,13 @@ class $AppDatabaseManager {
       );
   $$VideoSubtitleMasksTableTableManager get videoSubtitleMasks =>
       $$VideoSubtitleMasksTableTableManager(_db, _db.videoSubtitleMasks);
+  $$SyncClientStatesTableTableManager get syncClientStates =>
+      $$SyncClientStatesTableTableManager(_db, _db.syncClientStates);
+  $$SyncMutationsTableTableManager get syncMutations =>
+      $$SyncMutationsTableTableManager(_db, _db.syncMutations);
+  $$SyncAuthoritativeRecordsTableTableManager get syncAuthoritativeRecords =>
+      $$SyncAuthoritativeRecordsTableTableManager(
+        _db,
+        _db.syncAuthoritativeRecords,
+      );
 }

@@ -10,6 +10,18 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get pushSection => '本机远程通知';
+
+  @override
+  String get pushToggle => '接收推送通知';
+
+  @override
+  String get pushDescription => '允许在本机接收学习提醒和优惠信息。';
+
+  @override
+  String get pushPending => '更改尚未生效，点此重试';
+
+  @override
   String get startupLocalDataErrorTitle => '抱歉，出错了';
 
   @override
@@ -31,15 +43,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get premiumTitle => 'Echo Loop 会员';
 
   @override
-  String get premiumTagline => '无限 AI，学习更高效。';
+  String get premiumTagline => '畅享 AI，学习无忧。';
 
   @override
-  String get aiQuotaExceededGenericTitle => '本月 AI 免费额度已用完';
+  String get premiumFairUseNote => '为保障公平使用，系统设有防滥用机制，正常学习不受影响。';
 
   @override
-  String aiQuotaExceededTitle(String feature) {
-    return '本月 $feature免费额度已用完';
-  }
+  String get aiQuotaExceededGenericTitle => 'AI 积分不足';
 
   @override
   String get aiQuotaFeatureTranslation => 'AI 翻译';
@@ -63,7 +73,61 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aiQuotaFeatureRetellReview => 'AI 复述评估';
 
   @override
-  String get aiQuotaExceededMessage => '升级会员，获得无限 AI 额度和 AI 功能。';
+  String get aiQuotaExceededMessage => '升级会员即可继续使用此 AI 功能。';
+
+  @override
+  String get aiQuotaCurrentPlan => '当前套餐';
+
+  @override
+  String get aiQuotaPlusPlan => 'Plus 会员';
+
+  @override
+  String get aiQuotaFreePlan => '免费版';
+
+  @override
+  String get aiQuotaPlanUnknown => '套餐未确认';
+
+  @override
+  String get aiQuotaNextReset => '下次重置';
+
+  @override
+  String get aiQuotaFreePlanLimitMessage => '升级 Plus 会员可获得更多 AI 积分。';
+
+  @override
+  String get aiQuotaWaitForResetMessage => '积分重置后可继续使用 AI 功能。';
+
+  @override
+  String get aiQuotaPaceTitle => '按需查看 AI 讲解';
+
+  @override
+  String get aiQuotaPaceBody =>
+      '最近 AI 辅助使用较频繁。关闭不常用的自动显示项，可以减少 AI 调用。需要时，仍可手动查看。';
+
+  @override
+  String get aiQuotaPaceHint => '你已在学习设置中关闭自动显示，仍可手动查看 AI 讲解。';
+
+  @override
+  String get aiQuotaPauseTitle => 'AI 辅助暂时休息一下';
+
+  @override
+  String get aiQuotaPauseBody => '近期使用较频繁，AI 辅助已暂时停用，稍后将自动恢复。';
+
+  @override
+  String get aiQuotaResumeAt => '恢复时间';
+
+  @override
+  String get aiQuotaPauseMessage => 'AI 辅助已暂时停用，稍后将自动恢复。';
+
+  @override
+  String get aiQuotaPausedRecording => '云端识别暂时停用，录音已保存';
+
+  @override
+  String get aiQuotaPaidMessage => '请稍后再试。';
+
+  @override
+  String aiQuotaPaidResetMessage(String resetDate) {
+    return 'AI 辅助已暂时停用，将于 $resetDate 自动恢复。';
+  }
 
   @override
   String get aiQuotaUnsupportedGenericTitle => '免费版暂不支持此 AI 功能';
@@ -75,6 +139,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aiQuotaUnsupportedMessage => '升级会员，解锁该功能和更多 AI 功能。';
+
+  @override
+  String get aiQuotaFeatureDisabledTitle => '该 AI 功能当前已关闭';
+
+  @override
+  String get aiQuotaFeatureDisabledMessage => '此功能暂不可用。';
 
   @override
   String get aiQuotaExceededCta => '升级会员';
@@ -101,28 +171,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get premiumActive => '你已是会员';
 
   @override
-  String get premiumBenefitTranslation => '无限 AI 翻译';
+  String get premiumBenefitTranslation => 'AI 翻译';
 
   @override
-  String get premiumBenefitAnalysis => '无限 AI 句子解析';
+  String get premiumBenefitAnalysis => 'AI 句子解析';
 
   @override
-  String get premiumBenefitWordAnalysis => '无限 AI 词汇解析';
+  String get premiumBenefitWordAnalysis => 'AI 词汇解析';
 
   @override
-  String get premiumBenefitTranscription => '更多 AI 字幕转录';
+  String get premiumBenefitTranscription => 'AI 字幕生成';
 
   @override
-  String get premiumBenefitAiAssistant => '无限 AI 助手对话';
+  String get premiumBenefitAiAssistant => 'AI 助手对话';
 
   @override
   String get premiumBenefitPrioritySupport => '优先客户支持';
 
   @override
-  String get premiumBenefitSenseGroups => '无限 AI 句子意群拆分';
+  String get premiumBenefitMultiDeviceSync => '多端同步';
 
   @override
-  String get premiumBenefitRetellReview => '无限 AI 复述评估';
+  String get premiumBenefitSenseGroups => 'AI 句子意群拆分';
+
+  @override
+  String get premiumBenefitRetellReview => 'AI 复述评估';
+
+  @override
+  String get premiumBenefitRealtimeSpeechRecognition => '实时语音识别';
+
+  @override
+  String get premiumBenefitPronunciationEvaluation => 'AI 跟读评估';
 
   @override
   String get premiumSubscribe => '订阅';
@@ -140,6 +219,41 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get premiumManage => '管理订阅';
+
+  @override
+  String get cancellationSurveyTitle => '方便告诉我们为什么取消续费吗？';
+
+  @override
+  String cancellationSurveyBody(String date) {
+    return '会员在 $date 前仍可正常使用。';
+  }
+
+  @override
+  String get cancellationSurveyAvoidAutoRenew => '只是不想自动续费';
+
+  @override
+  String get cancellationSurveyTooExpensive => '价格太贵';
+
+  @override
+  String get cancellationSurveyLowUsage => '最近用得少';
+
+  @override
+  String get cancellationSurveyMissingFeature => '缺少需要的功能或内容';
+
+  @override
+  String get cancellationSurveyBadExperience => '遇到问题或不好用';
+
+  @override
+  String get cancellationSurveyOther => '其他';
+
+  @override
+  String get cancellationSurveyCommentHint => '补充说明（选填）';
+
+  @override
+  String get cancellationSurveySkip => '跳过';
+
+  @override
+  String get cancellationSurveySubmit => '提交';
 
   @override
   String get premiumCurrentPlan => '当前套餐';
@@ -225,6 +339,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get premiumWebVerifying => '正在等待支付结果确认…';
+
+  @override
+  String get premiumWebConfirmTimeout => '暂未确认到支付结果。如已付款，会员稍后会自动生效，请勿重复支付。';
 
   @override
   String get premiumWebOpenFailed => '无法打开结账页面，请重试。';
@@ -742,10 +859,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get createCollection => '创建合集';
 
   @override
-  String get newCollectionOptionTitle => '新建合集';
-
-  @override
-  String get newCollectionOptionDescription => '添加音频或视频';
+  String get newCollectionOptionTitle => '新建本地合集';
 
   @override
   String get collectionName => '合集名称';
@@ -758,18 +872,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tapToCreateCollection => '点击 + 创建第一个合集';
-
-  @override
-  String get deleteCollection => '删除合集';
-
-  @override
-  String deleteCollectionConfirm(String name) {
-    return '确定要删除「$name」吗？';
-  }
-
-  @override
-  String get deleteCollectionDeleteAudioHint =>
-      '合集内的材料及其学习记录将一并删除，同时在其他合集中的材料不受影响。';
 
   @override
   String get renameCollection => '重命名';
@@ -829,6 +931,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sortByOriginalDateDesc => '最新发布';
 
   @override
+  String get sortManual => '手动排序';
+
+  @override
+  String get dragToReorder => '拖动排序';
+
+  @override
+  String get manualOrderSaveFailed => '排序保存失败，请重试';
+
+  @override
   String publishedOn(String date) {
     return '发布于 $date';
   }
@@ -841,6 +952,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get communityCollectionEmpty => '该合集暂无文件';
+
+  @override
+  String get collectionContentLoading => '正在加载资料…';
+
+  @override
+  String get collectionContentLoadFailed => '资料加载失败，下拉重试';
+
+  @override
+  String get collectionContentLoadFailedBadge => '加载失败';
+
+  @override
+  String get podcastRefreshFailedBadge => '刷新失败';
 
   @override
   String communityCollectionAuthor(String nickname) {
@@ -885,26 +1008,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addAudioToCollection => '添加音频或视频';
 
   @override
-  String get removeFromCollection => '从合集中移除';
+  String get removeFromCollection => '删除';
 
   @override
-  String removeFromCollectionConfirm(String name) {
-    return '确定要将「$name」从合集中移除吗？';
+  String deleteConfirmTitle(String name) {
+    return '删除「$name」？';
   }
-
-  @override
-  String get permanentlyDeleteAudio => '彻底删除该音频';
-
-  @override
-  String get permanentlyDeleteAudioHint => '将删除音频文件，并从所有合集中移除。';
-
-  @override
-  String audioBelongsToCollections(String names) {
-    return '此音频还在以下合集：$names';
-  }
-
-  @override
-  String get audioNotInOtherCollections => '未被其它合集引用，可放心删除。';
 
   @override
   String selectedCount(int count) {
@@ -918,20 +1027,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deselectAll => '取消全选';
 
   @override
-  String removeFromCollectionBatch(int count) {
-    return '从合集移除 $count 项';
+  String removeFromCollectionBatchConfirm(int count) {
+    return '删除 $count 项？';
   }
-
-  @override
-  String permanentlyDeleteBatch(int count) {
-    return '彻底删除 $count 项音频';
-  }
-
-  @override
-  String get permanentlyDeleteBatchHint => '将删除音频文件，并从所有合集移除。';
-
-  @override
-  String get removeFromCollectionBatchHint => '仅从当前合集移除，音频文件保留。';
 
   @override
   String get emptyCollection => '合集暂无内容';
@@ -1170,14 +1268,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sortAudio => '排序';
 
   @override
-  String deleteAudioConfirm(String name) {
-    return '确定要永久删除「$name」吗？';
-  }
-
-  @override
-  String deleteAudioConfirmKeepFile(String name) {
-    return '确定要删除「$name」吗？';
-  }
+  String get deleteLearningDataKeepFileHint =>
+      '学习记录和收藏的句子、词汇将一并删除，不可恢复。媒体文件会保留。';
 
   @override
   String get uploadTranscript => '上传字幕';
@@ -1431,6 +1523,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get listenAndRepeatRecognitionError => '识别错误';
 
   @override
+  String get recordingRatingFailed => '评分失败，录音已保存';
+
+  @override
+  String get recordingFailedRetry => '录音失败，请重试';
+
+  @override
   String get listenAndRepeatRecordingOnly => '录音';
 
   @override
@@ -1456,6 +1554,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get listenAndRepeatScopeDifficultOnly => '仅收藏';
+
+  @override
+  String get listenAndRepeatNoDifficultYetHint =>
+      '还没有难句。建议先完成「逐句精听」标记难句，或把跟读范围改为「全文」。';
 
   @override
   String get listenAndRepeatNoSavedSentencesNoNeed => '没有收藏句';
@@ -1604,7 +1706,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sentenceTranslationLoadFailed => '翻译失败，点击重试';
 
   @override
-  String get sentenceTranslationQuotaExceeded => 'AI 翻译额度已用完，点此订阅';
+  String get sentenceTranslationQuotaExceeded => 'AI 积分不足，点此升级';
 
   @override
   String get retellSettingsTitle => '复述设置';
@@ -1621,6 +1723,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get retellAutoPlaybackEnable => '开启';
+
+  @override
+  String get listenAndRepeatAutoPlaybackPromptTitle => '跟读后自动回听？';
+
+  @override
+  String get listenAndRepeatAutoPlaybackPromptMessage =>
+      '开启后，跟读后会自动播放录音，方便你及时纠正发音。你也可以随时在设置中修改。';
 
   @override
   String get retellRepeatCount => '每段重复次数';
@@ -1708,78 +1817,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exitReviewDifficultPracticeConfirmMessage => '进度会保存，下次可继续。';
 
   @override
-  String get speechRecognition => '语音识别';
-
-  @override
-  String get speechRecognitionNotConfigured => '未设置';
-
-  @override
-  String get speechRecognitionEnabled => '已开启';
-
-  @override
-  String get speechRecognitionDisabled => '已关闭';
-
-  @override
-  String get speechRecognitionDescription =>
-      '语音识别用于练习评分和后续本地转录。你可以选择适合当前设备的模型。';
-
-  @override
-  String get asrEngine => '语音引擎';
-
-  @override
-  String get asrBackendPlatform => 'Apple AI';
-
-  @override
-  String get asrBackendPlatformDescription => '使用系统自带的语音识别，无需下载';
-
-  @override
-  String get asrBackendOffline => 'Echo Loop AI';
-
-  @override
-  String get asrBackendOfflineDescription => '使用应用自带的 AI 模型，支持离线使用，需下载';
-
-  @override
-  String get asrModelFastDescription => '速度最快，适合低端设备。';
-
-  @override
-  String get asrModelBalancedDescription => '准确率和速度平衡。';
-
-  @override
-  String get asrModelAccurateDescription => '准确率更高，但体积更大、速度更慢。';
-
-  @override
-  String get localSpeechRecognition => '本地语音识别';
-
-  @override
-  String speechModelSize(String size) {
-    return '模型大小：约 $size';
-  }
-
-  @override
-  String speechModelApproxSize(String size) {
-    return '约 $size';
-  }
-
-  @override
-  String speechModelReady(String size) {
-    return '就绪 · $size';
-  }
-
-  @override
-  String get speechModelStatusReady => '就绪';
-
-  @override
-  String get speechModelStatusNeedsDownload => '需下载';
-
-  @override
-  String speechModelDownloading(String progress) {
-    return '正在下载... $progress';
-  }
-
-  @override
-  String get speechModelDownloadFailed => '下载失败，点击重试。';
-
-  @override
   String get downloadErrorStorage => '存储空间不足，请清理后重试。';
 
   @override
@@ -1805,52 +1842,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get speechRecognitionRequiredMessage =>
-      '语音识别用于自动评估跟读和复述效果，开始前需要先下载模型。';
-
-  @override
-  String get asrModelDownloadRequiredTitle => '需要下载语音识别模型';
-
-  @override
-  String asrModelDownloadEstimate(String size) {
-    return '预计下载量：约 $size';
-  }
-
-  @override
-  String get asrModelDownloadSettingsHint => '你也可以前往设置选择其他语音识别模型。';
-
-  @override
-  String get asrModelDownloadingTitle => '正在下载语音识别模型';
-
-  @override
-  String asrModelDownloadingMessage(String size) {
-    return '预计下载量：约 $size';
-  }
-
-  @override
-  String asrModelDownloadProgress(String progress) {
-    return '已完成 $progress';
-  }
-
-  @override
-  String get asrModelDownloadFailedTitle => '语音识别模型下载失败';
-
-  @override
-  String asrModelDownloadFailedMessage(String size) {
-    return '下载未完成。预计下载量：约 $size';
-  }
-
-  @override
-  String get asrDownloadModel => '下载模型';
+  String get retryDownload => '重试';
 
   @override
   String get later => '稍后';
-
-  @override
-  String get speechRecognitionNotEnabled => '语音识别未启用，可在设置中开启';
-
-  @override
-  String get retryDownload => '重试';
 
   @override
   String get developer => '开发者';
@@ -1889,32 +1884,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aiTranscription => '云端转录';
 
   @override
-  String get aiTranscriptionSubtitle => '精度高，速度快，需联网登录';
-
-  @override
-  String get offlineTranscription => '本地转录';
-
-  @override
-  String get offlineTranscriptionSubtitle => '离线、隐私，无需登录';
-
-  @override
-  String get transcriptionModelTier => '识别模型';
-
-  @override
-  String get localTranscriptionDecoding => '正在解码音频…';
-
-  @override
-  String get localTranscriptionForegroundHint => '转录完成前请保持应用在前台，切到后台或锁屏会中断转录。';
-
-  @override
-  String localTranscriptionProgressPercent(int percent) {
-    return '已完成 $percent%';
-  }
-
-  @override
-  String localTranscriptionModelRequiredMessage(String modelName) {
-    return '本地转录需先下载 $modelName 语音模型（仅一次，之后完全离线）。';
-  }
+  String get aiTranscriptionSubtitle => '精度高';
 
   @override
   String get deleteSubtitle => '删除字幕';
@@ -1939,6 +1909,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get transcriptionFailed => '转录失败';
+
+  @override
+  String get realtimeAsrUnavailable => '实时识别连接失败，请重试';
 
   @override
   String get transcriptionErrorConnection => '无法连接服务器';
@@ -2002,10 +1975,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get selectLanguage => '选择语言';
 
   @override
-  String get autoMergeShortSentences => '自动合并短句';
+  String get autoMergeShortSentences => '合并短句';
 
   @override
-  String get autoMergeShortSentencesHint => '目标 4-7 秒，关闭后保留更短的句子';
+  String get autoMergeShortSentencesHint => '目标 3-7 秒';
 
   @override
   String get overwriteExistingSubtitle => '覆盖现有字幕？';
@@ -2015,6 +1988,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get overwrite => '覆盖';
+
+  @override
+  String get importCloudSubtitle => '从网盘导入匹配字幕';
 
   @override
   String get downloadPodcastSubtitle => '下载播客字幕';
@@ -2219,6 +2195,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get favoritesUnsaveVocabulary => '取消收藏';
 
   @override
+  String get favoritesEditVocabulary => '编辑';
+
+  @override
+  String get favoritesEditVocabularyLabel => '显示文本';
+
+  @override
+  String get favoritesEditVocabularyEmpty => '内容不能为空';
+
+  @override
+  String favoritesEditVocabularyTooLong(int max) {
+    return '最多 $max 个字符';
+  }
+
+  @override
   String get favoritesAiLookup => 'AI';
 
   @override
@@ -2301,6 +2291,68 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get favoriteReviewAutoPlayBack => '自动播放背面';
+
+  @override
+  String get favoriteReviewAdvanceMode => '复习模式';
+
+  @override
+  String get favoriteReviewAdvanceModeManual => '手动';
+
+  @override
+  String get favoriteReviewAdvanceModeAuto => '自动';
+
+  @override
+  String get favoriteReviewAutoAdvancePromptTitle => '收藏复习自动推进？';
+
+  @override
+  String get favoriteReviewAutoAdvancePromptMessage =>
+      '开启后，卡片将自动翻面并进入下一张。可随时在复习设置中调整。';
+
+  @override
+  String get favoriteReviewAutoAdvanceDelay => '等待时长';
+
+  @override
+  String get favoriteReviewAutoAdvanceDelayHint => '播放结束后自动执行下一步前的等待时间';
+
+  @override
+  String favoriteReviewAutoAdvanceDelaySeconds(int seconds) {
+    return '$seconds 秒';
+  }
+
+  @override
+  String get favoriteReviewAutoAdvanceCountdown => '倒计时结束后自动执行';
+
+  @override
+  String get favoriteReviewLearnAhead => '提前学习';
+
+  @override
+  String get favoriteReviewLearnAheadHint => '复习完其他卡片后，提前复习此时间内到期的卡片';
+
+  @override
+  String get favoriteReviewLearnAheadOff => '不提前';
+
+  @override
+  String favoriteReviewLearnAheadMinutes(int minutes) {
+    return '$minutes 分钟';
+  }
+
+  @override
+  String get studyFavoriteSentences => '收藏句子';
+
+  @override
+  String get studyFavoriteVocabulary => '收藏词汇';
+
+  @override
+  String get favoriteReviewStudyPageMinDueCount => '学习页显示条件';
+
+  @override
+  String get favoriteReviewStudyPageMinDueCountHint =>
+      '收藏句子或收藏词汇到期达到此数量时，在学习页显示对应的复习入口';
+
+  @override
+  String favoriteReviewStudyPageMinDueCountValue(int count) {
+    return '$count 个';
+  }
 
   @override
   String get favoriteReviewShowVocabularyOnFront => '正面显示词汇';
@@ -2430,7 +2482,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get wordAiWordFamily => '词族扩展';
 
   @override
-  String get storage => '其它';
+  String get storage => '数据';
+
+  @override
+  String get other => '其它';
+
+  @override
+  String get aboutEchoLoop => '关于 Echo Loop';
+
+  @override
+  String get helpAndSupport => '帮助与支持';
+
+  @override
+  String get appInformation => '应用信息';
 
   @override
   String get clearCache => '清除缓存';
@@ -2462,10 +2526,43 @@ class AppLocalizationsZh extends AppLocalizations {
   String get privacyPolicy => '隐私政策';
 
   @override
-  String get writeFeedback => '意见反馈';
+  String get feedback => '反馈与建议';
 
   @override
-  String get rateUs => '评价我们';
+  String get feedbackHint => '请描述你的建议或遇到的问题';
+
+  @override
+  String get feedbackAdd => '添加附件';
+
+  @override
+  String get feedbackPrivacy => '最多 10 个附件，总计不超过 100 MB。';
+
+  @override
+  String get feedbackLogin => '登录后提交反馈';
+
+  @override
+  String get feedbackSubmit => '提交反馈';
+
+  @override
+  String get feedbackSubmitting => '正在提交…';
+
+  @override
+  String get feedbackSuccess => '反馈已提交，感谢你的帮助！';
+
+  @override
+  String get feedbackFailed => '提交失败，请重试';
+
+  @override
+  String get feedbackInvalid => '无法添加附件，请检查文件和大小限制';
+
+  @override
+  String get feedbackEmailHint => '也可以发邮件联系我们';
+
+  @override
+  String get rateOnAppStore => '去 App Store 评价';
+
+  @override
+  String get rateOnGooglePlay => '去 Google Play 评价';
 
   @override
   String get joinCommunity => '加入学习社群';
@@ -2688,25 +2785,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reminderSettings => '复习提醒';
 
   @override
-  String get savedReviewReminderSection => '收藏复习提醒';
+  String get savedReviewReminderSection => '收藏复习';
 
   @override
-  String get savedReviewReminderToggle => '收藏内容提醒';
+  String get savedReviewReminderToggle => '每日提醒';
 
   @override
   String get savedReviewReminderTime => '每日提醒时间';
 
   @override
-  String get savedReviewReminderDescription => '通勤或睡前复习收藏内容，效果更好';
+  String get savedReviewReminderDescription => '每天定时提醒你复习收藏的句子和单词。';
 
   @override
-  String get audioReviewReminderSection => '音频复习提醒';
+  String get audioReviewReminderSection => '音视频复习';
 
   @override
-  String get audioReviewReminderToggle => '音频到期提醒';
+  String get audioReviewReminderToggle => '到期提醒';
 
   @override
-  String get audioReviewReminderDescription => '到复习时间时通知你，帮你保持复习节奏';
+  String get audioReviewReminderDescription => '音频或视频到达复习时间时提醒你。';
 
   @override
   String get notificationPromptTitle => '开启提醒，让记忆更牢';
@@ -2840,101 +2937,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pdfExportReminderConfirm => '知道了';
 
   @override
-  String get exportData => '导出数据';
-
-  @override
-  String get importing => '正在导入...';
-
-  @override
   String get exportSuccess => '导出完成';
-
-  @override
-  String get downloadSuccess => '下载完成';
-
-  @override
-  String get importSuccess => '导入完成';
-
-  @override
-  String get backupTime => '备份时间';
-
-  @override
-  String get backupVersion => '应用版本';
-
-  @override
-  String get backupFileCount => '媒体文件';
-
-  @override
-  String get backupSize => '总大小';
-
-  @override
-  String get importIncompatible => '此备份由更新版本的应用创建，请先更新应用。';
-
-  @override
-  String get importInvalidFile => '无效的备份文件';
-
-  @override
-  String get exportingDatabase => '正在导出数据库...';
-
-  @override
-  String get exportingPreferences => '正在导出设置...';
-
-  @override
-  String get exportingMedia => '正在导出媒体文件...';
-
-  @override
-  String get exportingPacking => '正在打包备份文件...';
-
-  @override
-  String get importingExtracting => '正在解压备份...';
-
-  @override
-  String get importingMedia => '正在恢复媒体文件...';
-
-  @override
-  String get importingDatabase => '正在恢复数据库...';
-
-  @override
-  String get importingPreferences => '正在恢复设置...';
-
-  @override
-  String get backupAndRestore => '备份与恢复';
-
-  @override
-  String get backupData => '备份';
-
-  @override
-  String get restoreData => '恢复';
-
-  @override
-  String get backupReadyTitle => '备份文件已准备好';
-
-  @override
-  String get backupFileName => '文件名';
-
-  @override
-  String get restoreOverwriteTitle => '覆盖并恢复全部数据？';
-
-  @override
-  String get restoreOverwriteMessage => '恢复后将覆盖当前设备上的学习数据、设置、音频、字幕和词典，且无法撤销。';
-
-  @override
-  String get restoreOverwriteAction => '覆盖并恢复';
-
-  @override
-  String get exportingResources => '正在备份离线词典...';
-
-  @override
-  String get importingResources => '正在恢复离线词典...';
-
-  @override
-  String backupFailed(String error) {
-    return '备份失败：$error';
-  }
-
-  @override
-  String restoreFailed(String error) {
-    return '恢复失败：$error';
-  }
 
   @override
   String get activityCalendar => '学习日历';
@@ -3019,11 +3022,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get senseGroupSignInRequiredMessage => '使用 AI 功能前，请先登录。';
 
   @override
-  String get senseGroupSyntheticTimingNoticeTitle => '意群时间可能不准';
+  String get pronunciationSignInRequiredTitle => '登录后播放发音';
 
   @override
-  String get senseGroupSyntheticTimingNoticeMessage =>
-      '这个意群播放时间是从你上传的字幕推测出来的，可能不准确。';
+  String get pronunciationSignInRequiredMessage => '请登录后播放单词或句子发音。';
+
+  @override
+  String get lookupSignInRequiredTitle => '登录后查词';
+
+  @override
+  String get lookupSignInRequiredMessage => '查词需要使用账号服务，请先登录。';
+
+  @override
+  String get senseGroupWordTimestampsMissing => '导入的字幕没有词级时间戳，无法播放意群，可尝试云端转录';
 
   @override
   String get transcriptionSignInRequiredTitle => '登录后使用 AI 转录';
@@ -3353,6 +3364,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get discoverCommunityCollections => '发现资源';
 
   @override
+  String get discoverCategoryAll => '全部';
+
+  @override
   String get discoverEmpty => '暂无精选合集';
 
   @override
@@ -3420,13 +3434,19 @@ class AppLocalizationsZh extends AppLocalizations {
       '登录后可以将共享合集添加到我的合集，并同步后续内容。';
 
   @override
+  String get favoriteSignInRequiredTitle => '登录后收藏';
+
+  @override
+  String get favoriteSignInRequiredMessage => '收藏会同步到你的账号，登录后即可保存。';
+
+  @override
   String get goLearn => '去学习';
 
   @override
   String get communityCollectionAdded => '已添加';
 
   @override
-  String get removeFromMyCollections => '从我的合集移除';
+  String get removeCollection => '移除';
 
   @override
   String get enrollSucceeded => '已添加到我的合集';
@@ -3435,15 +3455,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get enrollFailed => '添加失败，请检查网络后重试';
 
   @override
-  String removeCommunityConfirmTitle(String name) {
-    return '移除《$name》？';
+  String removeCollectionConfirmTitle(String name) {
+    return '移除「$name」？';
   }
 
   @override
-  String get removeCommunityConfirmMessage => '将删除本合集所有媒体、字幕和相关学习记录，此操作不可恢复。';
-
-  @override
-  String get removeCommunityConfirmConfirm => '确认移除';
+  String get deleteLearningDataHint => '学习记录和收藏的句子、词汇将一并删除，不可恢复。';
 
   @override
   String get communityCollectionDeprecated => '该合集已移除，本地副本仍可继续使用。';
@@ -3469,13 +3486,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateCommunitySubtitle => '更新字幕';
-
-  @override
-  String get updateCommunitySubtitleConfirm => '确定更新字幕？';
-
-  @override
-  String get updateCommunitySubtitleWarning =>
-      '更新字幕将替换本地字幕，并清空该媒体的所有收藏句子和学习进度。';
 
   @override
   String get communitySubtitleUpdated => '字幕已更新';
@@ -3637,9 +3647,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingPermissionsMicrophone => '录音';
 
   @override
-  String get onboardingPermissionsSpeech => '语音识别';
-
-  @override
   String get playbackSection => '播放';
 
   @override
@@ -3764,16 +3771,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autoPlayRetellRecordingSubtitle => '复述结束后自动回听自己的录音，用于对照和纠音';
 
   @override
-  String get listenAndRepeatRatingToggle => '跟读时显示评分';
+  String get autoPlayListenAndRepeatRecordingToggle => '自动播放跟读录音';
 
   @override
-  String get listenAndRepeatRatingSubtitle => '关闭后保留录音回听，但不再识别和评分';
-
-  @override
-  String get retellRatingToggle => '复述时显示评分';
-
-  @override
-  String get retellRatingSubtitle => '关闭后只保留录音回听，不再显示评分';
+  String get autoPlayListenAndRepeatRecordingSubtitle =>
+      '跟读结束后自动回听自己的录音，用于对照和纠音';
 
   @override
   String get autoSaveOnUnclearToggle => '听不懂时自动收藏';
@@ -3810,6 +3812,21 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get skipSilenceDescription => '跳过句子之间较长的静音部分';
+
+  @override
+  String get playGapTitle => '播放句间间隔';
+
+  @override
+  String get playGapDescription => '播放句子之间的画面和声音，避免句子切换时画面跳动';
+
+  @override
+  String get playGapVideoTitle => '视频素材';
+
+  @override
+  String get playGapAudioTitle => '音频素材';
+
+  @override
+  String get skipSilenceTakenOverByPlayGap => '已由播放句间间隔接管视频与音频素材，不再跳过静音';
 
   @override
   String get wordHighlightTitle => '逐词高亮';
@@ -3855,12 +3872,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get speechPermItemMicDesc => '录制你的朗读用于发音评估';
 
   @override
-  String get speechPermItemSpeech => '语音识别';
-
-  @override
-  String get speechPermItemSpeechDesc => '对比朗读内容，逐字标注错误';
-
-  @override
   String get speechPermStatusPending => '待授权';
 
   @override
@@ -3883,6 +3894,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get authSignInTitle => '登录 Echo Loop';
+
+  @override
+  String get authBrowserSignInPending => '请在浏览器中完成登录';
 
   @override
   String get authContinueWithEmail => '使用邮箱验证码继续';
@@ -4075,6 +4089,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get subtitleTextEditHint => '回车保存 · Esc 取消';
 
   @override
+  String get subtitleSplitAtCursor => '在光标处分句';
+
+  @override
   String get insertWordBefore => '在前面插入词';
 
   @override
@@ -4099,19 +4116,85 @@ class AppLocalizationsZh extends AppLocalizations {
   String get discard => '放弃';
 
   @override
-  String get importAudio => '导入音频';
+  String get importAudio => '导入音视频';
 
   @override
-  String get importAudioFromFile => '从本地文件导入';
+  String get importAudioFromFile => '从文件导入';
 
   @override
-  String get importAudioFromUrl => '从链接导入';
+  String get importVideoFromGallery => '从相册导入';
 
   @override
-  String get importAudioFromUrlDescription => '粘贴音频直链，下载后加入资源库';
+  String get selectVideo => '选择视频';
+
+  @override
+  String get pickVideoFailed => '无法读取视频，请检查相册权限后重试';
 
   @override
   String get importAudioFromCloudDrive => '从网盘导入';
+
+  @override
+  String get cloudBadge => '网盘';
+
+  @override
+  String get cloudConnectHint => '连接后，选择一个文件夹作为合集。新增的音视频会自动出现在合集中，点按时才下载。';
+
+  @override
+  String get cloudCreate => '从网盘创建';
+
+  @override
+  String get cloudSubscribe => '订阅此文件夹';
+
+  @override
+  String get cloudRefreshHint => '双击标题刷新合集';
+
+  @override
+  String get cloudEmpty => '此文件夹暂无音视频';
+
+  @override
+  String get cloudError => '无法读取网盘文件夹，请稍后重试';
+
+  @override
+  String get cloudConnected => '已连接';
+
+  @override
+  String get cloudDisconnected => '未连接';
+
+  @override
+  String get cloudBoundAccount => '绑定账号';
+
+  @override
+  String get cloudLoginHint => '请使用下方账号登录百度网盘。登录其他账号不会更改此合集。';
+
+  @override
+  String get cloudDisconnectHint => '断开后，本设备上的所有百度网盘合集将暂停同步。已下载的文件会保留。';
+
+  @override
+  String get cloudDisconnectFailed => '断开失败，请重试';
+
+  @override
+  String get cloudWrongLogin => '登录的账号与合集不匹配，请用下方账号重试。';
+
+  @override
+  String get cloudReconnect => '请连接创建此合集时使用的百度网盘账号。';
+
+  @override
+  String get cloudNetwork => '网盘连接失败，请检查网络后重试';
+
+  @override
+  String get cloudMissingFolder => '找不到网盘文件夹，请确认文件夹是否已移动或删除';
+
+  @override
+  String get cloudRateLimited => '网盘请求过于频繁，请稍后重试';
+
+  @override
+  String get cloudAccountChanged => '当前网盘账号与合集不匹配，请切换回原账号';
+
+  @override
+  String get cloudAuthFailed => '百度网盘授权未完成，请重新连接';
+
+  @override
+  String get removeCloudCollectionHint => '学习记录和收藏的句子、词汇将一并删除，不可恢复。网盘原文件不受影响。';
 
   @override
   String get baiduNetdisk => '百度网盘';
@@ -4192,31 +4275,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get audioUrlLabel => '音频链接';
-
-  @override
-  String get audioUrlHint => 'https://example.com/audio.mp3';
-
-  @override
-  String get pasteAudioLink => '粘贴链接';
-
-  @override
-  String get audioClipboardNoValidLink => '剪切板中没有可用链接';
-
-  @override
-  String get downloadAndImportAudio => '下载并导入';
-
-  @override
-  String get audioUrlInvalid => '请输入有效的音频链接';
-
-  @override
   String get audioUrlUnsupported => '链接不是支持的音频格式';
-
-  @override
-  String get audioUrlNotDirectAudio => '该链接不是可直接下载的音频文件';
-
-  @override
-  String get audioUrlDuplicate => '已存在同名音频';
 
   @override
   String get audioDownloadFailed => '下载音频失败';
@@ -4229,9 +4288,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get audioNotDownloaded => '未下载';
-
-  @override
-  String get audioDownloaded => '已下载';
 
   @override
   String get audioDownloading => '下载中';
@@ -4262,6 +4318,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mediaQueued => '排队中...';
 
   @override
+  String get mediaNotDownloadedTapToDownload => '素材未下载，点击此处下载';
+
+  @override
+  String get mediaFailedTapToRetry => '素材下载失败，点击此处重试';
+
+  @override
   String get audioImportComplete => '导入完成';
 
   @override
@@ -4272,9 +4334,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get subscribePodcast => '订阅 Podcast';
-
-  @override
-  String get subscribePodcastOptionDescription => '通过 Apple Podcasts 或 RSS 添加';
 
   @override
   String get podcastUrlLabel => 'Apple Podcasts 或 RSS 链接';
@@ -4315,17 +4374,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get podcastRefreshFeed => '刷新 Feed';
-
-  @override
-  String get podcastUnsubscribe => '退订';
-
-  @override
-  String podcastUnsubscribeConfirmTitle(String name) {
-    return '退订「$name」？';
-  }
-
-  @override
-  String get podcastUnsubscribeConfirmMessage => '该合集内所有单集及已下载的音频文件将被删除。';
 
   @override
   String get podcastFeedInfo => 'Feed 信息';
@@ -4381,42 +4429,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get soundSettings => '声效';
 
   @override
-  String get ttsSettings => '语音合成';
-
-  @override
-  String get ttsSettingsDescription => '选择朗读单词和例句时使用的语音引擎与口音。';
-
-  @override
-  String get ttsEngine => '语音引擎';
-
-  @override
-  String get ttsEnginePlatform => '系统语音';
-
-  @override
-  String get ttsEnginePlatformApple => 'Apple AI';
-
-  @override
-  String get ttsEnginePlatformDescription => '设备自带，速度快、无需下载，但音质一般。';
-
-  @override
-  String get ttsEngineEchoLoop => 'Echo Loop AI (Advanced)';
-
-  @override
-  String get ttsEngineEchoLoopDescription => '音质最好，需下载模型，推荐高性能设备使用。';
-
-  @override
-  String get ttsEnginePiper => 'Echo Loop AI (Balanced)';
-
-  @override
-  String get ttsEnginePiperDescription => '音质自然流畅，需下载模型，推荐中等配置设备使用。';
-
-  @override
-  String get ttsEngineEdge => 'Edge TTS';
-
-  @override
-  String get ttsEngineEdgeDescription => '采用微软 Neural 音色，语音自然，需联网使用。';
-
-  @override
   String get edgeTtsUnavailableTitle => 'Edge 在线语音暂时不可用';
 
   @override
@@ -4429,109 +4441,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get edgeTtsUnavailableDismiss => '知道了';
-
-  @override
-  String get ttsModel => '模型';
-
-  @override
-  String get ttsModelHighQuality => '高质量';
-
-  @override
-  String get ttsModelHighQualityDescription => '音质最佳，速度可接受。约 300 MB。';
-
-  @override
-  String get ttsModelLite => '轻量';
-
-  @override
-  String get ttsModelLiteDescription => '体积小、速度慢，适合低端设备。约 100 MB。';
-
-  @override
-  String get ttsModelRecommended => '推荐';
-
-  @override
-  String get ttsModelNotDownloaded => '未下载';
-
-  @override
-  String get ttsModelDownloadRequiredTitle => '需要下载语音合成模型';
-
-  @override
-  String get ttsModelDownloadIntro => '首次使用此语音需要下载模型。';
-
-  @override
-  String ttsModelDownloadEstimate(Object size) {
-    return '预计下载量：约 $size';
-  }
-
-  @override
-  String get ttsModelDownloadSettingsHint => '你也可以前往设置选择其他语音合成模型。';
-
-  @override
-  String get ttsModelDownloadingTitle => '正在下载语音合成模型';
-
-  @override
-  String ttsModelDownloadingMessage(Object size) {
-    return '预计下载量：约 $size';
-  }
-
-  @override
-  String ttsModelDownloadProgress(Object progress) {
-    return '已完成 $progress';
-  }
-
-  @override
-  String get ttsModelDownloadFailedTitle => '语音合成模型下载失败';
-
-  @override
-  String ttsModelDownloadFailedMessage(Object size) {
-    return '下载未完成。预计下载量：约 $size';
-  }
-
-  @override
-  String get ttsDownloadModel => '下载模型';
-
-  @override
-  String get ttsAccent => '口音';
-
-  @override
-  String get ttsAccentUs => '美音';
-
-  @override
-  String get ttsAccentUk => '英音';
-
-  @override
-  String get ttsAccentHint => '（部分机型不区分美音和英音）';
-
-  @override
-  String get ttsVoice => '音色';
-
-  @override
-  String get ttsVoiceFemale => '女';
-
-  @override
-  String get ttsVoiceMale => '男';
-
-  @override
-  String get ttsDeleteModel => '删除模型';
-
-  @override
-  String get ttsDeleteModelConfirm => '删除 Echo Loop 语音模型？可随时重新下载。';
-
-  @override
-  String get ttsCancelDownload => '取消';
-
-  @override
-  String get ttsDownloadedModelsTitle => '已下载的 Echo Loop 模型';
-
-  @override
-  String ttsDownloadedModelsDesc(String size) {
-    return '未在使用 · 占用 $size';
-  }
-
-  @override
-  String get asrDeleteAllModelsConfirm => '删除所有已下载的 Echo Loop 语音识别模型？可随时重新下载。';
-
-  @override
-  String get asrDownloadedModelsTitle => '已下载的语音识别模型';
 
   @override
   String asrDownloadedModelsDesc(String size) {
@@ -4713,9 +4622,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatErrorGenerate => '生成失败，点击重试。';
 
   @override
-  String get chatUpgrade => '升级';
-
-  @override
   String get chatSignInTitle => '需要登录';
 
   @override
@@ -4879,12 +4785,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pronunciationPlay => '播放发音';
 
   @override
-  String get collapseSidebar => '收起侧边栏';
-
-  @override
-  String get expandSidebar => '展开侧边栏';
-
-  @override
   String get audioDetailTitle => '文件详情';
 
   @override
@@ -4942,63 +4842,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get profileLoadFailed => '资料加载失败，点击重试';
-
-  @override
-  String get usageTitle => '用量与额度';
-
-  @override
-  String get usageEntryTitle => '本月用量';
-
-  @override
-  String get usageEntrySubtitle => '查看各项功能的使用进度';
-
-  @override
-  String get usagePlanFree => '免费版';
-
-  @override
-  String usageMonthlyQuota(String month) {
-    return '$month额度';
-  }
-
-  @override
-  String usageResetsOn(String date) {
-    return '$date 重置';
-  }
-
-  @override
-  String usagePercentLabel(String percent) {
-    return '$percent%';
-  }
-
-  @override
-  String get usageUnlimited => '不限量';
-
-  @override
-  String get usageLoadFailed => '用量加载失败，点击重试';
-
-  @override
-  String get usageFeatureDictionary => 'AI 查词';
-
-  @override
-  String get usageFeatureTranslate => 'AI 翻译';
-
-  @override
-  String get usageFeatureAnalyze => 'AI 解析';
-
-  @override
-  String get usageFeatureSenseGroups => 'AI 意群划分';
-
-  @override
-  String get usageFeatureTranscription => 'AI 转写';
-
-  @override
-  String get usageFeatureChat => 'AI 对话';
-
-  @override
-  String get usageFeatureRetellReview => 'AI 复述点评';
-
-  @override
-  String get usageFeatureTts => 'AI 语音朗读';
 
   @override
   String get autoShowDailyShareToggle => '自动显示今日一刻';
@@ -5346,5 +5189,439 @@ class AppLocalizationsZh extends AppLocalizations {
   String get audioMenuExport => '导出';
 
   @override
-  String get audioMenuMoreActions => '更多操作';
+  String get audioMenuMoreActions => '更多';
+
+  @override
+  String get listenAndRepeatRecognitionQuotaExceeded => 'AI 积分不足，录音已保存';
+
+  @override
+  String get listenAndRepeatRecognitionAuthRequired => '登录后可使用云端识别，录音已保存';
+
+  @override
+  String get listenAndRepeatSignInRequiredTitle => '登录后使用云端识别';
+
+  @override
+  String get listenAndRepeatSignInRequiredMessage => '跟读和复述评分使用云端识别，登录后即可获得评分。';
+
+  @override
+  String get aiQuotaFeatureListenRepeat => '云端识别';
+
+  @override
+  String get userSyncTitle => '开启同步';
+
+  @override
+  String get userSyncDeferredSetupHint => '稍后可在设置中继续。';
+
+  @override
+  String get userSyncStartFromSettings => '启动同步';
+
+  @override
+  String get userSyncResetStateTitle => '重置同步状态';
+
+  @override
+  String get userSyncResetStateMessage =>
+      '将清除本机的同步进度和待上传修改，保留本机资料，并重新开始同步初始化。尚未上传的修改将无法恢复。';
+
+  @override
+  String userSyncResetStatePending(int count) {
+    return '其中 $count 条尚未上传的修改将被丢弃。';
+  }
+
+  @override
+  String get userSyncResetStateConfirm => '重置';
+
+  @override
+  String get userSyncResetStateDone => '已重置同步状态，正在重新初始化';
+
+  @override
+  String get userSyncResetStateFailed => '重置同步状态失败，请查看日志';
+
+  @override
+  String get userSyncScope =>
+      '共享合集、播客和网盘合集的订阅和学习数据可同步；本地合集不会同步。网盘文件需在每台设备上分别连接网盘后才能下载。';
+
+  @override
+  String get favoriteSentenceTextPending => '打开并下载素材和字幕后显示句子';
+
+  @override
+  String get userSyncCloud => '以云端为准';
+
+  @override
+  String get userSyncMerge => '合并两端';
+
+  @override
+  String get userSyncLocal => '以本机为准';
+
+  @override
+  String get userSyncStart => '开始同步';
+
+  @override
+  String get userSyncLater => '稍后';
+
+  @override
+  String get userSyncFailed => '同步失败，请重试；若提示版本不兼容，请更新应用';
+
+  @override
+  String get userSyncCollectionPending => '共享合集（资料待补全）';
+
+  @override
+  String get userSyncSettingsTitle => '多端同步';
+
+  @override
+  String get userSyncSettingsOn => '已开启';
+
+  @override
+  String get userSyncSettingsOff => '未开启';
+
+  @override
+  String get userSyncMasterSwitchTitle => '开启多端同步';
+
+  @override
+  String get userSyncMasterSwitchSubtitle => '在登录同一账号的设备间同步数据';
+
+  @override
+  String get userSyncMembersOnlySubtitle => '会员功能，开通后可在多台设备间同步';
+
+  @override
+  String get userSyncMembersOnlyTitle => '多端同步是会员功能';
+
+  @override
+  String get userSyncMembersOnlyMessage => '开通会员后，即可在多台设备间同步订阅、收藏、学习进度和学习时长。';
+
+  @override
+  String get userSyncViewMembership => '了解会员';
+
+  @override
+  String get userSyncSignInRequiredTitle => '登录后开启同步';
+
+  @override
+  String get userSyncSignInRequiredMessage => '多端同步需要登录账号。';
+
+  @override
+  String get userSyncMembershipPaused => '会员已到期，同步已暂停。续费后自动恢复。';
+
+  @override
+  String get userSyncContentSection => '同步内容';
+
+  @override
+  String get userSyncCategoryCollections => '订阅的合集';
+
+  @override
+  String get userSyncCategoryCollectionsSubtitle => '共享合集、播客和网盘合集';
+
+  @override
+  String get userSyncCategoryFavorites => '收藏';
+
+  @override
+  String get userSyncCategoryFavoritesSubtitle => '句子、单词、意群及其复习进度';
+
+  @override
+  String get userSyncCategoryLearningProgress => '学习进度';
+
+  @override
+  String get userSyncCategoryStudyTime => '学习时长';
+
+  @override
+  String get userSyncContentFooter => '本地合集中的音频和收藏句不参与同步。';
+
+  @override
+  String get userSyncStatusSection => '同步状态';
+
+  @override
+  String get userSyncNeverSynced => '尚未同步';
+
+  @override
+  String get userSyncNow => '立即同步';
+
+  @override
+  String get userSyncSyncingNow => '正在同步…';
+
+  @override
+  String get userSyncRetrying => '同步暂时失败，将自动重试';
+
+  @override
+  String get userSyncIdentityHalted => '同步已暂停：本机与云端的同步记录不一致。本机资料和未上传的修改已保留。';
+
+  @override
+  String get userSyncSignInExpired => '登录已失效，请重新登录';
+
+  @override
+  String get userSyncSignOutPendingMessage => '部分学习数据尚未同步至云端。建议同步完成后再退出登录。';
+
+  @override
+  String get userSyncSyncAndSignOut => '同步并退出';
+
+  @override
+  String get userSyncSignOutDirectly => '直接退出';
+
+  @override
+  String get userSyncSignOutSyncFailed => '同步未完成，请检查网络后重试';
+
+  @override
+  String get authWelcomeBackTitle => '欢迎回来';
+
+  @override
+  String get authWelcomeBackSubtitle => '登录账号，继续你的英语学习';
+
+  @override
+  String get authLastSignedInAccount => '上次登录的账号';
+
+  @override
+  String get authContinueSignIn => '继续登录';
+
+  @override
+  String get authUseAnotherAccount => '使用其他账号登录';
+
+  @override
+  String get authSwitchAccountTitle => '使用其他账号登录';
+
+  @override
+  String get authSwitchAccountMessage =>
+      '继续后将清空本机所有学习数据。未同步至云端的数据将永久丢失，此操作无法撤销。清空后即可登录其他账号。';
+
+  @override
+  String get authSwitchAccountConfirm => '清空并继续';
+
+  @override
+  String get authEraseLocalDataFailed => '清空本机数据失败，请重试';
+
+  @override
+  String get authAccountMismatchTitle => '切换账号';
+
+  @override
+  String authAccountMismatchMessage(String account) {
+    return '当前登录的账号与上次登录的账号（$account）不同。继续使用该账号将清空本机的所有学习数据，恢复到刚安装时的状态，且无法撤销。';
+  }
+
+  @override
+  String get authAccountMismatchConfirm => '清空并继续';
+
+  @override
+  String get authAccountMismatchCancel => '取消登录';
+
+  @override
+  String get authResettingLocalData => '正在清空本机数据…';
+
+  @override
+  String get authResetLocalDataDone => '已切换账号，本机数据已清空';
+
+  @override
+  String get authResetLocalDataFailed => '清空本机数据失败，已退出新账号，请重试';
+
+  @override
+  String userSyncLastSynced(String time) {
+    return '上次同步：$time';
+  }
+
+  @override
+  String get englishLevelTitle => '英语水平';
+
+  @override
+  String englishLevelRange(String low, String high) {
+    return '$low～$high';
+  }
+
+  @override
+  String get englishLevelCurrent => '当前水平';
+
+  @override
+  String get englishLevelNotSet => '未设置';
+
+  @override
+  String get englishLevelNotSetTitle => '还没有设置英语水平';
+
+  @override
+  String get englishLevelNotSetHint => '做一次约 3～5 分钟的听力测评，或自行设置。';
+
+  @override
+  String get englishLevelSourceAssessment => '来自听力测评';
+
+  @override
+  String get englishLevelSourceManual => '由你自行设置';
+
+  @override
+  String get englishLevelSourceSelfAssessment => '根据你的自评';
+
+  @override
+  String englishLevelLastAssessed(String date) {
+    return '上次测评：$date';
+  }
+
+  @override
+  String get englishLevelSetManually => '自行设置';
+
+  @override
+  String get englishLevelManualTitle => '选择你的英语水平';
+
+  @override
+  String get englishLevelManualHint => '选择最接近你听力情况的一项。';
+
+  @override
+  String englishLevelUpdated(String level) {
+    return '英语水平已设为 $level';
+  }
+
+  @override
+  String get englishLevelTakeTest => '去测评';
+
+  @override
+  String get englishLevelPreA1Description => '几乎听不懂英语';
+
+  @override
+  String get englishLevelA1Description => '只能听懂简单的单词和短句';
+
+  @override
+  String get englishLevelA2Description => '能听懂慢速、简单的日常对话';
+
+  @override
+  String get englishLevelB1Description => '能听懂熟悉话题的主要内容';
+
+  @override
+  String get englishLevelB2Description => '能听懂较复杂的对话和长篇表达';
+
+  @override
+  String get englishLevelC1PlusDescription => '能听懂复杂、陌生的话题，并理解细节和隐含意义';
+
+  @override
+  String get levelAssessmentTitle => '听力水平测评';
+
+  @override
+  String get levelAssessmentStart => '开始测评';
+
+  @override
+  String get levelAssessmentRestart => '重新测评';
+
+  @override
+  String get levelAssessmentSelfRatingTitle => '开始前，先自评一下';
+
+  @override
+  String get levelAssessmentSelfRatingHint => '你平时能听懂多少英语？选最接近的一项。';
+
+  @override
+  String get levelAssessmentSelfRatingNext => '下一步';
+
+  @override
+  String get levelAssessmentIntroTitle => '测评怎么做';
+
+  @override
+  String get levelAssessmentIntroListen => '盲听一小段英语';
+
+  @override
+  String get levelAssessmentIntroListenDetail => '每段约 5～20 秒，最多听 2 遍';
+
+  @override
+  String get levelAssessmentIntroAnswer => '回答一道选择题';
+
+  @override
+  String get levelAssessmentIntroAnswerDetail => '听不懂就选“没听懂”，不要蒙';
+
+  @override
+  String get levelAssessmentIntroTime => '大约 3～5 分钟';
+
+  @override
+  String get levelAssessmentExampleLabel => '题目示例';
+
+  @override
+  String get levelAssessmentExampleQuestion => '说话人今天怎么去上班？';
+
+  @override
+  String get levelAssessmentExampleOptionWalk => '走路';
+
+  @override
+  String get levelAssessmentExampleOptionBus => '坐公交';
+
+  @override
+  String get levelAssessmentExampleOptionCar => '开车';
+
+  @override
+  String get levelAssessmentRatingUnsure => '我不确定自己的水平';
+
+  @override
+  String get levelAssessmentUsePreA1 => '就用这个水平';
+
+  @override
+  String get levelAssessmentTestAnyway => '还是想测一下';
+
+  @override
+  String get levelAssessmentPlay => '播放音频';
+
+  @override
+  String get levelAssessmentPlaying => '正在播放…';
+
+  @override
+  String levelAssessmentPlaysLeft(int count) {
+    return '还可以听 $count 遍';
+  }
+
+  @override
+  String get levelAssessmentPlaysUsed => '已听完，不能再播放';
+
+  @override
+  String get levelAssessmentPlaybackFailed => '播放失败，请点击重试，本次不计入次数。';
+
+  @override
+  String get levelAssessmentListenFirst => '听完一遍后显示题目';
+
+  @override
+  String get levelAssessmentUnsure => '没听懂';
+
+  @override
+  String get levelAssessmentNext => '下一题';
+
+  @override
+  String get levelAssessmentLoading => '正在加载题目';
+
+  @override
+  String get levelAssessmentLoadFailed => '题目加载失败，请检查网络后重试。';
+
+  @override
+  String get levelAssessmentViewResult => '查看结果';
+
+  @override
+  String get levelAssessmentKeepGoing => '继续测试';
+
+  @override
+  String get levelAssessmentOfferTitle => '已经可以看结果了';
+
+  @override
+  String get levelAssessmentOfferMessage => '再答几题会更准。';
+
+  @override
+  String get levelAssessmentExitTitle => '退出测评？';
+
+  @override
+  String get levelAssessmentExitMessage => '测评还没有完成，现在退出不会得出测评结果。';
+
+  @override
+  String get levelAssessmentExitWithResultMessage => '会保存根据目前作答得出的结果。';
+
+  @override
+  String get levelAssessmentExitResultSaved => '测评结果已保存';
+
+  @override
+  String get levelAssessmentExitSelfRatingSaved => '测评未完成，暂用你的自评水平';
+
+  @override
+  String get levelAssessmentExitLevelKept => '测评未完成，英语水平保持不变';
+
+  @override
+  String get levelAssessmentExitNotFinished => '测评未完成，尚未得出英语水平';
+
+  @override
+  String get levelAssessmentResultTitle => '你的听力水平';
+
+  @override
+  String get levelAssessmentMoreAccurate => '再测几题会更准。';
+
+  @override
+  String get levelAssessmentSavedNote => '已保存为你的英语水平，可随时在“我的”中修改。';
+
+  @override
+  String get levelAssessmentContinue => '再测几题';
+
+  @override
+  String get levelAssessmentReminderTitle => '测测你的英语听力水平';
+
+  @override
+  String get levelAssessmentReminderMessage => '听几段短音频，回答选择题，大约 3～5 分钟。';
 }
