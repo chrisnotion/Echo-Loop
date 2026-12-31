@@ -7,9 +7,12 @@ library;
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../features/auth/providers/auth_providers.dart'
     show supabaseSessionProvider;
+import '../features/custom_ai/providers/custom_ai_provider.dart';
+import '../features/custom_ai/services/custom_ai_service.dart';
 import '../features/subscription/providers/subscription_controller.dart'
     show entitlementQuotaDivergenceHandlerProvider;
 import '../models/retell_review_evaluation.dart';
@@ -22,12 +25,14 @@ class ListenRepeatRatingTranscriber {
   ListenRepeatRatingTranscriber(
     this._client,
     this._readAccessToken,
-    this._reconcileQuotaDivergence,
-  );
+    this._reconcileQuotaDivergence, {
+    CustomAiService? Function()? readCustomAiService,
+  }) : _readCustomAiService = readCustomAiService;
 
   final ListenRepeatTranscriptionClient _client;
   final String? Function() _readAccessToken;
   final void Function() _reconcileQuotaDivergence;
+  final CustomAiService? Function()? _readCustomAiService;
 
   /// 按录音文件缓存识别请求：同一段录音的评分与 AI 复述评估共用一次请求和结果。
   ///
@@ -86,6 +91,40 @@ class ListenRepeatRatingTranscriber {
     String audioFilePath, {
     String? originalText,
   }) async {
+    final customAiService = _readCustomAiService?.call();
+    if (customAiService != null &&
+        customAiService.settings.isDeepgramConfigured) {
+      final ext = p.extension(audioFilePath).toLowerCase();
+      final mimeType = switch (ext) {
+        '.wav' => 'audio/wav',
+        '.m4a' || '.mp4' => 'audio/mp4',
+        '.mp3' => 'audio/mpeg',
+        '.ogg' => 'audio/ogg',
+        '.aac' => 'audio/aac',
+        _ => 'audio/wav',
+      };
+      try {
+        final result = await customAiService.transcribeWithDeepgram(
+          filePath: audioFilePath,
+          mimeType: mimeType,
+          language: 'en',
+        );
+        final text = result.fullText.trim();
+        if (text.isEmpty) {
+          throw const ListenRepeatTranscriptionException(
+            ListenRepeatTranscriptionFailure.noSpeech,
+          );
+        }
+        return text;
+      } on ListenRepeatTranscriptionException {
+        rethrow;
+      } on Exception catch (error) {
+        throw ListenRepeatTranscriptionException(
+          ListenRepeatTranscriptionFailure.unavailable,
+          message: '$error',
+        );
+      }
+    }
     final accessToken = _readAccessToken();
     if (accessToken == null || accessToken.isEmpty) {
       throw const ListenRepeatTranscriptionException(
@@ -117,6 +156,7 @@ final listenRepeatRatingTranscriberProvider =
         () => ref.read(supabaseSessionProvider).value?.accessToken,
         () =>
             ref.read(entitlementQuotaDivergenceHandlerProvider)('listenRepeat'),
+        readCustomAiService: () => ref.read(customAiServiceProvider),
       );
     });
 

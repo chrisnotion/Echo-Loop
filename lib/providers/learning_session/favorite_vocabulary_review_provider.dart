@@ -16,7 +16,6 @@ import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../database/providers.dart';
-import '../../features/auth/providers/auth_providers.dart';
 import '../../features/media_readiness/media_readiness.dart';
 import '../../features/media_readiness/media_readiness_provider.dart';
 import '../../features/memory_scheduler/domain/memory_rating.dart';
@@ -446,11 +445,10 @@ class FavoriteVocabularyReview extends _$FavoriteVocabularyReview {
     }
   }
 
-  /// 背面的来源句播放前提：已登录且当前卡有来源句。
+  /// 背面的来源句播放前提：当前卡有来源句。
   bool _canPlaySourceSentence() {
     final sentenceText = state.currentCard?.sentenceText;
-    return ref.read(isAuthenticatedProvider) &&
-        state.face == FavoriteVocabularyReviewFace.back &&
+    return state.face == FavoriteVocabularyReviewFace.back &&
         sentenceText != null &&
         sentenceText.trim().isNotEmpty;
   }

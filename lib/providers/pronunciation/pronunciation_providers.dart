@@ -144,10 +144,7 @@ class TextPlaybackController extends Notifier<TextPlaybackState> {
       AppLogger.log('TextPlayback', '预热跳过：控制器已释放');
       return;
     }
-    if (!ref.read(isAuthenticatedProvider)) {
-      AppLogger.log('TextPlayback', '预热跳过：用户未登录');
-      return;
-    }
+    final isSignedIn = ref.read(isAuthenticatedProvider);
     _cancelSingleTextPrewarms(owner);
     final batch = Object();
     _textPrewarmBatches[owner] = batch;
@@ -157,7 +154,7 @@ class TextPlaybackController extends Notifier<TextPlaybackState> {
     EntitlementState? sentenceEntitlement;
     AppLogger.log(
       'TextPlayback',
-      '预热批次开始：owner=${identityHashCode(owner)} locale=$locale',
+      '预热批次开始：owner=${identityHashCode(owner)} locale=$locale signedIn=$isSignedIn',
     );
     try {
       for (final text in texts) {
@@ -173,7 +170,11 @@ class TextPlaybackController extends Notifier<TextPlaybackState> {
             'TextPlayback',
             '预热单词缓存：key=${wordAudioFileName(text) ?? speakWordMp3FileName(text)}',
           );
-          await words.resolveWithSpeakWordApi(text, locale: locale);
+          if (isSignedIn) {
+            await words.resolveWithSpeakWordApi(text, locale: locale);
+          } else {
+            await words.resolve(text);
+          }
           continue;
         }
 
@@ -181,6 +182,19 @@ class TextPlaybackController extends Notifier<TextPlaybackState> {
           'TextPlayback',
           '预热句子缓存：key=sentences/$locale/${speakSentenceFileName(text)}',
         );
+        if (!isSignedIn) {
+          // 未登录时强制走本地缓存 -> 公共 CDN -> 免费 Edge TTS，避免误触发官方鉴权 API。
+          await sentences.resolve(
+            text: text,
+            locale: locale,
+            isPremium: false,
+            edgeConfig: const TtsSpeechConfig(
+              languageTag: 'en-US',
+              voiceName: defaultEdgeVoice,
+            ),
+          );
+          continue;
+        }
         sentenceEntitlement ??= await _confirmedSentenceEntitlement();
         if (sentenceEntitlement == null ||
             _disposed ||
@@ -253,18 +267,33 @@ class TextPlaybackController extends Notifier<TextPlaybackState> {
     required String playbackKey,
     required int sessionId,
   }) async {
-    if (!ref.read(isAuthenticatedProvider)) return AudioPlaybackResult.failed;
+    final isSignedIn = ref.read(isAuthenticatedProvider);
     const locale = 'en-US';
+    const edgeConfig = TtsSpeechConfig(
+      languageTag: 'en-US',
+      voiceName: defaultEdgeVoice,
+    );
     if (!WordAudioRepository.supportsSpeakWordText(text)) {
-      final entitlement = await _confirmedSentenceEntitlement();
-      if (_disposed) return AudioPlaybackResult.cancelled;
-      if (entitlement == null) return AudioPlaybackResult.failed;
-      final path = await _resolveSentenceAudio(
-        ref.read(sentenceAudioRepositoryProvider),
-        text: text,
-        locale: locale,
-        entitlement: entitlement,
-      );
+      final String? path;
+      if (isSignedIn) {
+        final entitlement = await _confirmedSentenceEntitlement();
+        if (_disposed) return AudioPlaybackResult.cancelled;
+        if (entitlement == null) return AudioPlaybackResult.failed;
+        path = await _resolveSentenceAudio(
+          ref.read(sentenceAudioRepositoryProvider),
+          text: text,
+          locale: locale,
+          entitlement: entitlement,
+        );
+      } else {
+        // 未登录时走本地缓存 -> 公共 CDN -> 免费 Edge TTS，不调用官方鉴权接口。
+        path = await ref.read(sentenceAudioRepositoryProvider).resolve(
+          text: text,
+          locale: locale,
+          isPremium: false,
+          edgeConfig: edgeConfig,
+        );
+      }
       if (sessionId != _sessionId) return AudioPlaybackResult.cancelled;
       if (path == null) return AudioPlaybackResult.failed;
       return _playCachedFile(
@@ -273,9 +302,16 @@ class TextPlaybackController extends Notifier<TextPlaybackState> {
         sessionId: sessionId,
       );
     }
-    final cachedPath = await ref
-        .read(wordAudioRepositoryProvider)
-        .resolveWithSpeakWordApi(text, locale: locale);
+    final wordsRepo = ref.read(wordAudioRepositoryProvider);
+    final cachedPath = isSignedIn
+        ? await wordsRepo.resolveWithSpeakWordApi(text, locale: locale)
+        : await wordsRepo.resolve(text) ??
+              await ref.read(sentenceAudioRepositoryProvider).resolve(
+                text: text,
+                locale: locale,
+                isPremium: false,
+                edgeConfig: edgeConfig,
+              );
     if (sessionId != _sessionId) return AudioPlaybackResult.cancelled;
     if (cachedPath != null) {
       final result = await _playCachedFile(

@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/auth/providers/auth_providers.dart';
+import '../features/custom_ai/providers/custom_ai_provider.dart';
 import '../features/auth/sign_in_required_dialog.dart';
 import '../features/rating_prompt/rating_prompt_providers.dart';
 import '../router/app_router.dart';
@@ -752,7 +753,8 @@ class _BlindListenPlayerScreenState
               // 显示字幕时，收藏句原文下方附弱化译文；未登录不显示。
               sentenceSecondaryTextBuilder:
                   playerState.displayMode == BlindListenDisplayMode.showAll &&
-                      ref.watch(isAuthenticatedProvider)
+                      (ref.watch(isAuthenticatedProvider) ||
+                          ref.watch(customAiSettingsProvider).isOpenAiConfigured)
                   ? bookmarkedSentenceTranslationBuilder(
                       theme: theme,
                       audioItemId: widget.audioItemId,

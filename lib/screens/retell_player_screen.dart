@@ -1844,7 +1844,10 @@ class _RetellPlayerScreenState extends ConsumerState<RetellPlayerScreen>
                             ),
                             onSignInRequired: _handleTranslationSignInRequired,
                           )
-                        : ref.watch(isAuthenticatedProvider)
+                        : (ref.watch(isAuthenticatedProvider) ||
+                              ref
+                                  .watch(customAiSettingsProvider)
+                                  .isOpenAiConfigured)
                         ? bookmarkedSentenceTranslationBuilder(
                             theme: theme,
                             audioItemId: widget.audioItemId,

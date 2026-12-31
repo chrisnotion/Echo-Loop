@@ -24,7 +24,6 @@ import '../../../theme/app_theme.dart';
 import '../../../widgets/common/form_input_style.dart';
 import '../../../widgets/common/svg_action_icon.dart';
 import '../../../widgets/app_toast.dart';
-import '../../auth/sign_in_required_dialog.dart';
 import '../providers/featured_podcasts_provider.dart';
 import '../podcast_models.dart';
 import '../podcast_preview_provider.dart';
@@ -496,14 +495,6 @@ class _PodcastDiscoveryScreenState
   }) async {
     final l10n = AppLocalizations.of(context)!;
     if (_subscribingIds.contains(id)) return;
-
-    final canEnroll = await ensureSignedInForAction(
-      context: context,
-      ref: ref,
-      title: l10n.communityCollectionSignInRequiredTitle,
-      message: l10n.podcastSignInRequiredMessage,
-    );
-    if (!mounted || !canEnroll) return;
 
     setState(() => _subscribingIds.add(id));
     try {

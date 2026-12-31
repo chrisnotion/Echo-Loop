@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import '../../../models/dictionary/dictionary_entry.dart';
+import '../../../models/retell_review_evaluation.dart';
 import '../../../models/sense_group_result.dart';
 import '../../../models/sentence_ai_result.dart';
 import '../../../models/word_timestamp.dart';
@@ -548,5 +549,156 @@ class CustomAiService {
       words: words,
       fullText: fullText,
     );
+  }
+
+  /// 复述基础评估：优先使用自定义 OpenAI 评五档等级，未配置或解析异常时按词覆盖率兜底。
+  Future<RetellReviewBasicResult> evaluateRetellBasic({
+    required String transcript,
+    required String originalText,
+    CancelToken? cancelToken,
+  }) async {
+    final trimmedTranscript = transcript.trim();
+    if (settings.isOpenAiConfigured) {
+      try {
+        final raw = await _callOpenAi(
+          messages: [
+            {
+              'role': 'system',
+              'content':
+                  'You are an English speaking evaluator. Compare the learner retelling transcript '
+                  'with the original reference text in terms of key ideas, accuracy, and completeness. '
+                  'Return ONLY valid JSON: {"rating": "keepTrying|fair|good|excellent|perfect"}. '
+                  'No extra text or markdown.',
+            },
+            {
+              'role': 'user',
+              'content':
+                  'Original text:\n"$originalText"\n\nLearner retelling:\n"$trimmedTranscript"',
+            },
+          ],
+          temperature: 0.2,
+          cancelToken: cancelToken,
+        );
+        final decoded = jsonDecode(_cleanJson(raw)) as Map<String, dynamic>;
+        final rating = switch (decoded['rating']) {
+          'keepTrying' => RetellReviewBasicRating.keepTrying,
+          'fair' => RetellReviewBasicRating.fair,
+          'good' => RetellReviewBasicRating.good,
+          'excellent' => RetellReviewBasicRating.excellent,
+          'perfect' => RetellReviewBasicRating.perfect,
+          _ => null,
+        };
+        if (rating != null) {
+          return RetellReviewBasicResult(
+            transcript: trimmedTranscript,
+            rating: rating,
+          );
+        }
+      } catch (error) {
+        AppLogger.log('CustomAI', '复述基础评估解析失败，回退本地词覆盖率评分: $error');
+      }
+    }
+
+    return RetellReviewBasicResult(
+      transcript: trimmedTranscript,
+      rating: _estimateBasicRatingByCoverage(
+        originalText: originalText,
+        transcript: trimmedTranscript,
+      ),
+    );
+  }
+
+  RetellReviewBasicRating _estimateBasicRatingByCoverage({
+    required String originalText,
+    required String transcript,
+  }) {
+    final wordPattern = RegExp(r"[a-zA-Z0-9']+");
+    final origWords = wordPattern
+        .allMatches(originalText.toLowerCase())
+        .map((m) => m.group(0)!)
+        .toSet();
+    if (origWords.isEmpty) return RetellReviewBasicRating.good;
+    final spokenWords = wordPattern
+        .allMatches(transcript.toLowerCase())
+        .map((m) => m.group(0)!)
+        .toSet();
+    final matched = origWords.intersection(spokenWords).length;
+    final coverage = matched / origWords.length;
+    if (coverage < 0.35) return RetellReviewBasicRating.keepTrying;
+    if (coverage < 0.55) return RetellReviewBasicRating.fair;
+    if (coverage < 0.72) return RetellReviewBasicRating.good;
+    if (coverage < 0.88) return RetellReviewBasicRating.excellent;
+    return RetellReviewBasicRating.perfect;
+  }
+
+  /// 复述详细 AI 评估（返回单帧完整评估结果）。
+  Stream<RetellReviewStreamFrame> evaluateRetellReviewStream({
+    required String transcript,
+    required String originalText,
+    required String targetLanguage,
+    CancelToken? cancelToken,
+  }) async* {
+    AppLogger.log('CustomAI', '执行自定义 AI 复述详细评估');
+    final lang = targetLanguage.trim().isNotEmpty ? targetLanguage : 'zh-CN';
+    final trimmedTranscript = transcript.trim();
+    final raw = await _callOpenAi(
+      messages: [
+        {
+          'role': 'system',
+          'content':
+              'You are an English speaking coach. Evaluate the learner retelling against the original text. '
+              'Respond strictly in JSON matching this schema (all explanations/summary/suggestion/feedback/keyPoint in $lang; original/transcript/correction stay in English):\n'
+              '{\n'
+              '  "summary": "Overall evaluation in $lang",\n'
+              '  "rating": "poor|fair|good|excellent|perfect",\n'
+              '  "keyPoints": [\n'
+              '    {\n'
+              '      "keyPoint": "Key point statement in $lang",\n'
+              '      "original": "Exact English quote from original or null",\n'
+              '      "transcript": "Exact English quote from retelling or null",\n'
+              '      "status": "covered|partial|missed|distorted|added",\n'
+              '      "feedback": "Short feedback in $lang or null"\n'
+              '    }\n'
+              '  ],\n'
+              '  "corrections": [\n'
+              '    {\n'
+              '      "type": "grammar|wordChoice|redundancy|phrasing|cohesion",\n'
+              '      "transcript": "Original spoken snippet",\n'
+              '      "correction": "Natural English correction",\n'
+              '      "explanation": "Brief reason in $lang"\n'
+              '    }\n'
+              '  ],\n'
+              '  "suggestion": "One high-value improvement suggestion in $lang"\n'
+              '}\n'
+              'Return ONLY valid JSON without markdown.',
+        },
+        {
+          'role': 'user',
+          'content':
+              'Original text:\n"$originalText"\n\nLearner retelling:\n"$trimmedTranscript"',
+        },
+      ],
+      temperature: 0.3,
+      cancelToken: cancelToken,
+    );
+
+    RetellReviewEvaluation evaluation;
+    try {
+      final decoded = jsonDecode(_cleanJson(raw)) as Map<String, dynamic>;
+      decoded['transcript'] = trimmedTranscript;
+      evaluation = RetellReviewEvaluation.fromJson(decoded);
+    } catch (error) {
+      AppLogger.log('CustomAI', '复述评估 JSON 解析失败，使用兜底摘要: $error');
+      evaluation = RetellReviewEvaluation(
+        transcript: trimmedTranscript,
+        summary: raw.trim(),
+        rating: _estimateBasicRatingByCoverage(
+          originalText: originalText,
+          transcript: trimmedTranscript,
+        ).reviewRating,
+      );
+    }
+
+    yield RetellReviewStreamFrame(evaluation: evaluation, isFinal: true);
   }
 }

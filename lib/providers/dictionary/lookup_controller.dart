@@ -11,12 +11,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../features/auth/providers/auth_providers.dart';
+import '../../features/custom_ai/providers/custom_ai_provider.dart';
 import '../../features/subscription/models/ai_quota_rejection.dart';
 import '../../features/usage/usage_event.dart';
 import '../../features/usage/usage_providers.dart';
 import '../../models/dictionary/dictionary_lookup_result.dart';
 import '../../services/dictionary/ai_dictionary_source.dart';
 import '../../services/dictionary/dictionary_source.dart';
+import '../../services/dictionary/local_dictionary_source.dart';
+import '../../services/dictionary/web_dictionary_source.dart';
 import '../settings_provider.dart';
 import 'dictionary_registry.dart';
 import 'visible_sources_provider.dart';
@@ -259,7 +262,14 @@ class DictionaryLookupController extends _$DictionaryLookupController {
     final hasAuthenticatedSession =
         accessTokenOverride?.isNotEmpty == true ||
         ref.read(isAuthenticatedProvider);
-    if (source.requiresNetwork && !hasAuthenticatedSession) {
+    final isAllowedWithoutAuth =
+        source is LocalDictionarySource ||
+        source is WebDictionarySource ||
+        (source is AiDictionarySource &&
+            ref.read(customAiSettingsProvider).isOpenAiConfigured);
+    if (source.requiresNetwork &&
+        !isAllowedWithoutAuth &&
+        !hasAuthenticatedSession) {
       _traceDictionaryLookup(
         'skip word="$word" source=$id reason=sign_in_required',
       );

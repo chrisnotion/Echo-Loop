@@ -640,6 +640,12 @@ class SentenceAiApiClient {
     required String originalText,
     required String accessToken,
   }) async {
+    if (isCustomAiConfigured) {
+      return _customAiService!.evaluateRetellBasic(
+        transcript: transcript,
+        originalText: originalText,
+      );
+    }
     final response = await _dio.post<Map<String, dynamic>>(
       '/api/v1/evaluate-review-basic-transcript',
       data: {'transcript': transcript, 'originalText': originalText},
@@ -692,8 +698,17 @@ class SentenceAiApiClient {
     required String targetLanguage,
     required String accessToken,
     CancelToken? cancelToken,
-  }) {
-    return _streamReviewEvaluation(
+  }) async* {
+    if (isCustomAiConfigured) {
+      yield* _customAiService!.evaluateRetellReviewStream(
+        transcript: transcript,
+        originalText: originalText,
+        targetLanguage: targetLanguage,
+        cancelToken: cancelToken,
+      );
+      return;
+    }
+    yield* _streamReviewEvaluation(
       path: '/api/v1/stream/evaluate-review-transcript',
       fields: {
         'transcript': transcript,

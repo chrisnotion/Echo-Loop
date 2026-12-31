@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/auth/providers/auth_providers.dart';
+import '../features/custom_ai/providers/custom_ai_provider.dart';
 import '../features/subscription/models/ai_quota_rejection.dart';
 import '../features/subscription/providers/subscription_controller.dart';
 import '../models/retell_review_evaluation.dart';
@@ -101,12 +102,19 @@ class RetellReviewEvaluationController
       return;
     }
 
+    final customAi = ref.read(customAiSettingsProvider);
+    final canUseCustomAi =
+        customAi.isOpenAiConfigured && customAi.isDeepgramConfigured;
     final accessToken = ref.read(supabaseSessionProvider).value?.accessToken;
-    if (accessToken == null || accessToken.isEmpty) {
+    if (!canUseCustomAi && (accessToken == null || accessToken.isEmpty)) {
       AppLogger.log('RetellReview', '评估需要登录态，未取到 access token');
       _failAuthentication(attemptKey);
       return;
     }
+    final effectiveToken =
+        (accessToken != null && accessToken.isNotEmpty)
+            ? accessToken
+            : 'custom';
     final generation = ++_generation;
     _cancelActiveRequest();
     final cancelToken = CancelToken();
@@ -130,7 +138,7 @@ class RetellReviewEvaluationController
             transcript: transcript,
             originalText: originalText,
             targetLanguage: targetLanguage,
-            accessToken: accessToken,
+            accessToken: effectiveToken,
             cancelToken: cancelToken,
           );
       if (!_isCurrent(generation, attemptKey)) return;

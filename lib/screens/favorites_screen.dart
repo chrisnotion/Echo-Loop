@@ -43,8 +43,6 @@ import '../providers/dictionary/visible_sources_provider.dart';
 import '../services/app_logger.dart';
 import '../services/dictionary/ai_dictionary_source.dart';
 import '../services/pronunciation/local_audio_clip_player.dart';
-import '../features/auth/sign_in_required_dialog.dart';
-import '../features/auth/providers/auth_providers.dart';
 import '../services/pronunciation/local_audio_range_player.dart';
 import '../services/pronunciation/source_sentence_player.dart';
 import '../services/pronunciation/sentence_audio_identity.dart';
@@ -264,19 +262,6 @@ Future<AudioPlaybackResult> _playSourceSentence(
   required int? sentenceEndMs,
 }) async {
   final l10n = AppLocalizations.of(context);
-  if (!ref.read(isAuthenticatedProvider)) {
-    if (l10n != null) {
-      unawaited(
-        ensureSignedInForAction(
-          context: context,
-          ref: ref,
-          title: l10n.pronunciationSignInRequiredTitle,
-          message: l10n.pronunciationSignInRequiredMessage,
-        ),
-      );
-    }
-    return AudioPlaybackResult.cancelled;
-  }
   AppLogger.log(
     'FavoritesPlayback',
     'source request key=$key text="$sentenceText" audio=$audioItemId',

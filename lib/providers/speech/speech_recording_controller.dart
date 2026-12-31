@@ -25,6 +25,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/auth/providers/auth_providers.dart';
+import '../../features/custom_ai/providers/custom_ai_provider.dart';
 import '../../features/subscription/models/ai_quota_rejection.dart';
 import '../../features/subscription/providers/subscription_controller.dart';
 import '../../features/subscription/state/entitlement_state.dart';
@@ -671,7 +672,8 @@ class SpeechRecordingController extends Notifier<SpeechRecordingState> {
         return;
       }
     } else if (ref.read(subscriptionControllerProvider).status ==
-        EntitlementStatus.premium) {
+            EntitlementStatus.premium &&
+        !ref.read(customAiSettingsProvider).isDeepgramConfigured) {
       AppLogger.log('SpeechRec', '实时会话未建立，仅保留录音');
       _finishWithRealtimeFailure(promptId: promptId, filePath: filePath);
       return;

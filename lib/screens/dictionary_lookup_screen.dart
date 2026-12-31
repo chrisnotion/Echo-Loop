@@ -14,8 +14,6 @@ import 'package:go_router/go_router.dart';
 import '../database/providers.dart';
 import '../features/chatbot/sentence_passage.dart';
 import '../features/chatbot/widgets/sentence_chat_button.dart';
-import '../features/auth/sign_in_required_dialog.dart';
-import '../features/custom_ai/providers/custom_ai_provider.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/dictionary/lookup_history_provider.dart';
 import '../providers/dictionary/wordlist_provider.dart';
@@ -86,17 +84,6 @@ class _DictionaryLookupScreenState
     final query = normalizeDictionaryQueryForPrompt(raw);
     AppLogger.log('Lookup', '提交查询 来源=$source 输入框原文="$raw" 查询词="$query"');
     if (query.isEmpty) return;
-    final l10n = AppLocalizations.of(context);
-    if (l10n == null) return;
-    if (!ref.read(customAiSettingsProvider).isOpenAiConfigured) {
-      final canLookUp = await ensureSignedInForAction(
-        context: context,
-        ref: ref,
-        title: l10n.lookupSignInRequiredTitle,
-        message: l10n.lookupSignInRequiredMessage,
-      );
-      if (!mounted || !canLookUp) return;
-    }
     _controller.value = TextEditingValue(
       text: query,
       selection: TextSelection.collapsed(offset: query.length),

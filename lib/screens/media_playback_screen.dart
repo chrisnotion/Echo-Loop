@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/auth/providers/auth_providers.dart';
+import '../features/custom_ai/providers/custom_ai_provider.dart';
 import '../features/auth/sign_in_required_dialog.dart';
 import '../l10n/app_localizations.dart';
 import '../models/audio_item.dart';
@@ -525,7 +526,9 @@ class _MediaPlaybackScreenState extends ConsumerState<MediaPlaybackScreen>
         playingLocalIndex ?? currentSentenceIndex ?? -1;
     // 显示字幕时，收藏句原文下方附弱化译文；未登录不显示。
     final showsBookmarkedTranslation =
-        state.settings.showTranscript && ref.watch(isAuthenticatedProvider);
+        state.settings.showTranscript &&
+        (ref.watch(isAuthenticatedProvider) ||
+            ref.watch(customAiSettingsProvider).isOpenAiConfigured);
 
     final singleSentencePane = FreePlayerSentencePager(
       key: PageStorageKey('media-single-sentence-${audioItem.id}-${mode.name}'),

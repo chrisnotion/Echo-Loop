@@ -1152,10 +1152,6 @@ class _SentenceExplanationViewState
     String normalizedText,
     bool currentlySaved,
   ) async {
-    // 未登录时会弹出登录提示，先关闭菜单，避免遮挡弹窗。
-    if (!currentlySaved && !ref.read(isAuthenticatedProvider)) {
-      _dismissActionBar();
-    }
     if (!currentlySaved &&
         !await ensureSignedInForFavorite(context: context, ref: ref)) {
       return;

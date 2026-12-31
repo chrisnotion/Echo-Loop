@@ -26,6 +26,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:universal_io/io.dart';
 
 import '../features/auth/providers/auth_providers.dart';
+import '../features/custom_ai/providers/custom_ai_provider.dart';
 import '../features/subscription/providers/subscription_controller.dart';
 import '../features/subscription/models/ai_quota_rejection.dart';
 import '../features/subscription/state/entitlement_state.dart';
@@ -35,6 +36,7 @@ import '../models/rating_thresholds.dart';
 import '../services/app_logger.dart';
 import '../services/recording_service.dart';
 import '../services/listen_repeat_rating_transcriber.dart';
+import '../services/listen_repeat_transcription_client.dart';
 import '../services/realtime_asr_client.dart';
 import '../services/speech_vad_pipeline.dart';
 import '../services/sentence_ai_api_client.dart';
@@ -701,13 +703,51 @@ class RetellRecordingController extends Notifier<RetellRecordingState> {
         return;
       }
     } else if (ref.read(subscriptionControllerProvider).status ==
-        EntitlementStatus.premium) {
+            EntitlementStatus.premium &&
+        !ref.read(customAiSettingsProvider).isDeepgramConfigured) {
       AppLogger.log('RetellRec', '实时会话未建立，仅保留录音');
       _finishWithRealtimeFailure(promptId: promptId, filePath: filePath);
       return;
     }
     File? preparedFile;
     try {
+      final customAi = ref.read(customAiSettingsProvider);
+      if (customAi.isDeepgramConfigured) {
+        preparedFile = await ref
+            .read(retellReviewAudioPreparerProvider)
+            .prepare(File(filePath));
+        if (await preparedFile.length() > _maxReviewAudioBytes) {
+          throw const RetellReviewAudioTooLargeException();
+        }
+        final transcript = await ref
+            .read(listenRepeatRatingTranscriberProvider)
+            .transcribe(preparedFile.path, originalText: referenceText);
+        if (generation != _roundGeneration) return;
+        if (transcript.trim().isEmpty) {
+          _finishWithCloudFailure(
+            promptId: promptId,
+            filePath: filePath,
+            status: SpeechPracticeAttemptStatus.noEnglishDetected,
+          );
+          return;
+        }
+        final result = await ref
+            .read(customAiServiceProvider)
+            .evaluateRetellBasic(
+              transcript: transcript,
+              originalText: referenceText,
+            );
+        if (generation != _roundGeneration) return;
+        await _applyBasicReviewResult(
+          promptId: promptId,
+          referenceText: referenceText,
+          filePath: filePath,
+          generation: generation,
+          result: result,
+          source: '自定义 Deepgram/AI',
+        );
+        return;
+      }
       final accessToken = ref.read(supabaseSessionProvider).value?.accessToken;
       if (accessToken == null || accessToken.isEmpty) {
         _finishWithCloudFailure(
@@ -738,6 +778,19 @@ class RetellRecordingController extends Notifier<RetellRecordingState> {
         generation: generation,
         result: result,
         source: '云端音频',
+      );
+    } on ListenRepeatTranscriptionException catch (error) {
+      if (generation != _roundGeneration) return;
+      AppLogger.log(
+        'RetellRec',
+        '✗ 自定义 Deepgram 转录失败: ${error.failure.name} ${error.message ?? ''}',
+      );
+      _finishWithCloudFailure(
+        promptId: promptId,
+        filePath: filePath,
+        status: error.failure.attemptStatus,
+        errorMessage: error.message,
+        quotaRejection: error.quotaRejection,
       );
     } on DioException catch (error) {
       await _handleBasicReviewDioFailure(

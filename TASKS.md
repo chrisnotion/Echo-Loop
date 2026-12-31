@@ -4,6 +4,14 @@
 
 ## 已完成
 
+- [x] 全量排查并解除非云端强依赖登录拦截（2026-12-31）：
+  1. AI 词典 / 在线词典 / 网页词典与手动查词：`LookupController._lookup` 放行 `LocalDictionarySource`、`WebDictionarySource` 及自定义 AI 下的 `AiDictionarySource`；移除 `DictionaryLookupScreen._openLookup` 前置登录弹窗。
+  2. 添加收藏：`ensureSignedInForFavorite` 直接放行（覆盖全 App 15 处收藏与回收站恢复入口），移除 `sentence_explanation_view.dart` 未登录收起操作条判断。
+  3. 跟读评分：`ListenRepeatRatingTranscriber` 接入自定义 Deepgram 转录（支持本地覆盖率评分），`speech_recording_controller.dart` 跳过自定义 Deepgram 模式下的实时 WebSocket 阻断。
+  4. 复述评分与详细 AI 评估：`CustomAiService` 新增 `evaluateRetellBasic` 与 `evaluateRetellReviewStream`；`SentenceAiApiClient`、`RetellRecordingController`、`RetellReviewEvaluation` 接入自定义 Deepgram + OpenAI（纯 Deepgram 时基础评级按词覆盖率兜底）。
+  5. 朗读发音与收藏原声播放：移除 `sentence_speak_action.dart`、`favorites_screen.dart`、`favorite_vocabulary_review_screen.dart`、`favorite_vocabulary_review_provider.dart` 登录拦截；`pronunciation_providers.dart` 未登录时强制走本地缓存 → 公共 CDN → 免费 Edge TTS（传 `isPremium: false`，避免误打鉴权 API）。
+  6. 字幕收藏句译文与播客订阅：`blind_listen_player_screen.dart`、`media_playback_screen.dart`、`retell_player_screen.dart` 启用自定义 AI 时显示收藏句弱化译文；移除 `podcast_discovery_screen.dart`、`podcast_preview_screen.dart` 订阅登录拦截。**完成时间**: 2026-12-31
+
 - [x] 修复 v1.1.6 自定义 Deepgram 转录被官方预拉取拦截失败（2026-12-30）：上游 `fab4aecc` 在 Deepgram 分流前新增 Step 1.5 `_fetchExistingTranscript`，使用 `'custom'` token 请求官方后端触发 401 `rethrow` 并中止转录。改为在启用 `customAi.isDeepgramConfigured` 时跳过 Step 1.5，直接进入视频抽音轨/压缩与 Deepgram 转写。**完成时间**: 2026-12-30
 
 - [x] 优化 Deepgram 自定义转写分句算法（2026-12-30）：新增纯 Dart 分句器 `DeepgramSentenceSegmenter`（基于带标点 `words[].punctuated_word` 结合句末标点、缩写/序号保护、长静音停顿与超长句兜底切分，精确保留词索引与起止毫秒时间戳，无 `words` 时按 `paragraphs -> utterances -> fullText` 兜底）；`CustomAiService.transcribeWithDeepgram` 启用 `paragraphs=true`、修正 `nova-2`/`nova-3` 的 `multi` 多语言参数并接收 `autoMergeShortSentences` 开关透传；设置页补充 `nova-3` 模型提示；新增 8 组单元测试并在 `build-apk.yml` 中接入自动校验。**完成时间**: 2026-12-30

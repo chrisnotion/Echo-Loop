@@ -50,20 +50,10 @@ Future<bool> ensureSignedInForAction({
   return false;
 }
 
-/// 收藏会同步到账号，未登录时不写入本机，只引导登录。
-///
-/// 只拦截新增收藏；取消收藏不经过此门槛（未登录时本机不会产生同步数据）。
+/// 本定制版收藏直接持久化到本地 SQLite，无需登录官方账号。
 Future<bool> ensureSignedInForFavorite({
   required BuildContext context,
   required WidgetRef ref,
-}) {
-  final l10n = AppLocalizations.of(context);
-  return ensureSignedInForAction(
-    context: context,
-    ref: ref,
-    title: l10n?.favoriteSignInRequiredTitle ?? 'Sign in to save favorites',
-    message:
-        l10n?.favoriteSignInRequiredMessage ??
-        'Favorites sync to your account. Sign in to save them.',
-  );
+}) async {
+  return true;
 }

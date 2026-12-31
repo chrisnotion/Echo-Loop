@@ -10,7 +10,6 @@ import 'package:go_router/go_router.dart';
 import '../l10n/app_localizations.dart';
 import '../features/chatbot/widgets/sentence_chat_button.dart';
 import '../features/chatbot/sentence_passage.dart';
-import '../features/auth/sign_in_required_dialog.dart';
 import '../features/subscription/widgets/feature_gate.dart';
 import '../features/memory_scheduler/domain/memory_rating.dart';
 import '../features/memory_scheduler/domain/memory_scheduler_results.dart';
@@ -840,15 +839,6 @@ class _VocabularyBackState extends ConsumerState<_VocabularyBack> {
 
   Future<void> _toggleSourcePlayback() async {
     final l10n = AppLocalizations.of(context);
-    if (l10n != null &&
-        !await ensureSignedInForAction(
-          context: context,
-          ref: ref,
-          title: l10n.pronunciationSignInRequiredTitle,
-          message: l10n.pronunciationSignInRequiredMessage,
-        )) {
-      return;
-    }
     await ref
         .read(favoriteVocabularyReviewProvider.notifier)
         .toggleSourcePlayback();
