@@ -11,7 +11,6 @@ import '../../../models/word_timestamp.dart';
 import '../../../services/app_logger.dart';
 import '../../../services/sentence_ai_api_client.dart';
 import '../../../services/transcription_api_client.dart';
-import '../../../utils/srt_generator.dart';
 import '../../chatbot/models/chat_message.dart';
 import '../../chatbot/models/chat_role.dart';
 import '../../chatbot/services/ndjson_text_stream.dart';
